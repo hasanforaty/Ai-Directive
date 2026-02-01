@@ -16,6 +16,7 @@ Endpoints:
 import json
 from typing import AsyncIterator
 
+import httpx
 import psutil
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -117,14 +118,28 @@ async def library() -> dict:
             "models": models, "extra_installed": extra}
 
 
+def _pull_error(raw: str, name: str) -> str:
+    low = raw.lower()
+    if any(k in low for k in ("manifest", "not found", "does not exist", "file does not")):
+        return f"Couldn't find '{name}' in the Ollama library. Check the exact name at ollama.com/library."
+    return raw
+
+
 @app.post("/api/models/pull")
 async def pull_model(body: ModelName) -> StreamingResponse:
     """Stream Ollama pull progress to the UI as SSE."""
     async def event_stream() -> AsyncIterator[str]:
         try:
             async for ev in ollama.pull(body.name):
+                # Ollama signals failures with an "error" field mid-stream.
+                if ev.get("error"):
+                    yield _sse({"type": "error", "text": _pull_error(ev["error"], body.name)})
+                    return
                 yield _sse({"type": "progress", **ev})
             yield _sse({"type": "done"})
+        except httpx.HTTPStatusError:
+            yield _sse({"type": "error",
+                        "text": f"'{body.name}' isn't a valid model name. Browse exact names at ollama.com/library."})
         except Exception as exc:
             yield _sse({"type": "error", "text": str(exc)})
 

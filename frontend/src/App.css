@@ -237,3 +237,21 @@
 .bar { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.2s; }
 .mc-status { font-size: 12px; }
+
+/* --- custom pull feedback --- */
+.custom-pull-wrap { display: flex; flex-direction: column; gap: 6px; }
+.pull-hint { font-size: 12px; }
+.pull-hint a { color: var(--accent); }
+.pull-hint code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+.pull-notice {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  border-radius: 10px; padding: 11px 14px; margin-bottom: 16px; font-size: 14px;
+}
+.pull-notice.error { background: var(--error); color: var(--error-text); border: 1px solid #5a2a2e; }
+.pull-notice.success { background: #16351f; color: #5ad19a; border: 1px solid #2a5a3a; }
+.pull-notice button { background: none; border: none; color: inherit; font-size: 18px; line-height: 1; }
+.custom-active {
+  background: var(--panel); border: 1px solid var(--accent-dim);
+  border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.ca-head { font-size: 13px; color: var(--text-dim); }
