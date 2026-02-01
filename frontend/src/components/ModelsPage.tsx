@@ -1,26 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import type { Library, LibraryModel } from '../types'
+import type { Library, LibraryModel, SearchResult } from '../types'
 
-const FIT_LABEL: Record<string, string> = { ok: 'fits well', tight: 'tight', over: "won't fit" }
+const FIT_LABEL: Record<string, string> = {
+  ok: 'fits well', tight: 'tight', over: "won't fit", unknown: 'size unknown',
+}
 
 interface Props {
-  // Called after an install/remove so the chat model pickers refresh too.
-  onChanged: () => void
+  onChanged: () => void // refresh chat model pickers after install/remove
 }
 
 export function ModelsPage({ onChanged }: Props) {
   const [lib, setLib] = useState<Library | null>(null)
-  // name -> progress percent (0-100) or -1 for indeterminate while pulling
   const [pulling, setPulling] = useState<Record<string, number>>({})
   const [pullStatus, setPullStatus] = useState<Record<string, string>>({})
-  const [custom, setCustom] = useState('')
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
+
+  const [purpose, setPurpose] = useState<string | null>(null)
+  const [family, setFamily] = useState<string | null>(null)
+
+  const [showAdd, setShowAdd] = useState(false)
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [results, setResults] = useState<SearchResult[] | null>(null)
+  const [searchError, setSearchError] = useState<string | null>(null)
 
   async function load() { setLib(await api.library()) }
   useEffect(() => { void load() }, [])
 
-  async function install(name: string) {
+  const listNames = useMemo(() => new Set(lib?.models.map((m) => m.name) ?? []), [lib])
+
+  const filtered = useMemo(() => {
+    if (!lib) return []
+    return lib.models.filter(
+      (m) => (!purpose || m.tags.includes(purpose)) && (!family || m.family === family),
+    )
+  }, [lib, purpose, family])
+
+  // --- downloads ---
+  async function download(name: string) {
     setNotice(null)
     setPulling((p) => ({ ...p, [name]: -1 }))
     setPullStatus((s) => ({ ...s, [name]: 'starting…' }))
@@ -34,7 +52,7 @@ export function ModelsPage({ onChanged }: Props) {
           }
         } else if (ev.type === 'error') {
           errored = true
-          setNotice({ kind: 'error', text: ev.text ?? 'Pull failed.' })
+          setNotice({ kind: 'error', text: ev.text ?? 'Download failed.' })
         }
       })
     } catch (e) {
@@ -43,27 +61,55 @@ export function ModelsPage({ onChanged }: Props) {
     } finally {
       setPulling((p) => { const n = { ...p }; delete n[name]; return n })
       setPullStatus((s) => { const n = { ...s }; delete n[name]; return n })
-      if (!errored) setNotice({ kind: 'success', text: `Installed ${name}.` })
+      if (!errored) setNotice({ kind: 'success', text: `Downloaded ${name}.` })
       await load()
       onChanged()
     }
   }
 
-  async function remove(name: string) {
-    if (!confirm(`Remove ${name}? This frees its disk space.`)) return
+  async function uninstall(name: string) {
+    if (!confirm(`Uninstall ${name}? This deletes the downloaded files but keeps it in your list.`)) return
     await api.removeModel(name)
-    await load()
-    onChanged()
+    await load(); onChanged()
   }
 
-  function installCustom() {
-    const name = custom.trim()
-    if (name) { setCustom(''); void install(name) }
+  async function forget(name: string) {
+    if (!confirm(`Remove ${name} from your list? (Downloaded files, if any, are kept.)`)) return
+    await api.forgetModel(name)
+    await load()
+  }
+
+  // --- add / search ---
+  async function addByName(name: string) {
+    const n = name.trim()
+    if (!n) return
+    await api.addToLibrary({ name: n })
+    setQuery(''); setResults(null)
+    setNotice({ kind: 'success', text: `Added ${n} to your list. Click Download when ready.` })
+    await load()
+  }
+
+  async function addResult(r: SearchResult) {
+    await api.addToLibrary({ name: r.name, label: r.label, description: r.description, tags: r.tags, family: r.family })
+    await load()
+  }
+
+  async function runSearch() {
+    const q = query.trim()
+    if (!q) return
+    setSearching(true); setSearchError(null)
+    try {
+      const res = await api.searchLibrary(q)
+      setResults(res.results)
+      if (!res.ok) setSearchError('Live search is unavailable (offline or service down). You can still add by exact name.')
+    } catch {
+      setResults([]); setSearchError('Live search failed. You can still add by exact name.')
+    } finally {
+      setSearching(false)
+    }
   }
 
   if (!lib) return <div className="models-page"><p className="muted">Loading library…</p></div>
-
-  const catalogNames = new Set(lib.models.map((m) => m.name))
 
   return (
     <div className="models-page">
@@ -71,25 +117,61 @@ export function ModelsPage({ onChanged }: Props) {
         <div>
           <h1>Models</h1>
           <p className="muted">
-            Install local models on demand. Your machine: <b>{lib.host_ram_gb}GB RAM</b>
-            {!lib.ollama_reachable && <span className="bad"> · Ollama not reachable — start it to install</span>}
+            Your model list. <b>{lib.host_ram_gb}GB RAM</b>
+            {!lib.ollama_reachable && <span className="bad"> · Ollama not reachable — start it to download</span>}
           </p>
         </div>
-        <div className="custom-pull-wrap">
+        <button className="add-toggle" onClick={() => setShowAdd((v) => !v)}>
+          {showAdd ? 'Close' : '+ Add models'}
+        </button>
+      </div>
+
+      {showAdd && (
+        <div className="add-panel">
           <div className="custom-pull">
             <input
-              value={custom}
-              placeholder="Pull any model by exact name, e.g. qwen3:8b"
-              onChange={(e) => setCustom(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && installCustom()}
+              value={query}
+              placeholder="Search the Ollama library, or type an exact name to add"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && runSearch()}
             />
-            <button onClick={installCustom} disabled={!custom.trim()}>Pull</button>
+            <button onClick={runSearch} disabled={!query.trim() || searching}>{searching ? 'Searching…' : 'Search'}</button>
+            <button className="ghost" onClick={() => addByName(query)} disabled={!query.trim()}>Add by name</button>
           </div>
           <p className="pull-hint muted">
-            Exact lowercase names from <a href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a>
-            {' '}— e.g. <code>llama3.3</code>, <code>deepseek-r1:7b</code>. Spaces/versions like "GLM 5.1" won't match.
+            Search needs internet. Exact names live at{' '}
+            <a href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a> (e.g. <code>qwen3:8b</code>).
           </p>
+          {searchError && <p className="search-note muted">{searchError}</p>}
+          {results && results.length > 0 && (
+            <div className="search-results">
+              {results.map((r) => (
+                <div key={r.name} className="search-row">
+                  <div>
+                    <span className="sr-name">{r.label}</span> <code className="sr-id">{r.name}</code>
+                    {r.description && <div className="sr-desc muted">{r.description}</div>}
+                  </div>
+                  <button onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
+                    {listNames.has(r.name) ? 'In list' : 'Add'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {results && results.length === 0 && !searchError && <p className="search-note muted">No matches.</p>}
         </div>
+      )}
+
+      <div className="filters">
+        <button className={`chip ${!purpose ? 'on' : ''}`} onClick={() => setPurpose(null)}>All purposes</button>
+        {lib.tags.map((t) => (
+          <button key={t} className={`chip ${purpose === t ? 'on' : ''}`} onClick={() => setPurpose(t)}>{t}</button>
+        ))}
+        <select className="family-filter" value={family ?? ''} onChange={(e) => setFamily(e.target.value || null)}>
+          <option value="">All families</option>
+          {lib.families.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+        <span className="muted filter-count">{filtered.length} of {lib.models.length}</span>
       </div>
 
       {notice && (
@@ -99,39 +181,31 @@ export function ModelsPage({ onChanged }: Props) {
         </div>
       )}
 
-      {Object.keys(pulling).filter((n) => !catalogNames.has(n)).map((name) => (
-        <div key={name} className="custom-active">
-          <div className="ca-head">
-            Pulling <b>{name}</b> · {pullStatus[name] ?? ''}{(pulling[name] ?? -1) >= 0 ? ` · ${pulling[name]}%` : ''}
-          </div>
-          <div className="bar"><div className="bar-fill" style={{ width: `${(pulling[name] ?? -1) < 0 ? 8 : pulling[name]}%` }} /></div>
-        </div>
-      ))}
-
       <div className="model-grid">
-        {lib.models.map((m) => (
+        {filtered.map((m) => (
           <ModelCard
-            key={m.name}
-            m={m}
-            progress={pulling[m.name]}
-            status={pullStatus[m.name]}
-            onInstall={() => install(m.name)}
-            onRemove={() => remove(m.name)}
+            key={m.name} m={m}
+            progress={pulling[m.name]} status={pullStatus[m.name]}
+            onDownload={() => download(m.name)} onUninstall={() => uninstall(m.name)} onForget={() => forget(m.name)}
           />
         ))}
       </div>
+      {filtered.length === 0 && <p className="muted">No models match this filter.</p>}
 
       {lib.extra_installed.length > 0 && (
         <>
-          <h2 className="extra-head">Other installed models</h2>
+          <h2 className="extra-head">Installed but not in your list</h2>
           <div className="model-grid">
             {lib.extra_installed.map((m) => (
               <div key={m.name} className="model-card">
                 <div className="mc-top"><span className="mc-title">{m.name}</span></div>
-                <div className="mc-desc muted">Not in the curated list.</div>
+                <div className="mc-desc muted">Pulled outside the app.</div>
                 <div className="mc-foot">
                   <span className="mc-size">{m.installed_size_gb}GB on disk</span>
-                  <button className="danger" onClick={() => remove(m.name)}>Remove</button>
+                  <div className="mc-actions">
+                    <button onClick={() => addByName(m.name)}>Add to list</button>
+                    <button className="danger" onClick={() => uninstall(m.name)}>Uninstall</button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -143,26 +217,30 @@ export function ModelsPage({ onChanged }: Props) {
 }
 
 function ModelCard({
-  m, progress, status, onInstall, onRemove,
+  m, progress, status, onDownload, onUninstall, onForget,
 }: {
   m: LibraryModel
   progress: number | undefined
   status: string | undefined
-  onInstall: () => void
-  onRemove: () => void
+  onDownload: () => void
+  onUninstall: () => void
+  onForget: () => void
 }) {
   const isPulling = progress !== undefined
   return (
     <div className={`model-card ${m.installed ? 'installed' : ''}`}>
       <div className="mc-top">
         <span className="mc-title">{m.label}</span>
-        <span className={`fit-badge fit-${m.fit}`}>{FIT_LABEL[m.fit]}</span>
+        <div className="mc-top-right">
+          <span className={`fit-badge fit-${m.fit}`}>{FIT_LABEL[m.fit]}</span>
+          <button className="forget-x" title="Remove from list" onClick={onForget} aria-label="Remove from list">×</button>
+        </div>
       </div>
       <div className="mc-tags">
         {m.tags.map((t) => <span key={t} className="tag">{t}</span>)}
-        <span className="tag ghost">{m.family}</span>
+        {m.family && <span className="tag ghost">{m.family}</span>}
       </div>
-      <div className="mc-desc">{m.description}</div>
+      <div className="mc-desc">{m.description || <span className="muted">No description — fills in after download.</span>}</div>
 
       {isPulling ? (
         <div className="mc-progress">
@@ -172,14 +250,14 @@ function ModelCard({
       ) : (
         <div className="mc-foot">
           <span className="mc-size">
-            {m.installed ? `${m.installed_size_gb ?? m.size_gb}GB on disk` : `${m.size_gb}GB · needs ${m.min_ram_gb}GB`}
+            {m.installed
+              ? `${m.installed_size_gb ?? m.size_gb ?? '?'}GB on disk`
+              : `${m.size_gb ? `${m.size_gb}GB` : 'size unknown'}${m.min_ram_gb ? ` · needs ${m.min_ram_gb}GB` : ''}`}
           </span>
           {m.installed ? (
-            <button className="danger" onClick={onRemove}>Remove</button>
+            <button className="danger" onClick={onUninstall}>Uninstall</button>
           ) : (
-            <button className="primary" disabled={m.fit === 'over'} onClick={onInstall}>
-              Install
-            </button>
+            <button className="primary" disabled={m.fit === 'over'} onClick={onDownload}>Download</button>
           )}
         </div>
       )}

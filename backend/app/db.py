@@ -1,11 +1,13 @@
 """Tiny SQLite layer — no ORM, just readable functions.
 
-Three tables:
+Tables:
   conversations(id, title, model_id, created_at)
   messages(id, conversation_id, role, content, model_id, created_at)
   settings(key, value)        -- runtime overrides, e.g. the Ollama host
+  library(name, ...)          -- the user's editable local-model list
 """
 
+import json
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -54,8 +56,86 @@ def init_db() -> None:
                 key   TEXT PRIMARY KEY,
                 value TEXT
             );
+            CREATE TABLE IF NOT EXISTS library (
+                name        TEXT PRIMARY KEY,
+                label       TEXT,
+                params      TEXT,
+                size_gb     REAL,
+                min_ram_gb  INTEGER,
+                family      TEXT,
+                tags        TEXT,           -- JSON array
+                description TEXT,
+                source      TEXT,           -- 'seed' | 'user'
+                created_at  REAL NOT NULL
+            );
             """
         )
+
+
+# --- library (the editable model list) --------------------------------------
+
+def _row_to_lib(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["tags"] = json.loads(d.get("tags") or "[]")
+    return d
+
+
+def list_library() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM library ORDER BY created_at").fetchall()
+    return [_row_to_lib(r) for r in rows]
+
+
+def add_library(entry: dict, source: str = "user") -> dict:
+    """Insert a model into the list (no-op upsert if it already exists)."""
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO library(name, label, params, size_gb, min_ram_gb, family, "
+            "tags, description, source, created_at) VALUES(?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(name) DO NOTHING",
+            (
+                entry["name"],
+                entry.get("label") or entry["name"],
+                entry.get("params"),
+                entry.get("size_gb"),
+                entry.get("min_ram_gb"),
+                entry.get("family"),
+                json.dumps(entry.get("tags") or []),
+                entry.get("description"),
+                source,
+                time.time(),
+            ),
+        )
+        row = cur.execute("SELECT * FROM library WHERE name = ?", (entry["name"],)).fetchone()
+    return _row_to_lib(row)
+
+
+def forget_library(name: str) -> None:
+    """Remove an entry from the list (does NOT uninstall weights)."""
+    with _cursor() as cur:
+        cur.execute("DELETE FROM library WHERE name = ?", (name,))
+
+
+def update_library_meta(name: str, *, params=None, family=None, size_gb=None) -> None:
+    """Backfill metadata learned after a model is installed (from /api/show)."""
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE library SET "
+            "params = COALESCE(?, params), "
+            "family = COALESCE(?, family), "
+            "size_gb = COALESCE(?, size_gb) "
+            "WHERE name = ?",
+            (params, family, size_gb, name),
+        )
+
+
+def seed_library(entries: list[dict]) -> None:
+    """One-time seed from the curated catalog (guarded so user removals stick)."""
+    if get_setting("library_seeded") == "1":
+        return
+    for e in entries:
+        add_library(e, source="seed")
+    set_setting("library_seeded", "1")
 
 
 # --- settings ---------------------------------------------------------------

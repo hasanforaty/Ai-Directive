@@ -82,8 +82,10 @@ CATALOG = [
 ]
 
 
-def fit(min_ram_gb: int, host_ram_gb: float) -> str:
-    """How comfortably a model fits this machine: ok | tight | over."""
+def fit(min_ram_gb: int | None, host_ram_gb: float) -> str:
+    """How comfortably a model fits this machine: ok | tight | over | unknown."""
+    if not min_ram_gb:
+        return "unknown"
     if min_ram_gb <= host_ram_gb - 4:
         return "ok"
     if min_ram_gb <= host_ram_gb:

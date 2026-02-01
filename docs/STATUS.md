@@ -78,6 +78,14 @@ Grouped, roughly prioritized within each group.
   reopening a past council turn shows just the final answer (by design, but a
   known limitation if we want full review history).
 
+### Done in refinement pass
+- Model manager reworked into a **persistent editable library** (SQLite
+  `library` table): add-to-list ≠ download; uninstall (free disk) ≠ forget
+  (remove entry); purpose/family **filters**; **live search** to add models
+  (ollamadb.dev, override `LIBRARY_SEARCH_URL` to self-host); metadata backfill
+  from Ollama `/api/show` after install. (Live search needs a connected machine
+  to verify — external HTTP is blocked in the build sandbox.)
+
 ### UX / polish
 - Assistant output is plain text (`white-space: pre-wrap`) — **no markdown or
   code-block rendering**. Biggest visible quality gap.

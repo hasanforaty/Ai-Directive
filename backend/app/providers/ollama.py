@@ -102,3 +102,15 @@ async def delete(name: str) -> None:
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.request("DELETE", f"{host}/api/delete", json={"model": name})
         resp.raise_for_status()
+
+
+async def show(name: str) -> dict | None:
+    """Local metadata for an installed model (parameter_size, family) or None."""
+    host = ollama_host()
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.post(f"{host}/api/show", json={"model": name})
+            resp.raise_for_status()
+            return resp.json()
+    except Exception:
+        return None

@@ -1,4 +1,4 @@
-import type { Conversation, Library, Model, PullEvent, Settings, StreamEvent } from './types'
+import type { Conversation, Library, LibraryModel, Model, PullEvent, SearchResult, Settings, StreamEvent } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -43,6 +43,28 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name }),
     })
+  },
+
+  async addToLibrary(entry: Partial<LibraryModel> & { name: string }): Promise<LibraryModel> {
+    return json<LibraryModel>(
+      await fetch('/api/library/add', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(entry),
+      }),
+    )
+  },
+
+  async forgetModel(name: string): Promise<void> {
+    await fetch('/api/library/forget', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+  },
+
+  async searchLibrary(q: string): Promise<{ ok: boolean; results: SearchResult[]; error: string | null }> {
+    return json(await fetch(`/api/library/search?q=${encodeURIComponent(q)}`))
   },
 
   /** POST /api/models/pull and invoke onEvent for each progress SSE event. */

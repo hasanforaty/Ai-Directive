@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from . import catalog, config, db, registry
 from .patterns import ChatRequest, get_pattern, list_patterns
-from .providers import ollama
+from .providers import library_search, ollama
 
 
 def _host_ram_gb() -> float:
@@ -44,6 +44,7 @@ app.add_middleware(
 @app.on_event("startup")
 def _startup() -> None:
     db.init_db()
+    db.seed_library(catalog.CATALOG)  # one-time; user removals persist
 
 
 # --- request bodies ---------------------------------------------------------
@@ -59,6 +60,17 @@ class UpdateSettings(BaseModel):
 
 class ModelName(BaseModel):
     name: str
+
+
+class LibraryEntry(BaseModel):
+    name: str
+    label: str | None = None
+    params: str | None = None
+    size_gb: float | None = None
+    min_ram_gb: int | None = None
+    family: str | None = None
+    tags: list[str] | None = None
+    description: str | None = None
 
 
 class ChatBody(BaseModel):
@@ -90,32 +102,78 @@ async def patterns() -> dict:
 
 # --- model manager (Add AI page) -------------------------------------------
 
+async def _backfill_meta(name: str, row: dict) -> dict:
+    """Learn params/family from Ollama once a model is installed (if missing)."""
+    if row.get("params") and row.get("family"):
+        return row
+    info = await ollama.show(name)
+    if not info:
+        return row
+    details = info.get("details", {}) or {}
+    params = row.get("params") or details.get("parameter_size")
+    family = row.get("family") or details.get("family")
+    if params != row.get("params") or family != row.get("family"):
+        db.update_library_meta(name, params=params, family=family)
+        row = {**row, "params": params, "family": family}
+    return row
+
+
 @app.get("/api/library")
 async def library() -> dict:
-    """Curated catalog + install state + a per-model fit verdict for this host."""
+    """The user's editable model list + install state + fit verdict for this host."""
     host_ram = _host_ram_gb()
     have = await ollama.installed()
+    rows = db.list_library()
 
     models = []
-    for entry in catalog.CATALOG:
-        inst = have.get(entry["name"])
+    for row in rows:
+        inst = have.get(row["name"])
+        if inst:
+            row = await _backfill_meta(row["name"], row)
         models.append(
             {
-                **entry,
+                **row,
                 "installed": inst is not None,
                 "installed_size_gb": round(inst["size_bytes"] / 1024 ** 3, 1) if inst else None,
-                "fit": catalog.fit(entry["min_ram_gb"], host_ram),
+                "fit": catalog.fit(row.get("min_ram_gb"), host_ram),
             }
         )
 
-    catalog_names = {e["name"] for e in catalog.CATALOG}
+    listed = {r["name"] for r in rows}
     extra = [
         {"name": name, "installed_size_gb": round(info["size_bytes"] / 1024 ** 3, 1)}
         for name, info in have.items()
-        if name not in catalog_names
+        if name not in listed
     ]
-    return {"host_ram_gb": host_ram, "ollama_reachable": bool(have) or await ollama.is_reachable(),
-            "models": models, "extra_installed": extra}
+    families = sorted({m["family"] for m in models if m.get("family")})
+    tags = sorted({t for m in models for t in (m.get("tags") or [])})
+    return {
+        "host_ram_gb": host_ram,
+        "ollama_reachable": bool(have) or await ollama.is_reachable(),
+        "models": models,
+        "extra_installed": extra,
+        "families": families,
+        "tags": tags,
+    }
+
+
+@app.post("/api/library/add")
+async def library_add(entry: LibraryEntry) -> dict:
+    """Add a model to the list WITHOUT downloading it."""
+    return db.add_library(entry.model_dump(exclude_none=False))
+
+
+@app.post("/api/library/forget")
+async def library_forget(body: ModelName) -> dict:
+    """Remove an entry from the list (does not uninstall weights)."""
+    db.forget_library(body.name)
+    return {"ok": True}
+
+
+@app.get("/api/library/search")
+async def library_search_endpoint(q: str = "") -> dict:
+    """Discover models from the live Ollama library to add to the list."""
+    return await library_search.search(q)
 
 
 def _pull_error(raw: str, name: str) -> str:

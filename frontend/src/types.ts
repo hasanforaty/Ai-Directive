@@ -50,17 +50,18 @@ export interface Settings {
   providers: Record<string, boolean>
 }
 
-export type Fit = 'ok' | 'tight' | 'over'
+export type Fit = 'ok' | 'tight' | 'over' | 'unknown'
 
 export interface LibraryModel {
   name: string
   label: string
-  params: string
-  size_gb: number
-  min_ram_gb: number
-  family: string
+  params: string | null
+  size_gb: number | null
+  min_ram_gb: number | null
+  family: string | null
   tags: string[]
-  description: string
+  description: string | null
+  source: 'seed' | 'user'
   installed: boolean
   installed_size_gb: number | null
   fit: Fit
@@ -71,6 +72,17 @@ export interface Library {
   ollama_reachable: boolean
   models: LibraryModel[]
   extra_installed: { name: string; installed_size_gb: number }[]
+  families: string[]
+  tags: string[]
+}
+
+export interface SearchResult {
+  name: string
+  label: string
+  description: string
+  tags: string[]
+  family: string | null
+  pulls: number | null
 }
 
 export interface PullEvent {
