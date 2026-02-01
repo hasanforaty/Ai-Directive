@@ -1,0 +1,25 @@
+"""Pattern registry.
+
+A "pattern" is one interaction concept (single chat, council, group chat,
+build workspace...). v1 ships only single_chat, but the seam is here so the
+next concept is a new file, not a refactor.
+"""
+
+from .base import Pattern, ChatRequest, StreamEvent
+from .single_chat import SingleChatPattern
+
+# id -> instance. Add new patterns here as you build them.
+PATTERNS: dict[str, Pattern] = {
+    p.id: p for p in [SingleChatPattern()]
+}
+
+
+def get_pattern(pattern_id: str) -> Pattern | None:
+    return PATTERNS.get(pattern_id)
+
+
+def list_patterns() -> list[dict]:
+    return [{"id": p.id, "name": p.name, "description": p.description} for p in PATTERNS.values()]
+
+
+__all__ = ["Pattern", "ChatRequest", "StreamEvent", "PATTERNS", "get_pattern", "list_patterns"]

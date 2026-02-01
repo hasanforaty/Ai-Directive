@@ -1,0 +1,15 @@
+[project]
+name = "ai-directive-backend"
+version = "0.1.0"
+description = "Local-first AI hub — Phase 1: model hub + unified streaming chat"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "litellm>=1.55",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+]
+
+[tool.uv]
+package = false

@@ -1,0 +1,79 @@
+import type { Conversation, Model, Settings, StreamEvent } from './types'
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  async models(): Promise<Model[]> {
+    return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
+  },
+
+  async conversations(): Promise<Conversation[]> {
+    return (await json<{ conversations: Conversation[] }>(await fetch('/api/conversations')))
+      .conversations
+  },
+
+  async conversation(id: number): Promise<Conversation> {
+    return json<Conversation>(await fetch(`/api/conversations/${id}`))
+  },
+
+  async createConversation(model_id: string | null): Promise<Conversation> {
+    return json<Conversation>(
+      await fetch('/api/conversations', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model_id }),
+      }),
+    )
+  },
+
+  async deleteConversation(id: number): Promise<void> {
+    await fetch(`/api/conversations/${id}`, { method: 'DELETE' })
+  },
+
+  async settings(): Promise<Settings> {
+    return json<Settings>(await fetch('/api/settings'))
+  },
+
+  async updateSettings(ollama_host: string): Promise<Settings> {
+    return json<Settings>(
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ollama_host }),
+      }),
+    )
+  },
+
+  /** POST /api/chat and invoke onEvent for each streamed SSE event. */
+  async streamChat(
+    body: { conversation_id: number; model_id: string; content: string },
+    onEvent: (ev: StreamEvent) => void,
+  ): Promise<void> {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok || !res.body) throw new Error(`chat failed: ${res.status}`)
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let idx: number
+      while ((idx = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        if (frame.startsWith('data: ')) {
+          onEvent(JSON.parse(frame.slice(6)) as StreamEvent)
+        }
+      }
+    }
+  },
+}
