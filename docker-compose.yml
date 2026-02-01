@@ -1,0 +1,46 @@
+# One command for the whole app:  docker compose up
+#
+#   app    -> FastAPI serving the API + the built React UI (http://localhost:8080)
+#   ollama -> the local model runtime (bundled; data persisted in a volume)
+#
+# Cloud keys (optional): put them in a .env file next to this one, e.g.
+#   OPENAI_API_KEY=sk-...   ANTHROPIC_API_KEY=...   GEMINI_API_KEY=...
+#
+# GPU (RTX 4060 PC): add the override file ->
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+#
+# Mac speed tip: a containerized Ollama is CPU-only on macOS (no Metal). To use
+# your fast host Ollama instead, set in .env:
+#   OLLAMA_HOST=http://host.docker.internal:11434
+# and you can skip the bundled service:  docker compose up app
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8000"
+    environment:
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
+      - ALLOWED_ORIGINS=http://localhost:8080
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets app reach a host Ollama
+    depends_on:
+      - ollama
+    volumes:
+      - app_data:/app/backend/data            # persist conversations + library
+      - ./imports:/imports:ro                 # drop .gguf files here to import them
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      # Downloaded models live in ./models on the host — a plain folder you can
+      # move, back up, or copy to another machine.
+      - ./models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  app_data:

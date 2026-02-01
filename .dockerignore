@@ -1,0 +1,13 @@
+# keep the build context small and reproducible
+.git
+**/node_modules
+**/.venv
+**/dist
+**/__pycache__
+**/*.pyc
+backend/data
+backend/static
+*.db
+.idea
+.vscode
+.DS_Store

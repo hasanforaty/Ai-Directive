@@ -46,13 +46,32 @@ cp backend/.env.example backend/.env
 
 ## Run
 
+### Option A — Docker (one command, all services)
+
+Runs the app (API + UI on one origin) and Ollama together:
+
 ```bash
-./dev.sh          # starts backend :8000 + frontend :5173
+docker compose up            # then open http://localhost:8080
 ```
 
-Open http://localhost:5173.
+- Cloud keys (optional): create a `.env` next to `docker-compose.yml` with
+  `OPENAI_API_KEY=…`, `ANTHROPIC_API_KEY=…`, `GEMINI_API_KEY=…`.
+- **NVIDIA GPU (the RTX 4060 PC):** add the override for CUDA:
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+  ```
+- **Mac speed note:** a containerized Ollama is CPU-only on macOS (no Metal). For
+  full speed, run Ollama natively and point the app at it — put
+  `OLLAMA_HOST=http://host.docker.internal:11434` in `.env` and start just the app:
+  `docker compose up app`.
 
-Or run them separately:
+### Option B — local dev (hot reload)
+
+```bash
+./dev.sh          # starts backend :8000 + frontend :5173 → http://localhost:5173
+```
+
+Or separately:
 
 ```bash
 cd backend  && uv run uvicorn app.main:app --port 8000 --reload
@@ -70,6 +89,28 @@ ollama pull llama3.1:8b      # good on an 8GB-VRAM GPU like the RTX 4060
 To use your **RTX 4060 PC** from another machine: run Ollama on the PC, then in
 the app's **Settings**, set the Ollama host to `http://<pc-ip>:11434`. The local
 model list refreshes automatically when the daemon is reachable.
+
+### Where downloaded models live (movable folder)
+
+- **Docker:** models are stored in the project's `./models/` folder (bind-mounted
+  into Ollama). You can copy, move, or back it up — it's a plain folder.
+- **Native:** point Ollama at any folder with `OLLAMA_MODELS=/path/to/folder`
+  before `ollama serve`.
+
+Ollama stores models as content-addressed blobs (manifests + sha256 layers), so
+back up the **whole folder** rather than expecting one file per model.
+
+### Importing a model file (instead of downloading)
+
+Got a `.gguf` already? In **Models → + Add models → Import a model file**, give it
+a name and a path:
+
+- **Docker:** drop the file in the project's `./imports/` folder and use the path
+  `/imports/yourmodel.gguf`.
+- **Native:** use the absolute path on the machine running the backend.
+
+The backend hashes the file, uploads it to Ollama, and registers it — so it works
+even when Ollama runs on another machine.
 
 ## API (backend)
 

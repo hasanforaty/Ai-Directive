@@ -13,3 +13,9 @@ frontend/dist/
 .DS_Store
 .idea/
 .vscode/
+
+# local model storage + import drop-folder (keep the dirs, ignore contents)
+/models/*
+!/models/.gitkeep
+/imports/*
+!/imports/.gitkeep

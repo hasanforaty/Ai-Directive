@@ -298,3 +298,15 @@
 .forget-x:hover { color: var(--error-text); }
 .mc-actions { display: flex; gap: 8px; }
 .fit-unknown { background: var(--panel-2); color: var(--text-dim); }
+
+/* --- import-from-file block --- */
+.import-block { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.import-title { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
+.import-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.import-row input {
+  flex: 1; min-width: 180px;
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font: inherit;
+}
+.import-row button { background: var(--accent); color: white; border: none; border-radius: 8px; padding: 9px 16px; font-weight: 500; }
+.import-row button:disabled { background: var(--panel); color: var(--text-dim); }

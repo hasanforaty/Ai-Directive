@@ -25,6 +25,11 @@ export function ModelsPage({ onChanged }: Props) {
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [searchError, setSearchError] = useState<string | null>(null)
 
+  const [importName, setImportName] = useState('')
+  const [importPath, setImportPath] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importStatus, setImportStatus] = useState<string | null>(null)
+
   async function load() { setLib(await api.library()) }
   useEffect(() => { void load() }, [])
 
@@ -109,6 +114,30 @@ export function ModelsPage({ onChanged }: Props) {
     }
   }
 
+  async function runImport() {
+    const name = importName.trim()
+    const path = importPath.trim()
+    if (!name || !path) return
+    setImporting(true); setImportStatus('starting…'); setNotice(null)
+    let errored = false
+    try {
+      await api.streamImport(name, path, (ev) => {
+        if (ev.type === 'progress') setImportStatus(ev.status ?? 'working…')
+        else if (ev.type === 'error') { errored = true; setNotice({ kind: 'error', text: ev.text ?? 'Import failed.' }) }
+      })
+    } catch (e) {
+      errored = true; setNotice({ kind: 'error', text: (e as Error).message })
+    } finally {
+      setImporting(false); setImportStatus(null)
+      if (!errored) {
+        await api.addToLibrary({ name }) // put the imported model in the list
+        setNotice({ kind: 'success', text: `Imported ${name}.` })
+        setImportName(''); setImportPath('')
+        await load(); onChanged()
+      }
+    }
+  }
+
   async function loadPopular() {
     setSearching(true); setSearchError(null)
     try {
@@ -173,6 +202,24 @@ export function ModelsPage({ onChanged }: Props) {
             </div>
           )}
           {results && results.length === 0 && !searchError && <p className="search-note muted">No matches.</p>}
+
+          <div className="import-block">
+            <div className="import-title">Or import a model file (.gguf)</div>
+            <div className="import-row">
+              <input value={importName} placeholder="Name it, e.g. my-llama"
+                onChange={(e) => setImportName(e.target.value)} />
+              <input value={importPath} placeholder="Path to .gguf (Docker: /imports/model.gguf)"
+                onChange={(e) => setImportPath(e.target.value)} />
+              <button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
+                {importing ? 'Importing…' : 'Import file'}
+              </button>
+            </div>
+            <p className="pull-hint muted">
+              {importStatus
+                ? importStatus
+                : 'Register a local .gguf instead of downloading. In Docker, drop the file in the project’s imports/ folder.'}
+            </p>
+          </div>
         </div>
       )}
 

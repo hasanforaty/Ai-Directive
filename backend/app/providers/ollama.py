@@ -5,7 +5,10 @@ rest of the app keeps working with cloud models only. Management calls (pull,
 delete) proxy Ollama's native API so the "Add AI" page can install/remove models.
 """
 
+import asyncio
+import hashlib
 import json
+from pathlib import Path
 from typing import AsyncIterator
 
 import httpx
@@ -114,3 +117,62 @@ async def show(name: str) -> dict | None:
             return resp.json()
     except Exception:
         return None
+
+
+def _sha256_file(path: str, chunk: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(chunk), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+async def _aiter_file(path: Path, chunk: int = 1 << 20) -> AsyncIterator[bytes]:
+    f = await asyncio.to_thread(open, path, "rb")
+    try:
+        while True:
+            block = await asyncio.to_thread(f.read, chunk)
+            if not block:
+                break
+            yield block
+    finally:
+        await asyncio.to_thread(f.close)
+
+
+async def import_gguf(name: str, path: str) -> AsyncIterator[dict]:
+    """Register a local .gguf file as a model in Ollama.
+
+    The backend reads the file and pushes it to Ollama as a blob, then creates
+    the model from it — so this works even when Ollama runs elsewhere. Yields
+    progress dicts ({status,...} or {error}).
+    """
+    host = ollama_host()
+    p = Path(path).expanduser()
+    if not p.is_file():
+        yield {"error": f"File not found on the server at: {path}"}
+        return
+    if p.suffix.lower() != ".gguf":
+        yield {"error": "Please point to a .gguf file."}
+        return
+    try:
+        yield {"status": "hashing file…"}
+        digest = await asyncio.to_thread(_sha256_file, str(p))
+        async with httpx.AsyncClient(timeout=None) as client:
+            head = await client.head(f"{host}/api/blobs/sha256:{digest}")
+            if head.status_code != 200:
+                yield {"status": "uploading to ollama…"}
+                up = await client.post(
+                    f"{host}/api/blobs/sha256:{digest}", content=_aiter_file(p)
+                )
+                up.raise_for_status()
+            async with client.stream(
+                "POST", f"{host}/api/create",
+                json={"model": name, "files": {p.name: f"sha256:{digest}"}},
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    line = line.strip()
+                    if line:
+                        yield json.loads(line)
+    except Exception as exc:
+        yield {"error": str(exc)}

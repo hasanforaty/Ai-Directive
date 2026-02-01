@@ -14,6 +14,7 @@ Endpoints:
 """
 
 import json
+from pathlib import Path
 from typing import AsyncIterator
 
 import httpx
@@ -21,6 +22,7 @@ import psutil
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import catalog, config, db, registry
@@ -60,6 +62,11 @@ class UpdateSettings(BaseModel):
 
 class ModelName(BaseModel):
     name: str
+
+
+class ImportBody(BaseModel):
+    name: str
+    path: str
 
 
 class LibraryEntry(BaseModel):
@@ -235,6 +242,27 @@ async def remove_model(body: ModelName) -> dict:
     return {"ok": True}
 
 
+@app.post("/api/models/import")
+async def import_model(body: ImportBody) -> StreamingResponse:
+    """Register a local .gguf file as a model (instead of downloading)."""
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            async for ev in ollama.import_gguf(body.name, body.path):
+                if ev.get("error"):
+                    yield _sse({"type": "error", "text": ev["error"]})
+                    return
+                yield _sse({"type": "progress", **ev})
+            yield _sse({"type": "done"})
+        except Exception as exc:
+            yield _sse({"type": "error", "text": str(exc)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.get("/api/settings")
 async def get_settings() -> dict:
     keys = config.cloud_api_keys()
@@ -329,3 +357,13 @@ async def chat(body: ChatBody) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# --- serve the built frontend (Docker/prod) ---------------------------------
+# In local dev the Vite server handles the UI and this dir doesn't exist, so
+# nothing changes. In the Docker image we copy the built frontend here and
+# FastAPI serves it on the same origin (no separate frontend service needed).
+# Mounted last so it only catches paths the API routes above didn't.
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if _STATIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(_STATIC_DIR), html=True), name="frontend")

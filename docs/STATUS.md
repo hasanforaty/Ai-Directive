@@ -21,6 +21,12 @@ refine what exists.
 ## How to run
 
 ```bash
+# Docker — one command (app API+UI on :8080, Ollama bundled):
+docker compose up
+#   GPU (RTX 4060 PC):  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+#   Mac fast Ollama:    set OLLAMA_HOST=http://host.docker.internal:11434 in .env, then: docker compose up app
+
+# Local dev (hot reload):
 ./dev.sh                                  # backend :8000 + frontend :5173
 # or separately:
 cd backend  && uv run uvicorn app.main:app --port 8000 --reload

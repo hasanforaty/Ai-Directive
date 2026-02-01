@@ -5,6 +5,34 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>
 }
 
+/** POST a JSON body and invoke onEvent for each `data: …` SSE frame. */
+async function streamSSE(
+  url: string,
+  body: unknown,
+  onEvent: (ev: PullEvent) => void,
+): Promise<void> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok || !res.body) throw new Error(`request failed: ${res.status}`)
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let idx: number
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const frame = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      if (frame.startsWith('data: ')) onEvent(JSON.parse(frame.slice(6)) as PullEvent)
+    }
+  }
+}
+
 export const api = {
   async models(): Promise<Model[]> {
     return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
@@ -73,26 +101,12 @@ export const api = {
 
   /** POST /api/models/pull and invoke onEvent for each progress SSE event. */
   async streamPull(name: string, onEvent: (ev: PullEvent) => void): Promise<void> {
-    const res = await fetch('/api/models/pull', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
-    })
-    if (!res.ok || !res.body) throw new Error(`pull failed: ${res.status}`)
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      let idx: number
-      while ((idx = buffer.indexOf('\n\n')) >= 0) {
-        const frame = buffer.slice(0, idx)
-        buffer = buffer.slice(idx + 2)
-        if (frame.startsWith('data: ')) onEvent(JSON.parse(frame.slice(6)) as PullEvent)
-      }
-    }
+    await streamSSE('/api/models/pull', { name }, onEvent)
+  },
+
+  /** POST /api/models/import (register a local .gguf file) and stream progress. */
+  async streamImport(name: string, path: string, onEvent: (ev: PullEvent) => void): Promise<void> {
+    await streamSSE('/api/models/import', { name, path }, onEvent)
   },
 
   async settings(): Promise<Settings> {

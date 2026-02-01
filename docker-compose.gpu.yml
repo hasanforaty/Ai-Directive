@@ -1,0 +1,16 @@
+# GPU override for an NVIDIA machine (e.g. the RTX 4060 PC).
+# Needs the NVIDIA Container Toolkit installed on the host.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+#
+# Do NOT use this on the Mac — there is no NVIDIA GPU there.
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
