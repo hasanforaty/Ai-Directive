@@ -130,12 +130,18 @@ def update_library_meta(name: str, *, params=None, family=None, size_gb=None) ->
 
 
 def seed_library(entries: list[dict]) -> None:
-    """One-time seed from the curated catalog (guarded so user removals stick)."""
-    if get_setting("library_seeded") == "1":
-        return
+    """Seed curated models. Adds each name only once ever — so new catalog
+    entries appear on upgrade, but models the user removed are NOT resurrected.
+    """
+    seeded = set(json.loads(get_setting("library_seeded_names") or "[]"))
+    changed = False
     for e in entries:
-        add_library(e, source="seed")
-    set_setting("library_seeded", "1")
+        if e["name"] not in seeded:
+            add_library(e, source="seed")
+            seeded.add(e["name"])
+            changed = True
+    if changed:
+        set_setting("library_seeded_names", json.dumps(sorted(seeded)))
 
 
 # --- settings ---------------------------------------------------------------

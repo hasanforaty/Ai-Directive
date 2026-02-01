@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from . import catalog, config, db, registry
 from .patterns import ChatRequest, get_pattern, list_patterns
-from .providers import library_search, ollama
+from .providers import ollama, ollama_library
 
 
 def _host_ram_gb() -> float:
@@ -159,8 +159,20 @@ async def library() -> dict:
 
 @app.post("/api/library/add")
 async def library_add(entry: LibraryEntry) -> dict:
-    """Add a model to the list WITHOUT downloading it."""
-    return db.add_library(entry.model_dump(exclude_none=False))
+    """Add a model to the list WITHOUT downloading it.
+
+    If only a name is given (e.g. typed by hand), enrich the card from the
+    official ollama.com library page so it isn't a blank entry.
+    """
+    data = entry.model_dump(exclude_none=False)
+    if not data.get("description") and not data.get("tags"):
+        meta = await ollama_library.fetch_model(data["name"])
+        if meta:
+            data["description"] = data.get("description") or meta.get("description")
+            data["tags"] = data.get("tags") or meta.get("tags") or []
+            data["family"] = data.get("family") or meta.get("family")
+            data["label"] = data.get("label") or meta.get("label")
+    return db.add_library(data)
 
 
 @app.post("/api/library/forget")
@@ -172,8 +184,14 @@ async def library_forget(body: ModelName) -> dict:
 
 @app.get("/api/library/search")
 async def library_search_endpoint(q: str = "") -> dict:
-    """Discover models from the live Ollama library to add to the list."""
-    return await library_search.search(q)
+    """Discover models from the official Ollama library to add to the list."""
+    return await ollama_library.search(q)
+
+
+@app.get("/api/library/popular")
+async def library_popular_endpoint() -> dict:
+    """The currently most-popular models on ollama.com (latest, not hardcoded)."""
+    return await ollama_library.popular()
 
 
 def _pull_error(raw: str, name: str) -> str:

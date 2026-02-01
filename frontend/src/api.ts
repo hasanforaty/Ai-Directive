@@ -67,6 +67,10 @@ export const api = {
     return json(await fetch(`/api/library/search?q=${encodeURIComponent(q)}`))
   },
 
+  async popularLibrary(): Promise<{ ok: boolean; results: SearchResult[]; error: string | null }> {
+    return json(await fetch('/api/library/popular'))
+  },
+
   /** POST /api/models/pull and invoke onEvent for each progress SSE event. */
   async streamPull(name: string, onEvent: (ev: PullEvent) => void): Promise<void> {
     const res = await fetch('/api/models/pull', {

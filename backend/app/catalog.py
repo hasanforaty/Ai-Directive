@@ -79,6 +79,20 @@ CATALOG = [
     {"name": "glm4:9b", "label": "GLM-4 · 9B", "params": "9B", "size_gb": 5.5,
      "min_ram_gb": 16, "family": "GLM", "tags": ["chat"],
      "description": "Zhipu's GLM-4 (the 'GLM' family). Strong bilingual chat."},
+
+    # --- 2026 prominent models (verify newest via "Load popular" in the app) ---
+    {"name": "qwen3:14b", "label": "Qwen 3 · 14B", "params": "14B", "size_gb": 9.3,
+     "min_ram_gb": 16, "family": "Qwen", "tags": ["chat", "reasoning"],
+     "description": "Qwen 3 mid-size — the fastest-growing family in the library."},
+    {"name": "qwen3:30b", "label": "Qwen 3 · 30B (MoE)", "params": "30B", "size_gb": 18.0,
+     "min_ram_gb": 32, "family": "Qwen", "tags": ["chat", "reasoning"],
+     "description": "Strong all-round MoE model. Best on the 32GB PC."},
+    {"name": "deepseek-r1:8b", "label": "DeepSeek R1 · 8B", "params": "8B", "size_gb": 5.2,
+     "min_ram_gb": 16, "family": "DeepSeek", "tags": ["chat", "reasoning"],
+     "description": "Newer R1 distill — solid reasoning at 8B."},
+    {"name": "gpt-oss:20b", "label": "gpt-oss · 20B", "params": "20B", "size_gb": 14.0,
+     "min_ram_gb": 16, "family": "gpt-oss", "tags": ["chat", "reasoning"],
+     "description": "OpenAI's open-weight model. Capable general/reasoning chat."},
 ]
 
 

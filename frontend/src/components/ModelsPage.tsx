@@ -101,9 +101,22 @@ export function ModelsPage({ onChanged }: Props) {
     try {
       const res = await api.searchLibrary(q)
       setResults(res.results)
-      if (!res.ok) setSearchError('Live search is unavailable (offline or service down). You can still add by exact name.')
+      if (!res.ok) setSearchError('Live search is unavailable (offline). You can still add by exact name.')
     } catch {
       setResults([]); setSearchError('Live search failed. You can still add by exact name.')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  async function loadPopular() {
+    setSearching(true); setSearchError(null)
+    try {
+      const res = await api.popularLibrary()
+      setResults(res.results)
+      if (!res.ok) setSearchError('Could not reach ollama.com (offline). You can still add by exact name.')
+    } catch {
+      setResults([]); setSearchError('Could not load popular models.')
     } finally {
       setSearching(false)
     }
@@ -136,11 +149,12 @@ export function ModelsPage({ onChanged }: Props) {
               onKeyDown={(e) => e.key === 'Enter' && runSearch()}
             />
             <button onClick={runSearch} disabled={!query.trim() || searching}>{searching ? 'Searching…' : 'Search'}</button>
+            <button className="ghost" onClick={loadPopular} disabled={searching}>Popular</button>
             <button className="ghost" onClick={() => addByName(query)} disabled={!query.trim()}>Add by name</button>
           </div>
           <p className="pull-hint muted">
-            Search needs internet. Exact names live at{' '}
-            <a href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a> (e.g. <code>qwen3:8b</code>).
+            Live from <a href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a> (the official source).
+            Try <b>Popular</b> for the latest, or search e.g. <code>qwen3</code>, <code>glm</code>.
           </p>
           {searchError && <p className="search-note muted">{searchError}</p>}
           {results && results.length > 0 && (
