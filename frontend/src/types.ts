@@ -49,3 +49,35 @@ export interface Settings {
   ollama_reachable: boolean
   providers: Record<string, boolean>
 }
+
+export type Fit = 'ok' | 'tight' | 'over'
+
+export interface LibraryModel {
+  name: string
+  label: string
+  params: string
+  size_gb: number
+  min_ram_gb: number
+  family: string
+  tags: string[]
+  description: string
+  installed: boolean
+  installed_size_gb: number | null
+  fit: Fit
+}
+
+export interface Library {
+  host_ram_gb: number
+  ollama_reachable: boolean
+  models: LibraryModel[]
+  extra_installed: { name: string; installed_size_gb: number }[]
+}
+
+export interface PullEvent {
+  type: 'progress' | 'done' | 'error'
+  status?: string
+  completed?: number
+  total?: number
+  digest?: string
+  text?: string
+}

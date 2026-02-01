@@ -5,10 +5,12 @@ import { Sidebar } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
 import { SettingsModal } from './components/SettingsModal'
 import { CouncilControls } from './components/CouncilControls'
+import { ModelsPage } from './components/ModelsPage'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
 type PatternId = 'single_chat' | 'council'
+type View = 'chat' | 'models'
 
 export default function App() {
   const [models, setModels] = useState<Model[]>([])
@@ -20,6 +22,7 @@ export default function App() {
   const [judge, setJudge] = useState<string>('')
   const [streaming, setStreaming] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [view, setView] = useState<View>('chat')
 
   const availableModels = useMemo(() => models.filter((m) => m.available), [models])
 
@@ -42,10 +45,12 @@ export default function App() {
   async function openConversation(id: number) {
     const conv = await api.conversation(id)
     setActive(conv)
+    setView('chat')
     if (conv.model_id) setModelId(conv.model_id)
   }
 
   function newChat() {
+    setView('chat')
     setActive({ id: -1, title: 'New chat', model_id: modelId || null, created_at: 0, messages: [] })
   }
 
@@ -128,6 +133,8 @@ export default function App() {
   return (
     <div className="app">
       <Sidebar
+        view={view}
+        onNavigate={setView}
         conversations={conversations}
         activeId={active?.id ?? null}
         onSelect={openConversation}
@@ -135,6 +142,11 @@ export default function App() {
         onDelete={deleteChat}
         onOpenSettings={() => setShowSettings(true)}
       />
+      {view === 'models' ? (
+        <main className="main">
+          <ModelsPage onChanged={() => { void refreshModels() }} />
+        </main>
+      ) : (
       <main className="main">
         <header className="topbar">
           <select className="pattern-picker" value={pattern} onChange={(e) => setPattern(e.target.value as PatternId)}>
@@ -176,6 +188,7 @@ export default function App() {
 
         <ChatView conversation={active} streaming={streaming} canSend={canSend} onSend={send} />
       </main>
+      )}
 
       {showSettings && (
         <SettingsModal onClose={() => setShowSettings(false)} onSaved={() => { void refreshModels() }} />

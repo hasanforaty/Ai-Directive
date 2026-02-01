@@ -1,6 +1,10 @@
 import type { Conversation } from '../types'
 
+type View = 'chat' | 'models'
+
 interface Props {
+  view: View
+  onNavigate: (v: View) => void
   conversations: Conversation[]
   activeId: number | null
   onSelect: (id: number) => void
@@ -9,10 +13,16 @@ interface Props {
   onOpenSettings: () => void
 }
 
-export function Sidebar({ conversations, activeId, onSelect, onNew, onDelete, onOpenSettings }: Props) {
+export function Sidebar({ view, onNavigate, conversations, activeId, onSelect, onNew, onDelete, onOpenSettings }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">AI Directive</div>
+
+      <div className="nav">
+        <button className={`nav-btn ${view === 'chat' ? 'active' : ''}`} onClick={() => onNavigate('chat')}>Chat</button>
+        <button className={`nav-btn ${view === 'models' ? 'active' : ''}`} onClick={() => onNavigate('models')}>Models</button>
+      </div>
+
       <button className="new-chat" onClick={onNew}>+ New chat</button>
 
       <nav className="conv-list">

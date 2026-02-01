@@ -16,14 +16,19 @@ Endpoints:
 import json
 from typing import AsyncIterator
 
+import psutil
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import config, db, registry
+from . import catalog, config, db, registry
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import ollama
+
+
+def _host_ram_gb() -> float:
+    return round(psutil.virtual_memory().total / 1024 ** 3, 1)
 
 app = FastAPI(title="AI Directive — backend", version="0.1.0")
 
@@ -51,6 +56,10 @@ class UpdateSettings(BaseModel):
     ollama_host: str
 
 
+class ModelName(BaseModel):
+    name: str
+
+
 class ChatBody(BaseModel):
     conversation_id: int
     model_id: str
@@ -76,6 +85,63 @@ async def models() -> dict:
 @app.get("/api/patterns")
 async def patterns() -> dict:
     return {"patterns": list_patterns()}
+
+
+# --- model manager (Add AI page) -------------------------------------------
+
+@app.get("/api/library")
+async def library() -> dict:
+    """Curated catalog + install state + a per-model fit verdict for this host."""
+    host_ram = _host_ram_gb()
+    have = await ollama.installed()
+
+    models = []
+    for entry in catalog.CATALOG:
+        inst = have.get(entry["name"])
+        models.append(
+            {
+                **entry,
+                "installed": inst is not None,
+                "installed_size_gb": round(inst["size_bytes"] / 1024 ** 3, 1) if inst else None,
+                "fit": catalog.fit(entry["min_ram_gb"], host_ram),
+            }
+        )
+
+    catalog_names = {e["name"] for e in catalog.CATALOG}
+    extra = [
+        {"name": name, "installed_size_gb": round(info["size_bytes"] / 1024 ** 3, 1)}
+        for name, info in have.items()
+        if name not in catalog_names
+    ]
+    return {"host_ram_gb": host_ram, "ollama_reachable": bool(have) or await ollama.is_reachable(),
+            "models": models, "extra_installed": extra}
+
+
+@app.post("/api/models/pull")
+async def pull_model(body: ModelName) -> StreamingResponse:
+    """Stream Ollama pull progress to the UI as SSE."""
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            async for ev in ollama.pull(body.name):
+                yield _sse({"type": "progress", **ev})
+            yield _sse({"type": "done"})
+        except Exception as exc:
+            yield _sse({"type": "error", "text": str(exc)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/models/remove")
+async def remove_model(body: ModelName) -> dict:
+    try:
+        await ollama.delete(body.name)
+    except Exception as exc:
+        raise HTTPException(502, f"could not remove model: {exc}")
+    return {"ok": True}
 
 
 @app.get("/api/settings")

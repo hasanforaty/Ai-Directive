@@ -9,6 +9,7 @@ dependencies = [
     "litellm>=1.55",
     "httpx>=0.27",
     "python-dotenv>=1.0",
+    "psutil>=5.9",
 ]
 
 [tool.uv]

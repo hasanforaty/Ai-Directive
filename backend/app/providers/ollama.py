@@ -1,9 +1,12 @@
-"""Discover models from a (possibly remote) Ollama daemon.
+"""Talk to a (possibly remote) Ollama daemon.
 
-Ollama exposes GET /api/tags listing installed models. We never assume it's
-running — if it's unreachable we just return an empty list so the rest of the
-app keeps working with cloud models only.
+Discovery is best-effort: if Ollama is unreachable we return empty/raise so the
+rest of the app keeps working with cloud models only. Management calls (pull,
+delete) proxy Ollama's native API so the "Add AI" page can install/remove models.
 """
+
+import json
+from typing import AsyncIterator
 
 import httpx
 
@@ -53,3 +56,49 @@ async def is_reachable() -> bool:
         return True
     except Exception:
         return False
+
+
+async def installed() -> dict[str, dict]:
+    """name -> {size_bytes, params, family} for installed models ({} if down)."""
+    host = ollama_host()
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            resp = await client.get(f"{host}/api/tags")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        return {}
+
+    out: dict[str, dict] = {}
+    for m in data.get("models", []):
+        name = m.get("name")
+        if not name:
+            continue
+        details = m.get("details", {}) or {}
+        out[name] = {
+            "size_bytes": m.get("size", 0),
+            "params": details.get("parameter_size"),
+            "family": details.get("family"),
+        }
+    return out
+
+
+async def pull(name: str) -> AsyncIterator[dict]:
+    """Stream Ollama's pull progress as dicts: {status, completed?, total?, digest?}."""
+    host = ollama_host()
+    async with httpx.AsyncClient(timeout=None) as client:
+        async with client.stream(
+            "POST", f"{host}/api/pull", json={"model": name, "stream": True}
+        ) as resp:
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if line:
+                    yield json.loads(line)
+
+
+async def delete(name: str) -> None:
+    host = ollama_host()
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.request("DELETE", f"{host}/api/delete", json={"model": name})
+        resp.raise_for_status()

@@ -1,4 +1,4 @@
-import type { Conversation, Model, Settings, StreamEvent } from './types'
+import type { Conversation, Library, Model, PullEvent, Settings, StreamEvent } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -31,6 +31,42 @@ export const api = {
 
   async deleteConversation(id: number): Promise<void> {
     await fetch(`/api/conversations/${id}`, { method: 'DELETE' })
+  },
+
+  async library(): Promise<Library> {
+    return json<Library>(await fetch('/api/library'))
+  },
+
+  async removeModel(name: string): Promise<void> {
+    await fetch('/api/models/remove', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+  },
+
+  /** POST /api/models/pull and invoke onEvent for each progress SSE event. */
+  async streamPull(name: string, onEvent: (ev: PullEvent) => void): Promise<void> {
+    const res = await fetch('/api/models/pull', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    if (!res.ok || !res.body) throw new Error(`pull failed: ${res.status}`)
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let idx: number
+      while ((idx = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        if (frame.startsWith('data: ')) onEvent(JSON.parse(frame.slice(6)) as PullEvent)
+      }
+    }
   },
 
   async settings(): Promise<Settings> {
