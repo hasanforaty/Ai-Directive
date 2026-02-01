@@ -49,7 +49,14 @@ export const api = {
 
   /** POST /api/chat and invoke onEvent for each streamed SSE event. */
   async streamChat(
-    body: { conversation_id: number; model_id: string; content: string },
+    body: {
+      conversation_id: number
+      model_id: string
+      content: string
+      pattern_id?: string
+      members?: string[]
+      judge?: string
+    },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {
     const res = await fetch('/api/chat', {

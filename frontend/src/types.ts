@@ -6,10 +6,27 @@ export interface Model {
   available: boolean
 }
 
+export type SourceStatus = 'streaming' | 'done' | 'error'
+
+export interface SourceState {
+  text: string
+  status: SourceStatus
+}
+
+export interface CouncilState {
+  phase: 'members' | 'judge' | 'done'
+  memberOrder: string[]
+  judgeId: string
+  members: Record<string, SourceState>
+  judge: SourceState
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
   model_id?: string | null
+  // present only on a live council turn; history renders just `content`
+  council?: CouncilState
 }
 
 export interface Conversation {
@@ -21,7 +38,7 @@ export interface Conversation {
 }
 
 export interface StreamEvent {
-  type: 'token' | 'done' | 'error'
+  type: 'token' | 'done' | 'error' | 'status'
   source: string
   text: string
   data: Record<string, unknown>

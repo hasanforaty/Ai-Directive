@@ -1,0 +1,104 @@
+"""Council / judge — the round-table anti-hallucination pattern.
+
+N member models answer the same prompt in parallel; a judge model then reads
+every answer and synthesizes the best single response (selecting, combining,
+and correcting). Members stream concurrently so you watch the table fill in,
+then the judge streams its verdict.
+
+Reuses the same LiteLLM path as single_chat — this is orchestration, not new
+plumbing.
+"""
+
+import asyncio
+from typing import AsyncIterator
+
+import litellm
+
+from .. import registry
+from .base import ChatRequest, Pattern, StreamEvent
+
+JUDGE_SYSTEM = (
+    "You are the judge of a panel of AI models that each answered the same user "
+    "question. You are given the original conversation and each model's answer. "
+    "Produce the single best answer: prefer claims that multiple models agree on, "
+    "discard anything unsupported or likely hallucinated, and combine the strongest "
+    "parts. Do not mention the panel or that you are judging — just give the user the "
+    "best possible answer directly."
+)
+
+
+async def _run_member(model_id: str, messages: list[dict], queue: asyncio.Queue) -> None:
+    """Stream one member's answer into the shared queue, tagged by model id."""
+    params = registry.resolve(model_id)
+    try:
+        resp = await litellm.acompletion(messages=messages, stream=True, **params)
+        async for chunk in resp:
+            piece = getattr(chunk.choices[0].delta, "content", None)
+            if piece:
+                await queue.put(StreamEvent("token", source=model_id, text=piece))
+        await queue.put(StreamEvent("done", source=model_id))
+    except Exception as exc:
+        await queue.put(StreamEvent("error", source=model_id, text=str(exc)))
+
+
+def _build_judge_messages(history: list[dict], answers: dict[str, str]) -> list[dict]:
+    user_question = next(
+        (m["content"] for m in reversed(history) if m["role"] == "user"), ""
+    )
+    panel = "\n\n".join(
+        f"### Model {i + 1} ({mid})\n{text.strip() or '(no answer)'}"
+        for i, (mid, text) in enumerate(answers.items())
+    )
+    return [
+        {"role": "system", "content": JUDGE_SYSTEM},
+        {
+            "role": "user",
+            "content": (
+                f"Original question:\n{user_question}\n\n"
+                f"Panel answers:\n{panel}\n\n"
+                "Now give the user the single best answer."
+            ),
+        },
+    ]
+
+
+class CouncilPattern(Pattern):
+    id = "council"
+    name = "Council / judge"
+    description = "N models answer in parallel; a judge synthesizes the best answer."
+
+    async def stream(self, req: ChatRequest) -> AsyncIterator[StreamEvent]:
+        members: list[str] = req.options.get("members") or [req.model_id]
+        judge: str = req.options.get("judge") or members[0]
+
+        yield StreamEvent("status", data={"phase": "members", "members": members, "judge": judge})
+
+        # --- members answer concurrently ---
+        queue: asyncio.Queue = asyncio.Queue()
+        answers: dict[str, str] = {m: "" for m in members}
+        tasks = [asyncio.create_task(_run_member(m, req.messages, queue)) for m in members]
+
+        finished = 0
+        while finished < len(members):
+            ev = await queue.get()
+            if ev.type == "token":
+                answers[ev.source] += ev.text
+            elif ev.type in ("done", "error"):
+                finished += 1
+            yield ev
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+        # --- judge synthesizes ---
+        yield StreamEvent("status", source="judge", data={"phase": "judge"})
+        params = registry.resolve(judge)
+        try:
+            resp = await litellm.acompletion(
+                messages=_build_judge_messages(req.messages, answers), stream=True, **params
+            )
+            async for chunk in resp:
+                piece = getattr(chunk.choices[0].delta, "content", None)
+                if piece:
+                    yield StreamEvent("token", source="judge", text=piece)
+            yield StreamEvent("done", source="judge")
+        except Exception as exc:
+            yield StreamEvent("error", source="judge", text=str(exc))

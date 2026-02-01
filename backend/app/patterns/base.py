@@ -19,8 +19,9 @@ class ChatRequest:
 
 @dataclass
 class StreamEvent:
-    # token: a chunk of assistant text; done: end of turn; error: failure.
-    type: Literal["token", "done", "error"]
+    # token: a chunk of assistant text; done: end of a source's turn;
+    # error: failure; status: structural signal (e.g. council phase change).
+    type: Literal["token", "done", "error", "status"]
     # who produced it (model id / "judge" / agent label) — lets multi-agent
     # patterns label their streams without changing the event shape.
     source: str = "assistant"

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { Conversation } from '../types'
+import { CouncilMessage } from './CouncilMessage'
 
 interface Props {
   conversation: Conversation | null
@@ -45,9 +46,13 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role} ${m.model_id === '__error__' ? 'error' : ''}`}>
             <div className="msg-role">{m.role === 'user' ? 'You' : (m.model_id && m.model_id !== '__error__' ? m.model_id : 'assistant')}</div>
-            <div className="msg-body">
-              {m.content || (streaming && i === messages.length - 1 ? <span className="cursor">▍</span> : '')}
-            </div>
+            {m.council ? (
+              <CouncilMessage council={m.council} />
+            ) : (
+              <div className="msg-body">
+                {m.content || (streaming && i === messages.length - 1 ? <span className="cursor">▍</span> : '')}
+              </div>
+            )}
           </div>
         ))}
         <div ref={bottomRef} />

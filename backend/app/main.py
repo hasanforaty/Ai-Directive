@@ -56,6 +56,9 @@ class ChatBody(BaseModel):
     model_id: str
     content: str
     pattern_id: str = "single_chat"
+    # council-only: the panel + the judge. Ignored by single_chat.
+    members: list[str] | None = None
+    judge: str | None = None
 
 
 # --- meta -------------------------------------------------------------------
@@ -141,19 +144,28 @@ async def chat(body: ChatBody) -> StreamingResponse:
         db.rename_conversation(body.conversation_id, body.content[:60])
 
     history = db.get_messages(body.conversation_id)
-    req = ChatRequest(messages=history, model_id=body.model_id)
+    req = ChatRequest(
+        messages=history,
+        model_id=body.model_id,
+        options={"members": body.members, "judge": body.judge},
+    )
 
     async def event_stream() -> AsyncIterator[str]:
-        collected: list[str] = []
+        # Accumulate text per source so multi-source patterns (council) work too.
+        by_source: dict[str, str] = {}
         async for ev in pattern.stream(req):
             if ev.type == "token":
-                collected.append(ev.text)
+                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-        # Persist the assistant reply once the stream completes.
-        if collected:
-            db.add_message(
-                body.conversation_id, "assistant", "".join(collected), body.model_id
-            )
+
+        # Persist the canonical answer: the judge's for council, else the lone source.
+        final = by_source.get("judge")
+        final_model = body.judge or body.model_id
+        if final is None and len(by_source) == 1:
+            (only_source, final), = by_source.items()
+            final_model = only_source
+        if final:
+            db.add_message(body.conversation_id, "assistant", final, final_model)
 
     return StreamingResponse(
         event_stream(),
