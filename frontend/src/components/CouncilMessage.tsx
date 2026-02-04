@@ -1,4 +1,5 @@
 import type { CouncilState } from '../types'
+import { Markdown } from './Markdown'
 
 const dot: Record<string, string> = { streaming: '◍', done: '●', error: '⚠' }
 
@@ -13,7 +14,7 @@ export function CouncilMessage({ council }: { council: CouncilState }) {
               <div className="cm-head">
                 <span className="cm-dot">{dot[m.status]}</span> {id}
               </div>
-              <div className="cm-body">{m.text || <span className="muted">…</span>}</div>
+              <div className="cm-body">{m.text ? <Markdown text={m.text} /> : <span className="muted">…</span>}</div>
             </div>
           )
         })}
@@ -25,7 +26,9 @@ export function CouncilMessage({ council }: { council: CouncilState }) {
           {council.phase === 'members' && <span className="cj-wait"> (waiting for panel…)</span>}
         </div>
         <div className="cj-body">
-          {council.judge.text || (council.phase !== 'members' ? <span className="muted">…</span> : null)}
+          {council.judge.text
+            ? <Markdown text={council.judge.text} />
+            : (council.phase !== 'members' ? <span className="muted">…</span> : null)}
         </div>
       </div>
     </div>

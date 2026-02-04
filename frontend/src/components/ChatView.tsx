@@ -2,12 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { Conversation } from '../types'
 import { CouncilMessage } from './CouncilMessage'
+import { Markdown } from './Markdown'
 
 interface Props {
   conversation: Conversation | null
   streaming: boolean
   canSend: boolean
   onSend: (text: string) => void
+}
+
+// User text and error notices stay plain; assistant answers render as markdown.
+function renderBody(role: string, modelId: string | null | undefined, content: string, streamingLast: boolean) {
+  if (!content) return streamingLast ? <span className="cursor">▍</span> : null
+  if (role === 'user' || modelId === '__error__') return content
+  return <Markdown text={content} />
 }
 
 export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
@@ -50,7 +58,8 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
               <CouncilMessage council={m.council} />
             ) : (
               <div className="msg-body">
-                {m.content || (streaming && i === messages.length - 1 ? <span className="cursor">▍</span> : '')}
+                {renderBody(m.role, m.model_id, m.content,
+                  streaming && i === messages.length - 1)}
               </div>
             )}
           </div>
