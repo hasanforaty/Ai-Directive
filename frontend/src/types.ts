@@ -83,6 +83,7 @@ export interface SearchResult {
   tags: string[]
   family: string | null
   pulls: number | null
+  cloud?: boolean // runs on Ollama Cloud — no local file to download
 }
 
 export interface PullEvent {

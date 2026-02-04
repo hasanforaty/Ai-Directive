@@ -74,6 +74,8 @@ def _parse_listing(html: str, limit: int) -> list[dict]:
             "tags": _caps_from_text(text),
             "family": infer_family(name),
             "pulls": None,
+            # Cloud models run on Ollama's servers — there's no local file to pull.
+            "cloud": bool(re.search(r"\bcloud\b", text, re.I)),
         }
         if len(out) >= limit:
             break

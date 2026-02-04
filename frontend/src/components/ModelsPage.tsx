@@ -170,11 +170,18 @@ export function ModelsPage({ onChanged }: Props) {
                 <div key={r.name} className="search-row">
                   <div>
                     <span className="sr-name">{r.label}</span> <code className="sr-id">{r.name}</code>
+                    {r.cloud && (
+                      <span className="cloud-badge" title="Runs on Ollama Cloud — there is no local file to download">cloud only</span>
+                    )}
                     {r.description && <div className="sr-desc muted">{r.description}</div>}
                   </div>
-                  <button onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
-                    {listNames.has(r.name) ? 'In list' : 'Add'}
-                  </button>
+                  {r.cloud ? (
+                    <span className="cloud-note" title="Cloud models run on Ollama's servers and can't be downloaded locally.">can’t download</span>
+                  ) : (
+                    <button onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
+                      {listNames.has(r.name) ? 'In list' : 'Add'}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
