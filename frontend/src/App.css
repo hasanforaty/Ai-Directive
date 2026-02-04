@@ -369,3 +369,14 @@
   border: 1px solid var(--border); border-radius: 6px; font-size: 11px; padding: 2px 8px; opacity: 0;
 }
 .md-codewrap:hover .md-copy { opacity: 1; }
+
+/* --- download controls (pause/resume/cancel) --- */
+.mc-progress-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bar.paused .bar-fill { background: var(--text-dim); }
+button.mini {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 10px; font-size: 12px; font-weight: 500;
+}
+button.mini.primary { background: var(--accent); color: white; border-color: var(--accent); }
+button.mini.danger { background: transparent; color: var(--error-text); border-color: #5a2a2e; }

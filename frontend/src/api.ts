@@ -10,11 +10,13 @@ async function streamSSE(
   url: string,
   body: unknown,
   onEvent: (ev: PullEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   })
   if (!res.ok || !res.body) throw new Error(`request failed: ${res.status}`)
   const reader = res.body.getReader()
@@ -99,9 +101,11 @@ export const api = {
     return json(await fetch('/api/library/popular'))
   },
 
-  /** POST /api/models/pull and invoke onEvent for each progress SSE event. */
-  async streamPull(name: string, onEvent: (ev: PullEvent) => void): Promise<void> {
-    await streamSSE('/api/models/pull', { name }, onEvent)
+  /** POST /api/models/pull and invoke onEvent for each progress SSE event.
+   * Pass an AbortSignal to pause/cancel (aborting closes the connection, which
+   * stops the Ollama pull; the partial download is kept and resumes on re-pull). */
+  async streamPull(name: string, onEvent: (ev: PullEvent) => void, signal?: AbortSignal): Promise<void> {
+    await streamSSE('/api/models/pull', { name }, onEvent, signal)
   },
 
   /** POST /api/models/import (register a local .gguf file) and stream progress. */

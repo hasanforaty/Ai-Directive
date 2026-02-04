@@ -14,6 +14,8 @@ export function ModelsPage({ onChanged }: Props) {
   const [lib, setLib] = useState<Library | null>(null)
   const [pulling, setPulling] = useState<Record<string, number>>({})
   const [pullStatus, setPullStatus] = useState<Record<string, string>>({})
+  const [controllers, setControllers] = useState<Record<string, AbortController>>({})
+  const [paused, setPaused] = useState<Record<string, { percent: number; status: string }>>({})
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
 
   const [purpose, setPurpose] = useState<string | null>(null)
@@ -42,34 +44,63 @@ export function ModelsPage({ onChanged }: Props) {
     )
   }, [lib, purpose, family])
 
-  // --- downloads ---
+  // --- downloads (with pause / resume / cancel) ---
+  // Ollama pulls are resumable: aborting the request stops the pull but keeps
+  // the partial blobs, so "resume" just re-issues the pull.
   async function download(name: string) {
     setNotice(null)
-    setPulling((p) => ({ ...p, [name]: -1 }))
+    setPaused((p) => { const n = { ...p }; delete n[name]; return n }) // clear if resuming
+    const controller = new AbortController()
+    setControllers((c) => ({ ...c, [name]: controller }))
+    setPulling((p) => ({ ...p, [name]: paused[name]?.percent ?? -1 }))
     setPullStatus((s) => ({ ...s, [name]: 'starting…' }))
+
+    let lastPercent = -1
+    let lastStatus = 'starting…'
     let errored = false
     try {
       await api.streamPull(name, (ev) => {
         if (ev.type === 'progress') {
-          setPullStatus((s) => ({ ...s, [name]: ev.status ?? '' }))
+          lastStatus = ev.status ?? lastStatus
+          setPullStatus((s) => ({ ...s, [name]: lastStatus }))
           if (ev.total && ev.completed != null) {
-            setPulling((p) => ({ ...p, [name]: Math.round((ev.completed! / ev.total!) * 100) }))
+            lastPercent = Math.round((ev.completed! / ev.total!) * 100)
+            setPulling((p) => ({ ...p, [name]: lastPercent }))
           }
         } else if (ev.type === 'error') {
           errored = true
           setNotice({ kind: 'error', text: ev.text ?? 'Download failed.' })
         }
-      })
+      }, controller.signal)
     } catch (e) {
-      errored = true
-      setNotice({ kind: 'error', text: (e as Error).message })
+      if (controller.signal.aborted) {
+        if (controller.signal.reason === 'paused') {
+          setPaused((p) => ({ ...p, [name]: { percent: lastPercent, status: lastStatus } }))
+        }
+        // paused or cancelled — not an error
+      } else {
+        errored = true
+        setNotice({ kind: 'error', text: (e as Error).message })
+      }
     } finally {
+      const aborted = controller.signal.aborted
+      setControllers((c) => { const n = { ...c }; delete n[name]; return n })
       setPulling((p) => { const n = { ...p }; delete n[name]; return n })
       setPullStatus((s) => { const n = { ...s }; delete n[name]; return n })
-      if (!errored) setNotice({ kind: 'success', text: `Downloaded ${name}.` })
+      if (!errored && !aborted) setNotice({ kind: 'success', text: `Downloaded ${name}.` })
       await load()
       onChanged()
     }
+  }
+
+  function pauseDownload(name: string) {
+    controllers[name]?.abort('paused')
+  }
+
+  function cancelDownload(name: string) {
+    const c = controllers[name]
+    if (c) c.abort('cancelled')                                  // stop an active pull
+    else setPaused((p) => { const n = { ...p }; delete n[name]; return n }) // discard a paused one
   }
 
   async function uninstall(name: string) {
@@ -246,8 +277,9 @@ export function ModelsPage({ onChanged }: Props) {
         {filtered.map((m) => (
           <ModelCard
             key={m.name} m={m}
-            progress={pulling[m.name]} status={pullStatus[m.name]}
-            onDownload={() => download(m.name)} onUninstall={() => uninstall(m.name)} onForget={() => forget(m.name)}
+            progress={pulling[m.name]} status={pullStatus[m.name]} paused={paused[m.name]}
+            onDownload={() => download(m.name)} onPause={() => pauseDownload(m.name)} onCancel={() => cancelDownload(m.name)}
+            onUninstall={() => uninstall(m.name)} onForget={() => forget(m.name)}
           />
         ))}
       </div>
@@ -278,16 +310,20 @@ export function ModelsPage({ onChanged }: Props) {
 }
 
 function ModelCard({
-  m, progress, status, onDownload, onUninstall, onForget,
+  m, progress, status, paused, onDownload, onPause, onCancel, onUninstall, onForget,
 }: {
   m: LibraryModel
   progress: number | undefined
   status: string | undefined
+  paused: { percent: number; status: string } | undefined
   onDownload: () => void
+  onPause: () => void
+  onCancel: () => void
   onUninstall: () => void
   onForget: () => void
 }) {
   const isPulling = progress !== undefined
+  const isPaused = !isPulling && paused !== undefined
   return (
     <div className={`model-card ${m.installed ? 'installed' : ''}`}>
       <div className="mc-top">
@@ -306,7 +342,24 @@ function ModelCard({
       {isPulling ? (
         <div className="mc-progress">
           <div className="bar"><div className="bar-fill" style={{ width: `${progress! < 0 ? 8 : progress}%` }} /></div>
-          <span className="mc-status muted">{status}{progress! >= 0 ? ` · ${progress}%` : ''}</span>
+          <div className="mc-progress-foot">
+            <span className="mc-status muted">{status}{progress! >= 0 ? ` · ${progress}%` : ''}</span>
+            <div className="mc-actions">
+              <button className="mini" onClick={onPause}>Pause</button>
+              <button className="mini danger" onClick={onCancel}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      ) : isPaused ? (
+        <div className="mc-progress">
+          <div className="bar paused"><div className="bar-fill" style={{ width: `${paused!.percent < 0 ? 8 : paused!.percent}%` }} /></div>
+          <div className="mc-progress-foot">
+            <span className="mc-status muted">paused{paused!.percent >= 0 ? ` at ${paused!.percent}%` : ''}</span>
+            <div className="mc-actions">
+              <button className="mini primary" onClick={onDownload}>Resume</button>
+              <button className="mini danger" onClick={onCancel}>Cancel</button>
+            </div>
+          </div>
         </div>
       ) : (
         <div className="mc-foot">
