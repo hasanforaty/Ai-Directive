@@ -19,3 +19,6 @@ frontend/dist/
 !/models/.gitkeep
 /imports/*
 !/imports/.gitkeep
+
+# local preview helper
+.claude/launch.json

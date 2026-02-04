@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
-import type { Conversation, CouncilState, Message, Model } from './types'
-import { Sidebar } from './components/Sidebar'
+import type { Conversation, CouncilState, Message, Model, StreamEvent } from './types'
+import { NavRail } from './components/NavRail'
+import type { View } from './components/NavRail'
+import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsModal } from './components/SettingsModal'
 import { CouncilControls } from './components/CouncilControls'
@@ -9,21 +11,20 @@ import { ModelsPage } from './components/ModelsPage'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
-type PatternId = 'single_chat' | 'council'
-type View = 'chat' | 'models'
 
 export default function App() {
   const [models, setModels] = useState<Model[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [active, setActive] = useState<Conversation | null>(null)
   const [modelId, setModelId] = useState<string>(() => localStorage.getItem(LAST_MODEL_KEY) ?? '')
-  const [pattern, setPattern] = useState<PatternId>('single_chat')
   const [members, setMembers] = useState<string[]>([])
   const [judge, setJudge] = useState<string>('')
   const [streaming, setStreaming] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [view, setView] = useState<View>('chat')
 
+  // The active page decides which interaction pattern a turn uses.
+  const pattern = view === 'council' ? 'council' : 'single_chat'
   const availableModels = useMemo(() => models.filter((m) => m.available), [models])
 
   useEffect(() => {
@@ -45,13 +46,11 @@ export default function App() {
   async function openConversation(id: number) {
     const conv = await api.conversation(id)
     setActive(conv)
-    setView('chat')
     if (conv.model_id) setModelId(conv.model_id)
   }
 
   function newChat() {
-    setView('chat')
-    setActive({ id: -1, title: 'New chat', model_id: modelId || null, created_at: 0, messages: [] })
+    setActive({ id: -1, title: 'New conversation', model_id: modelId || null, created_at: 0, messages: [] })
   }
 
   async function deleteChat(id: number) {
@@ -83,11 +82,8 @@ export default function App() {
 
     const history = conv.messages ?? []
     const userMsg: Message = { role: 'user', content: text }
-    // The assistant turn we mutate as events arrive, then snapshot into state.
     const assistant: Message = { role: 'assistant', content: '', model_id: pattern === 'council' ? judge : modelId }
-    if (pattern === 'council') {
-      assistant.council = blankCouncil(members, judge)
-    }
+    if (pattern === 'council') assistant.council = blankCouncil(members, judge)
 
     const render = () => {
       const snapshot: Message = structuredClone(assistant)
@@ -96,12 +92,14 @@ export default function App() {
     render()
     setStreaming(true)
 
-    const onEvent = (ev: import('./types').StreamEvent) => {
+    const onEvent = (ev: StreamEvent) => {
       if (pattern === 'council' && assistant.council) {
         applyCouncilEvent(assistant.council, ev)
-      } else {
-        if (ev.type === 'token') assistant.content += ev.text
-        else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
+      } else if (ev.type === 'token') {
+        assistant.content += ev.text
+      } else if (ev.type === 'error') {
+        assistant.content += `⚠ ${ev.text}`
+        assistant.model_id = '__error__'
       }
       render()
     }
@@ -132,62 +130,56 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar
-        view={view}
-        onNavigate={setView}
-        conversations={conversations}
-        activeId={active?.id ?? null}
-        onSelect={openConversation}
-        onNew={newChat}
-        onDelete={deleteChat}
-        onOpenSettings={() => setShowSettings(true)}
-      />
+      <NavRail view={view} onNavigate={setView} onOpenSettings={() => setShowSettings(true)} />
+
       {view === 'models' ? (
-        <main className="main">
-          <ModelsPage onChanged={() => { void refreshModels() }} />
-        </main>
+        <ModelsPage onChanged={() => { void refreshModels() }} />
       ) : (
-      <main className="main">
-        <header className="topbar">
-          <select className="pattern-picker" value={pattern} onChange={(e) => setPattern(e.target.value as PatternId)}>
-            <option value="single_chat">Single chat</option>
-            <option value="council">Council / judge</option>
-          </select>
+        <div className="workspace">
+          <ConversationList
+            conversations={conversations}
+            activeId={active?.id ?? null}
+            onSelect={openConversation}
+            onNew={newChat}
+            onDelete={deleteChat}
+          />
+          <main className="page">
+            <header className="topbar">
+              {view === 'chat' ? (
+                <>
+                  <select className="model-picker" value={modelId} onChange={(e) => pickModel(e.target.value)}>
+                    <optgroup label="Local (Ollama)">
+                      {models.filter((m) => m.type === 'local').map((m) => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))}
+                      {models.every((m) => m.type !== 'local') && <option disabled>no local models — start Ollama</option>}
+                    </optgroup>
+                    <optgroup label="Cloud">
+                      {models.filter((m) => m.type === 'cloud').map((m) => (
+                        <option key={m.id} value={m.id} disabled={!m.available}>
+                          {m.label}{m.available ? '' : ' — add API key'}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <span className="model-tag">
+                    {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
+                  </span>
+                </>
+              ) : (
+                <CouncilControls
+                  models={availableModels}
+                  members={members}
+                  judge={judge}
+                  onToggleMember={toggleMember}
+                  onJudge={setJudge}
+                />
+              )}
+            </header>
 
-          {pattern === 'single_chat' ? (
-            <>
-              <select className="model-picker" value={modelId} onChange={(e) => pickModel(e.target.value)}>
-                <optgroup label="Local (Ollama)">
-                  {models.filter((m) => m.type === 'local').map((m) => (
-                    <option key={m.id} value={m.id}>{m.label}</option>
-                  ))}
-                  {models.every((m) => m.type !== 'local') && <option disabled>no local models — start Ollama</option>}
-                </optgroup>
-                <optgroup label="Cloud">
-                  {models.filter((m) => m.type === 'cloud').map((m) => (
-                    <option key={m.id} value={m.id} disabled={!m.available}>
-                      {m.label}{m.available ? '' : ' — add API key'}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-              <span className="model-tag">
-                {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
-              </span>
-            </>
-          ) : (
-            <CouncilControls
-              models={availableModels}
-              members={members}
-              judge={judge}
-              onToggleMember={toggleMember}
-              onJudge={setJudge}
-            />
-          )}
-        </header>
-
-        <ChatView conversation={active} streaming={streaming} canSend={canSend} onSend={send} />
-      </main>
+            <ChatView conversation={active} streaming={streaming} canSend={canSend} onSend={send} />
+          </main>
+        </div>
       )}
 
       {showSettings && (
@@ -209,7 +201,7 @@ function blankCouncil(members: string[], judge: string): CouncilState {
   }
 }
 
-function applyCouncilEvent(c: CouncilState, ev: import('./types').StreamEvent) {
+function applyCouncilEvent(c: CouncilState, ev: StreamEvent) {
   if (ev.type === 'status') {
     if (ev.data.phase === 'members') {
       c.memberOrder = (ev.data.members as string[]) ?? c.memberOrder

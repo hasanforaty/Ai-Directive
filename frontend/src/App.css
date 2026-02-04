@@ -1,29 +1,56 @@
 .app {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 200px 1fr;
   height: 100%;
 }
 
-/* --- sidebar --- */
-.sidebar {
+/* --- nav rail (app pages) --- */
+.nav-rail {
   background: var(--panel);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   padding: 14px;
-  gap: 12px;
+  gap: 14px;
 }
 .brand { font-weight: 600; font-size: 18px; letter-spacing: 0.3px; }
-.nav { display: flex; gap: 6px; }
-.nav-btn {
-  flex: 1;
-  background: var(--panel-2);
+.rail-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  background: transparent;
   color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  padding: 9px 11px;
 }
-.nav-btn.active { background: var(--panel-2); color: var(--text); border-color: var(--accent); }
+.rail-btn:hover { background: var(--panel-2); }
+.rail-btn.active { background: var(--panel-2); color: var(--text); border-left-color: var(--accent); }
+.rail-label { font-size: 14px; font-weight: 500; }
+.rail-hint { font-size: 11px; color: var(--text-dim); }
+
+/* --- workspace (conversation panel + page) --- */
+.workspace {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-width: 0;
+  height: 100%;
+}
+.conv-panel {
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 0;
+}
+.page { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+
 .new-chat {
   background: var(--accent);
   color: white;
@@ -197,7 +224,7 @@
 .modal-actions .ghost { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
 
 /* --- models page --- */
-.models-page { padding: 24px 28px; overflow-y: auto; }
+.models-page { padding: 24px 28px; overflow-y: auto; height: 100%; min-height: 0; }
 .models-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
 .models-head h1 { margin: 0 0 4px; font-weight: 600; }
 .extra-head { font-weight: 500; font-size: 16px; margin: 28px 0 12px; color: var(--text-dim); }
