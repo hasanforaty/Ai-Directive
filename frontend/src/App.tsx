@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import { useDownloads } from './downloadStore'
 import type { Conversation, CouncilState, Message, Model, StreamEvent } from './types'
 import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
@@ -22,6 +23,7 @@ export default function App() {
   const [streaming, setStreaming] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [view, setView] = useState<View>('chat')
+  const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
   const pattern = view === 'council' ? 'council' : 'single_chat'
@@ -31,6 +33,9 @@ export default function App() {
     void refreshModels()
     void refreshConversations()
   }, [])
+
+  // A finished download (from any page) may add a usable model — refresh pickers.
+  useEffect(() => { if (dl.completedCount) void refreshModels() }, [dl.completedCount])
 
   // Defaults once models load: single-chat model, council panel + judge.
   useEffect(() => {
@@ -130,7 +135,12 @@ export default function App() {
 
   return (
     <div className="app">
-      <NavRail view={view} onNavigate={setView} onOpenSettings={() => setShowSettings(true)} />
+      <NavRail
+        view={view}
+        onNavigate={setView}
+        onOpenSettings={() => setShowSettings(true)}
+        downloadCount={Object.keys(dl.active).length}
+      />
 
       {view === 'models' ? (
         <ModelsPage onChanged={() => { void refreshModels() }} />

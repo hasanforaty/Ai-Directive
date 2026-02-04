@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { downloads, useDownloads } from '../downloadStore'
 import type { Library, LibraryModel, SearchResult } from '../types'
 
 const FIT_LABEL: Record<string, string> = {
@@ -12,10 +13,7 @@ interface Props {
 
 export function ModelsPage({ onChanged }: Props) {
   const [lib, setLib] = useState<Library | null>(null)
-  const [pulling, setPulling] = useState<Record<string, number>>({})
-  const [pullStatus, setPullStatus] = useState<Record<string, string>>({})
-  const [controllers, setControllers] = useState<Record<string, AbortController>>({})
-  const [paused, setPaused] = useState<Record<string, { percent: number; status: string }>>({})
+  const dl = useDownloads() // shared store — downloads persist across page changes
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
 
   const [purpose, setPurpose] = useState<string | null>(null)
@@ -35,6 +33,11 @@ export function ModelsPage({ onChanged }: Props) {
   async function load() { setLib(await api.library()) }
   useEffect(() => { void load() }, [])
 
+  // Refresh the list whenever a download finishes (even one started elsewhere).
+  useEffect(() => { if (dl.completedCount) { void load(); onChanged() } }, [dl.completedCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Surface download success/error in the notice area.
+  useEffect(() => { if (dl.lastResult) setNotice({ kind: dl.lastResult.kind, text: dl.lastResult.text }) }, [dl.lastResult])
+
   const listNames = useMemo(() => new Set(lib?.models.map((m) => m.name) ?? []), [lib])
 
   const filtered = useMemo(() => {
@@ -44,64 +47,8 @@ export function ModelsPage({ onChanged }: Props) {
     )
   }, [lib, purpose, family])
 
-  // --- downloads (with pause / resume / cancel) ---
-  // Ollama pulls are resumable: aborting the request stops the pull but keeps
-  // the partial blobs, so "resume" just re-issues the pull.
-  async function download(name: string) {
-    setNotice(null)
-    setPaused((p) => { const n = { ...p }; delete n[name]; return n }) // clear if resuming
-    const controller = new AbortController()
-    setControllers((c) => ({ ...c, [name]: controller }))
-    setPulling((p) => ({ ...p, [name]: paused[name]?.percent ?? -1 }))
-    setPullStatus((s) => ({ ...s, [name]: 'starting…' }))
-
-    let lastPercent = -1
-    let lastStatus = 'starting…'
-    let errored = false
-    try {
-      await api.streamPull(name, (ev) => {
-        if (ev.type === 'progress') {
-          lastStatus = ev.status ?? lastStatus
-          setPullStatus((s) => ({ ...s, [name]: lastStatus }))
-          if (ev.total && ev.completed != null) {
-            lastPercent = Math.round((ev.completed! / ev.total!) * 100)
-            setPulling((p) => ({ ...p, [name]: lastPercent }))
-          }
-        } else if (ev.type === 'error') {
-          errored = true
-          setNotice({ kind: 'error', text: ev.text ?? 'Download failed.' })
-        }
-      }, controller.signal)
-    } catch (e) {
-      if (controller.signal.aborted) {
-        if (controller.signal.reason === 'paused') {
-          setPaused((p) => ({ ...p, [name]: { percent: lastPercent, status: lastStatus } }))
-        }
-        // paused or cancelled — not an error
-      } else {
-        errored = true
-        setNotice({ kind: 'error', text: (e as Error).message })
-      }
-    } finally {
-      const aborted = controller.signal.aborted
-      setControllers((c) => { const n = { ...c }; delete n[name]; return n })
-      setPulling((p) => { const n = { ...p }; delete n[name]; return n })
-      setPullStatus((s) => { const n = { ...s }; delete n[name]; return n })
-      if (!errored && !aborted) setNotice({ kind: 'success', text: `Downloaded ${name}.` })
-      await load()
-      onChanged()
-    }
-  }
-
-  function pauseDownload(name: string) {
-    controllers[name]?.abort('paused')
-  }
-
-  function cancelDownload(name: string) {
-    const c = controllers[name]
-    if (c) c.abort('cancelled')                                  // stop an active pull
-    else setPaused((p) => { const n = { ...p }; delete n[name]; return n }) // discard a paused one
-  }
+  // Downloads (with pause/resume/cancel) live in the shared store so they keep
+  // running and stay controllable when you switch pages. See downloadStore.ts.
 
   async function uninstall(name: string) {
     if (!confirm(`Uninstall ${name}? This deletes the downloaded files but keeps it in your list.`)) return
@@ -269,7 +216,7 @@ export function ModelsPage({ onChanged }: Props) {
       {notice && (
         <div className={`pull-notice ${notice.kind}`}>
           <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
+          <button onClick={() => { setNotice(null); downloads.clearResult() }} aria-label="Dismiss">×</button>
         </div>
       )}
 
@@ -277,8 +224,8 @@ export function ModelsPage({ onChanged }: Props) {
         {filtered.map((m) => (
           <ModelCard
             key={m.name} m={m}
-            progress={pulling[m.name]} status={pullStatus[m.name]} paused={paused[m.name]}
-            onDownload={() => download(m.name)} onPause={() => pauseDownload(m.name)} onCancel={() => cancelDownload(m.name)}
+            active={dl.active[m.name]} paused={dl.paused[m.name]}
+            onDownload={() => downloads.start(m.name)} onPause={() => downloads.pause(m.name)} onCancel={() => downloads.cancel(m.name)}
             onUninstall={() => uninstall(m.name)} onForget={() => forget(m.name)}
           />
         ))}
@@ -310,11 +257,10 @@ export function ModelsPage({ onChanged }: Props) {
 }
 
 function ModelCard({
-  m, progress, status, paused, onDownload, onPause, onCancel, onUninstall, onForget,
+  m, active, paused, onDownload, onPause, onCancel, onUninstall, onForget,
 }: {
   m: LibraryModel
-  progress: number | undefined
-  status: string | undefined
+  active: { percent: number; status: string } | undefined
   paused: { percent: number; status: string } | undefined
   onDownload: () => void
   onPause: () => void
@@ -322,8 +268,10 @@ function ModelCard({
   onUninstall: () => void
   onForget: () => void
 }) {
-  const isPulling = progress !== undefined
+  const isPulling = active !== undefined
   const isPaused = !isPulling && paused !== undefined
+  const progress = active?.percent
+  const status = active?.status
   return (
     <div className={`model-card ${m.installed ? 'installed' : ''}`}>
       <div className="mc-top">
