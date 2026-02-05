@@ -40,8 +40,9 @@ export const api = {
     return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
   },
 
-  async conversations(): Promise<Conversation[]> {
-    return (await json<{ conversations: Conversation[] }>(await fetch('/api/conversations')))
+  async conversations(kind?: string): Promise<Conversation[]> {
+    const q = kind ? `?kind=${encodeURIComponent(kind)}` : ''
+    return (await json<{ conversations: Conversation[] }>(await fetch(`/api/conversations${q}`)))
       .conversations
   },
 
@@ -49,12 +50,12 @@ export const api = {
     return json<Conversation>(await fetch(`/api/conversations/${id}`))
   },
 
-  async createConversation(model_id: string | null): Promise<Conversation> {
+  async createConversation(model_id: string | null, kind = 'chat'): Promise<Conversation> {
     return json<Conversation>(
       await fetch('/api/conversations', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model_id }),
+        body: JSON.stringify({ model_id, kind }),
       }),
     )
   },

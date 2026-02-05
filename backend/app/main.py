@@ -54,6 +54,7 @@ def _startup() -> None:
 class CreateConversation(BaseModel):
     title: str = "New chat"
     model_id: str | None = None
+    kind: str = "chat"  # 'chat' | 'council' — keeps each page's history separate
 
 
 class UpdateSettings(BaseModel):
@@ -291,13 +292,13 @@ async def update_settings(body: UpdateSettings) -> dict:
 # --- conversations ----------------------------------------------------------
 
 @app.get("/api/conversations")
-def conversations() -> dict:
-    return {"conversations": db.list_conversations()}
+def conversations(kind: str | None = None) -> dict:
+    return {"conversations": db.list_conversations(kind)}
 
 
 @app.post("/api/conversations")
 def new_conversation(body: CreateConversation) -> dict:
-    return db.create_conversation(body.title, body.model_id)
+    return db.create_conversation(body.title, body.model_id, body.kind)
 
 
 @app.get("/api/conversations/{cid}")

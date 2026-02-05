@@ -45,8 +45,23 @@ export default function App() {
     if (!judge) setJudge(availableModels[0].id)
   }, [availableModels]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Chat and Council keep separate conversation histories.
+  const convKind = view === 'council' ? 'council' : 'chat'
+
   async function refreshModels() { setModels(await api.models()) }
-  async function refreshConversations() { setConversations(await api.conversations()) }
+  async function refreshConversations(kind: string = convKind) {
+    setConversations(await api.conversations(kind))
+  }
+
+  // Switch pages: show that page's own conversations, and don't carry an open
+  // chat into council (or vice-versa).
+  function navigate(v: View) {
+    setView(v)
+    if (v !== 'models') {
+      setActive(null)
+      void refreshConversations(v === 'council' ? 'council' : 'chat')
+    }
+  }
 
   async function openConversation(id: number) {
     const conv = await api.conversation(id)
@@ -81,7 +96,7 @@ export default function App() {
 
     let conv = active
     if (!conv || conv.id < 0) {
-      conv = await api.createConversation(pattern === 'council' ? judge : modelId)
+      conv = await api.createConversation(pattern === 'council' ? judge : modelId, convKind)
       conv.messages = []
     }
 
@@ -90,9 +105,12 @@ export default function App() {
     const assistant: Message = { role: 'assistant', content: '', model_id: pattern === 'council' ? judge : modelId }
     if (pattern === 'council') assistant.council = blankCouncil(members, judge)
 
+    // Build from `conv` (which has the real id after createConversation), NOT
+    // from stale state — otherwise active.id stays -1 and every send makes a
+    // brand-new conversation instead of continuing this one.
     const render = () => {
       const snapshot: Message = structuredClone(assistant)
-      setActive((prev) => (prev ? { ...prev, messages: [...history, userMsg, snapshot] } : prev))
+      setActive({ ...conv, messages: [...history, userMsg, snapshot] })
     }
     render()
     setStreaming(true)
@@ -137,7 +155,7 @@ export default function App() {
     <div className="app">
       <NavRail
         view={view}
-        onNavigate={setView}
+        onNavigate={navigate}
         onOpenSettings={() => setShowSettings(true)}
         downloadCount={Object.keys(dl.active).length}
       />

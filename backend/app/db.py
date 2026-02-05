@@ -42,6 +42,7 @@ def init_db() -> None:
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 title      TEXT NOT NULL DEFAULT 'New chat',
                 model_id   TEXT,
+                kind       TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
                 created_at REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS messages (
@@ -70,6 +71,10 @@ def init_db() -> None:
             );
             """
         )
+        # Migration: add `kind` to a pre-existing conversations table.
+        cols = [r[1] for r in cur.execute("PRAGMA table_info(conversations)").fetchall()]
+        if "kind" not in cols:
+            cur.execute("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
 
 
 # --- library (the editable model list) --------------------------------------
@@ -163,18 +168,24 @@ def set_setting(key: str, value: str) -> None:
 
 # --- conversations ----------------------------------------------------------
 
-def create_conversation(title: str = "New chat", model_id: str | None = None) -> dict:
+def create_conversation(title: str = "New chat", model_id: str | None = None,
+                        kind: str = "chat") -> dict:
     with _cursor() as cur:
         cur.execute(
-            "INSERT INTO conversations(title, model_id, created_at) VALUES(?, ?, ?)",
-            (title, model_id, time.time()),
+            "INSERT INTO conversations(title, model_id, kind, created_at) VALUES(?, ?, ?, ?)",
+            (title, model_id, kind, time.time()),
         )
         cid = cur.lastrowid
     return get_conversation(cid)
 
 
-def list_conversations() -> list[dict]:
+def list_conversations(kind: str | None = None) -> list[dict]:
     with _cursor() as cur:
+        if kind is not None:
+            rows = cur.execute(
+                "SELECT * FROM conversations WHERE kind = ? ORDER BY created_at DESC", (kind,)
+            ).fetchall()
+            return [dict(r) for r in rows]
         rows = cur.execute(
             "SELECT * FROM conversations ORDER BY created_at DESC"
         ).fetchall()
