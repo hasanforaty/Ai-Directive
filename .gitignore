@@ -22,3 +22,6 @@ frontend/dist/
 
 # local preview helper
 .claude/launch.json
+
+# bulk GGUF downloads (large, local only)
+/model-downloads/
