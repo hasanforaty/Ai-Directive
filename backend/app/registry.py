@@ -54,6 +54,8 @@ def resolve(model_id: str) -> dict:
             # ollama_chat/ is LiteLLM's chat-tuned Ollama path.
             "model": f"ollama_chat/{name}",
             "api_base": ollama.ollama_host(),
+            # Explicit context size so Ollama doesn't silently truncate old turns.
+            "num_ctx": config.OLLAMA_NUM_CTX,
         }
     # Cloud ids are already valid LiteLLM model strings; keys come from env.
     return {"model": model_id}

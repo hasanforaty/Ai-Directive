@@ -25,7 +25,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, db, registry
+from . import catalog, config, context, db, registry
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import ollama, ollama_library
 
@@ -338,7 +338,14 @@ async def chat(body: ChatBody) -> StreamingResponse:
     if not conv["messages"]:
         db.rename_conversation(body.conversation_id, body.content[:60])
 
-    history = db.get_messages(body.conversation_id)
+    # Build history fit to the model's context window (with rolling summary).
+    # Council budgets to its most-constrained member so it fits every model.
+    if body.pattern_id == "council" and body.members:
+        win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
+        history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
+    else:
+        history = await context.build(body.conversation_id, body.model_id)
+
     req = ChatRequest(
         messages=history,
         model_id=body.model_id,

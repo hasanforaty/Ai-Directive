@@ -39,11 +39,13 @@ def init_db() -> None:
         cur.executescript(
             """
             CREATE TABLE IF NOT EXISTS conversations (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                title      TEXT NOT NULL DEFAULT 'New chat',
-                model_id   TEXT,
-                kind       TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
-                created_at REAL NOT NULL
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                title           TEXT NOT NULL DEFAULT 'New chat',
+                model_id        TEXT,
+                kind            TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
+                summary         TEXT,           -- rolling summary of old turns
+                summary_through INTEGER DEFAULT 0,  -- last message id folded into summary
+                created_at      REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS messages (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,10 +73,14 @@ def init_db() -> None:
             );
             """
         )
-        # Migration: add `kind` to a pre-existing conversations table.
+        # Migrations: add newer columns to a pre-existing conversations table.
         cols = [r[1] for r in cur.execute("PRAGMA table_info(conversations)").fetchall()]
         if "kind" not in cols:
             cur.execute("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
+        if "summary" not in cols:
+            cur.execute("ALTER TABLE conversations ADD COLUMN summary TEXT")
+        if "summary_through" not in cols:
+            cur.execute("ALTER TABLE conversations ADD COLUMN summary_through INTEGER DEFAULT 0")
 
 
 # --- library (the editable model list) --------------------------------------
@@ -243,3 +249,31 @@ def get_messages(cid: int) -> list[dict]:
             (cid,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def get_messages_with_ids(cid: int) -> list[dict]:
+    """Messages including their ids — needed to track the rolling-summary boundary."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT id, role, content FROM messages WHERE conversation_id = ? ORDER BY id",
+            (cid,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_summary(cid: int) -> tuple[str | None, int]:
+    with _cursor() as cur:
+        row = cur.execute(
+            "SELECT summary, summary_through FROM conversations WHERE id = ?", (cid,)
+        ).fetchone()
+    if row is None:
+        return None, 0
+    return row["summary"], row["summary_through"] or 0
+
+
+def set_summary(cid: int, summary: str, through_id: int) -> None:
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE conversations SET summary = ?, summary_through = ? WHERE id = ?",
+            (summary, through_id, cid),
+        )
