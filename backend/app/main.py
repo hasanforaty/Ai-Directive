@@ -125,6 +125,12 @@ async def _backfill_meta(name: str, row: dict) -> dict:
     return row
 
 
+def _canon(name: str) -> str:
+    """Ollama treats `x` and `x:latest` as the same model — collapse them so a
+    list entry matches its installed weights regardless of the implicit tag."""
+    return name[: -len(":latest")] if name.endswith(":latest") else name
+
+
 @app.get("/api/library")
 async def library() -> dict:
     """The user's editable model list + install state + fit verdict for this host."""
@@ -132,25 +138,28 @@ async def library() -> dict:
     have = await ollama.installed()
     rows = db.list_library()
 
+    # Match install state tolerant of the implicit :latest tag.
+    have_by_canon = {_canon(name): (name, info) for name, info in have.items()}
+
     models = []
     for row in rows:
-        inst = have.get(row["name"])
-        if inst:
-            row = await _backfill_meta(row["name"], row)
+        match = have_by_canon.get(_canon(row["name"]))
+        if match:
+            row = await _backfill_meta(match[0], row)
         models.append(
             {
                 **row,
-                "installed": inst is not None,
-                "installed_size_gb": round(inst["size_bytes"] / 1024 ** 3, 1) if inst else None,
+                "installed": match is not None,
+                "installed_size_gb": round(match[1]["size_bytes"] / 1024 ** 3, 1) if match else None,
                 "fit": catalog.fit(row.get("min_ram_gb"), host_ram),
             }
         )
 
-    listed = {r["name"] for r in rows}
+    listed_canon = {_canon(r["name"]) for r in rows}
     extra = [
         {"name": name, "installed_size_gb": round(info["size_bytes"] / 1024 ** 3, 1)}
         for name, info in have.items()
-        if name not in listed
+        if _canon(name) not in listed_canon
     ]
     families = sorted({m["family"] for m in models if m.get("family")})
     tags = sorted({t for m in models for t in (m.get("tags") or [])})

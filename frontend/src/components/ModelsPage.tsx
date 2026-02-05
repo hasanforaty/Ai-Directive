@@ -191,8 +191,11 @@ export function ModelsPage({ onChanged }: Props) {
           <div className="import-block">
             <div className="import-title">Or import a model file (.gguf)</div>
             <div className="import-row">
-              <input value={importName} placeholder="Name it, e.g. my-llama"
+              <input value={importName} placeholder="Name it, or pick an existing model" list="lib-model-names"
                 onChange={(e) => setImportName(e.target.value)} />
+              <datalist id="lib-model-names">
+                {lib.models.filter((m) => !m.installed).map((m) => <option key={m.name} value={m.name} />)}
+              </datalist>
               <input value={importPath} placeholder="Path to .gguf (Docker: /imports/model.gguf)"
                 onChange={(e) => setImportPath(e.target.value)} />
               <button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
@@ -202,7 +205,7 @@ export function ModelsPage({ onChanged }: Props) {
             <p className="pull-hint muted">
               {importStatus
                 ? importStatus
-                : 'Register a local .gguf instead of downloading. In Docker, drop the file in the project’s imports/ folder.'}
+                : 'To fill a model already in your list, pick its exact name (e.g. qwen2.5-coder:7b) — otherwise you get a separate entry.'}
             </p>
           </div>
         </div>
