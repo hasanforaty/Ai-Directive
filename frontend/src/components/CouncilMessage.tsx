@@ -1,23 +1,38 @@
-import type { CouncilState } from '../types'
+import { useState } from 'react'
+import type { CouncilState, SourceState } from '../types'
 import { Markdown } from './Markdown'
 
 const dot: Record<string, string> = { streaming: '◍', done: '●', error: '⚠' }
+
+// A member's answer can be long (especially code). Show a short window by
+// default and let the user expand the ones they care about.
+function MemberPanel({ id, m }: { id: string; m: SourceState }) {
+  const [expanded, setExpanded] = useState(false)
+  const longish = m.text.length > 240 || m.text.split('\n').length > 8
+  return (
+    <div className={`council-member ${m.status}`}>
+      <div className="cm-head">
+        <span className="cm-dot">{dot[m.status]}</span> {id}
+      </div>
+      <div className={`cm-body ${longish && !expanded ? 'collapsed' : ''}`}>
+        {m.text ? <Markdown text={m.text} /> : <span className="muted">…</span>}
+      </div>
+      {longish && (
+        <button className="cm-toggle" onClick={() => setExpanded((e) => !e)}>
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function CouncilMessage({ council }: { council: CouncilState }) {
   return (
     <div className="council">
       <div className="council-panel">
-        {council.memberOrder.map((id) => {
-          const m = council.members[id]
-          return (
-            <div key={id} className={`council-member ${m.status}`}>
-              <div className="cm-head">
-                <span className="cm-dot">{dot[m.status]}</span> {id}
-              </div>
-              <div className="cm-body">{m.text ? <Markdown text={m.text} /> : <span className="muted">…</span>}</div>
-            </div>
-          )
-        })}
+        {council.memberOrder.map((id) => (
+          <MemberPanel key={id} id={id} m={council.members[id]} />
+        ))}
       </div>
 
       <div className={`council-judge phase-${council.phase}`}>

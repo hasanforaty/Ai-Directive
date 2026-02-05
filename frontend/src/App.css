@@ -397,3 +397,23 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   background: var(--amber-bg, #3a3216); color: #e8c45a; vertical-align: middle;
 }
 .cloud-note { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
+/* --- council member: collapsed-by-default long answers --- */
+.cm-body.collapsed {
+  max-height: 9.5em;
+  overflow: hidden;
+  position: relative;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+}
+.cm-toggle {
+  margin-top: 6px;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0;
+  cursor: pointer;
+}
+.cm-toggle:hover { text-decoration: underline; }
