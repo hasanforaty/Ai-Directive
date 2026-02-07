@@ -137,6 +137,7 @@ export const api = {
       pattern_id?: string
       members?: string[]
       judge?: string
+      participants?: string[]
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

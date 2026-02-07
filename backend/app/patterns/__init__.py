@@ -8,10 +8,11 @@ next concept is a new file, not a refactor.
 from .base import Pattern, ChatRequest, StreamEvent
 from .single_chat import SingleChatPattern
 from .council import CouncilPattern
+from .group_chat import GroupChatPattern
 
 # id -> instance. Add new patterns here as you build them.
 PATTERNS: dict[str, Pattern] = {
-    p.id: p for p in [SingleChatPattern(), CouncilPattern()]
+    p.id: p for p in [SingleChatPattern(), CouncilPattern(), GroupChatPattern()]
 }
 
 

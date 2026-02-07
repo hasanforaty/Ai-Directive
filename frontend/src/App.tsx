@@ -8,6 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsModal } from './components/SettingsModal'
 import { CouncilControls } from './components/CouncilControls'
+import { GroupControls } from './components/GroupControls'
 import { ModelsPage } from './components/ModelsPage'
 import './App.css'
 
@@ -20,13 +21,14 @@ export default function App() {
   const [modelId, setModelId] = useState<string>(() => localStorage.getItem(LAST_MODEL_KEY) ?? '')
   const [members, setMembers] = useState<string[]>([])
   const [judge, setJudge] = useState<string>('')
+  const [participants, setParticipants] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [view, setView] = useState<View>('chat')
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
-  const pattern = view === 'council' ? 'council' : 'single_chat'
+  const pattern = view === 'council' ? 'council' : view === 'group' ? 'group_chat' : 'single_chat'
   const availableModels = useMemo(() => models.filter((m) => m.available), [models])
 
   useEffect(() => {
@@ -43,10 +45,11 @@ export default function App() {
     if (!modelId) setModelId(availableModels[0].id)
     if (!members.length) setMembers(availableModels.slice(0, 2).map((m) => m.id))
     if (!judge) setJudge(availableModels[0].id)
+    if (!participants.length) setParticipants(availableModels.slice(0, 2).map((m) => m.id))
   }, [availableModels]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Chat and Council keep separate conversation histories.
-  const convKind = view === 'council' ? 'council' : 'chat'
+  // Each page keeps its own conversation history.
+  const convKind = view === 'council' ? 'council' : view === 'group' ? 'group' : 'chat'
 
   async function refreshModels() { setModels(await api.models()) }
   async function refreshConversations(kind: string = convKind) {
@@ -59,7 +62,7 @@ export default function App() {
     setView(v)
     if (v !== 'models') {
       setActive(null)
-      void refreshConversations(v === 'council' ? 'council' : 'chat')
+      void refreshConversations(v === 'council' ? 'council' : v === 'group' ? 'group' : 'chat')
     }
   }
 
@@ -87,62 +90,72 @@ export default function App() {
   function toggleMember(id: string) {
     setMembers((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]))
   }
+  function toggleParticipant(id: string) {
+    setParticipants((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]))
+  }
 
   const canSend =
-    pattern === 'single_chat' ? Boolean(modelId) : members.length >= 1 && Boolean(judge)
+    pattern === 'single_chat' ? Boolean(modelId)
+      : pattern === 'group_chat' ? participants.length >= 1
+      : members.length >= 1 && Boolean(judge)
+
+  const primaryModel = pattern === 'council' ? judge
+    : pattern === 'group_chat' ? (participants[0] ?? modelId) : modelId
 
   async function send(text: string) {
     if (!canSend || streaming) return
 
     let conv = active
     if (!conv || conv.id < 0) {
-      conv = await api.createConversation(pattern === 'council' ? judge : modelId, convKind)
+      conv = await api.createConversation(primaryModel, convKind)
       conv.messages = []
     }
-
     const history = conv.messages ?? []
     const userMsg: Message = { role: 'user', content: text }
-    const assistant: Message = { role: 'assistant', content: '', model_id: pattern === 'council' ? judge : modelId }
-    if (pattern === 'council') assistant.council = blankCouncil(members, judge)
-
-    // Build from `conv` (which has the real id after createConversation), NOT
-    // from stale state — otherwise active.id stays -1 and every send makes a
-    // brand-new conversation instead of continuing this one.
-    const render = () => {
-      const snapshot: Message = structuredClone(assistant)
-      setActive({ ...conv, messages: [...history, userMsg, snapshot] })
-    }
-    render()
     setStreaming(true)
 
-    const onEvent = (ev: StreamEvent) => {
-      if (pattern === 'council' && assistant.council) {
-        applyCouncilEvent(assistant.council, ev)
-      } else if (ev.type === 'token') {
-        assistant.content += ev.text
-      } else if (ev.type === 'error') {
-        assistant.content += `⚠ ${ev.text}`
-        assistant.model_id = '__error__'
-      }
+    let onEvent: (ev: StreamEvent) => void
+    let body: Parameters<typeof api.streamChat>[0]
+
+    if (pattern === 'group_chat') {
+      // One assistant message per AI, appended as each speaks in turn.
+      const aiMsgs: Record<string, Message> = {}
+      const order: string[] = []
+      const render = () =>
+        setActive({ ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] })
       render()
+      onEvent = (ev) => {
+        if (ev.type !== 'token' && ev.type !== 'error') return
+        if (!aiMsgs[ev.source]) { aiMsgs[ev.source] = { role: 'assistant', content: '', model_id: ev.source }; order.push(ev.source) }
+        if (ev.type === 'token') aiMsgs[ev.source].content += ev.text
+        else { aiMsgs[ev.source].content += `⚠ ${ev.text}`; aiMsgs[ev.source].model_id = '__error__' }
+        render()
+      }
+      body = { conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants }
+    } else {
+      const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
+      if (pattern === 'council') assistant.council = blankCouncil(members, judge)
+      const render = () => setActive({ ...conv, messages: [...history, userMsg, structuredClone(assistant)] })
+      render()
+      onEvent = (ev) => {
+        if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
+        else if (ev.type === 'token') assistant.content += ev.text
+        else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
+        render()
+      }
+      body = {
+        conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: pattern,
+        members: pattern === 'council' ? members : undefined,
+        judge: pattern === 'council' ? judge : undefined,
+      }
     }
 
     try {
-      await api.streamChat(
-        {
-          conversation_id: conv.id,
-          model_id: pattern === 'council' ? judge : modelId,
-          content: text,
-          pattern_id: pattern,
-          members: pattern === 'council' ? members : undefined,
-          judge: pattern === 'council' ? judge : undefined,
-        },
-        onEvent,
-      )
+      await api.streamChat(body, onEvent)
     } catch (e) {
-      assistant.content += `⚠ ${(e as Error).message}`
-      assistant.model_id = '__error__'
-      render()
+      setActive((prev) => prev
+        ? { ...prev, messages: [...(prev.messages ?? []), { role: 'assistant', content: `⚠ ${(e as Error).message}`, model_id: '__error__' }] }
+        : prev)
     } finally {
       setStreaming(false)
       await refreshConversations()
@@ -194,6 +207,8 @@ export default function App() {
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
                 </>
+              ) : view === 'group' ? (
+                <GroupControls models={availableModels} participants={participants} onToggle={toggleParticipant} />
               ) : (
                 <CouncilControls
                   models={availableModels}

@@ -89,6 +89,8 @@ class ChatBody(BaseModel):
     # council-only: the panel + the judge. Ignored by single_chat.
     members: list[str] | None = None
     judge: str | None = None
+    # group-chat only: the AIs in the room.
+    participants: list[str] | None = None
 
 
 class CompleteBody(BaseModel):
@@ -370,19 +372,32 @@ async def chat(body: ChatBody) -> StreamingResponse:
     if not conv["messages"]:
         db.rename_conversation(body.conversation_id, body.content[:60])
 
-    # Build history fit to the model's context window (with rolling summary).
-    # Council budgets to its most-constrained member so it fits every model.
-    if body.pattern_id == "council" and body.members:
+    # Build the request per pattern.
+    if body.pattern_id == "group_chat" and body.participants:
+        # A speaker-labeled transcript (incl. the new user message) for the room.
+        convo = db.get_conversation(body.conversation_id)
+        transcript = [
+            {
+                "speaker": "User" if m["role"] == "user"
+                else (m.get("model_id") or "assistant").split("/")[-1].split(":")[0],
+                "content": m["content"],
+            }
+            for m in convo["messages"]
+        ]
+        req = ChatRequest(
+            messages=[],
+            model_id=body.model_id,
+            options={"participants": body.participants, "transcript": transcript},
+        )
+    elif body.pattern_id == "council" and body.members:
+        # Council budgets to its most-constrained member so it fits every model.
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
         history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
+        req = ChatRequest(messages=history, model_id=body.model_id,
+                          options={"members": body.members, "judge": body.judge})
     else:
         history = await context.build(body.conversation_id, body.model_id)
-
-    req = ChatRequest(
-        messages=history,
-        model_id=body.model_id,
-        options={"members": body.members, "judge": body.judge},
-    )
+        req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
         # Accumulate text per source so multi-source patterns (council) work too.
@@ -391,6 +406,14 @@ async def chat(body: ChatBody) -> StreamingResponse:
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+
+        # Group chat: persist each AI's turn as its own message, in order.
+        if body.pattern_id == "group_chat" and body.participants:
+            for pid in body.participants:
+                text = by_source.get(pid, "")
+                if text:
+                    db.add_message(body.conversation_id, "assistant", text, pid)
+            return
 
         # Persist the canonical answer: the judge's for council, else the lone source.
         final = by_source.get("judge")
