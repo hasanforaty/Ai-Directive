@@ -1,0 +1,47 @@
+# aidir — terminal client
+
+Chat and **safely edit code** in your current directory using your AI Directive
+backend (local models or the council). Edits are always **diff-reviewed and
+git-checkpointed** — never applied blind.
+
+## Install
+
+The app backend must be running (`./dev.sh` or the backend on `:8000`).
+
+```bash
+# install once as a global command
+uv tool install /path/to/Ai-Directive/cli
+#   → gives you `aidir` everywhere
+
+# or run without installing
+cd /path/to/Ai-Directive/cli && uv run aidir ...
+```
+
+Point at a non-default backend with `AIDIR_API=http://host:8000`.
+
+## Use
+
+```bash
+aidir models                              # list available models
+
+aidir ask "what does this file do?" app.py
+aidir ask "explain monads" --council      # many models + a judge
+
+# safe code edits — shows a diff, asks before writing, checkpoints git first
+aidir edit "add type hints" utils.py
+aidir edit "fix the off-by-one bug" loop.py --model qwen2.5-coder-7b:latest
+aidir edit "refactor for readability" a.py b.py --yes   # skip the prompt
+```
+
+## Safety
+
+- **Diff-first:** every change is shown as a colored diff; nothing is written
+  until you confirm (or pass `--yes`).
+- **Revertable:** in a git repo it checkpoints before editing — undo with
+  `git checkout -- <files>`. Outside git it writes `<file>.aidir.bak` backups.
+- **Atomic + verified:** edits use exact search/replace that must match the file
+  uniquely (ambiguous or not-found edits are skipped, never guessed), and files
+  are written via a temp file + rename so they're never left half-written.
+
+Local 7–8B coder models are good but not perfect — the diff review is your
+safety net. For tougher edits, try `--council`.

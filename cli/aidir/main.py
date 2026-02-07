@@ -1,0 +1,311 @@
+"""aidir — terminal client for AI Directive.
+
+Talks to your running backend (default http://localhost:8000) and uses your
+local models (or the council) to answer questions and edit code in the current
+directory. Edits are always diff-reviewed and git-checkpointed — never blind.
+
+Commands:
+  aidir models                     list available models
+  aidir ask "<question>" [files]   answer, optionally with file context
+  aidir edit "<instruction>" files safely edit the given files
+Flags: --council, --model ID, --judge ID, --yes (skip confirm)
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import httpx
+import typer
+from rich.console import Console
+from rich.panel import Panel
+
+API = os.getenv("AIDIR_API", "http://localhost:8000").rstrip("/")
+app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
+console = Console()
+
+EDIT_SYSTEM = (
+    "You are a precise coding assistant. Apply the user's instruction by editing the "
+    "given files. Respond ONLY with edit blocks — no prose, no explanations. For each "
+    "change output the file path on its own line, then:\n"
+    "<<<<<<< SEARCH\n<exact lines copied verbatim from the file>\n=======\n"
+    "<the replacement lines>\n>>>>>>> REPLACE\n\n"
+    "Rules: the SEARCH text must match the file EXACTLY including whitespace and be "
+    "unique within that file. Keep edits minimal. Use several small blocks rather than "
+    "one large one. Do not include code outside these blocks."
+)
+
+
+# --- backend ---------------------------------------------------------------
+
+def _get(path: str) -> dict:
+    try:
+        r = httpx.get(f"{API}{path}", timeout=10)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        console.print(f"[red]Cannot reach backend at {API} ({exc}).[/] Is the app running?")
+        raise typer.Exit(1)
+
+
+def available_models() -> list[dict]:
+    return [m for m in _get("/api/models")["models"] if m.get("available")]
+
+
+def resolve_model(model: str | None) -> str:
+    models = available_models()
+    if not models:
+        console.print("[red]No usable models.[/] Start Ollama or add an API key.")
+        raise typer.Exit(1)
+    if model:
+        for m in models:
+            if m["id"] == model or m["id"].endswith(model) or m["label"] == model:
+                return m["id"]
+        console.print(f"[red]Model '{model}' not found / not available.[/]")
+        raise typer.Exit(1)
+    # default: first local, else first available
+    local = [m for m in models if m["type"] == "local"]
+    return (local or models)[0]["id"]
+
+
+def stream_complete(messages: list[dict], model_id: str, council: bool,
+                    members: list[str] | None, judge: str | None,
+                    live: bool) -> str:
+    """POST /api/complete; return the final (judge for council) text.
+
+    If live, print the streaming answer to the terminal as it arrives.
+    """
+    body = {"messages": messages, "model_id": model_id,
+            "pattern_id": "council" if council else "single_chat"}
+    if council:
+        mem = members or [m["id"] for m in available_models() if m["type"] == "local"][:3]
+        body["members"] = mem
+        body["judge"] = judge or model_id
+    by_source: dict[str, str] = {}
+    final_source = "judge" if council else model_id
+    try:
+        with httpx.stream("POST", f"{API}/api/complete", json=body, timeout=None) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                ev = json.loads(line[6:])
+                if ev["type"] == "token":
+                    by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
+                    if live and ev["source"] == final_source:
+                        sys.stdout.write(ev["text"]); sys.stdout.flush()
+                elif ev["type"] == "status" and council and live:
+                    phase = ev.get("data", {}).get("phase")
+                    if phase == "judge":
+                        sys.stdout.write("\n\n— judge —\n"); sys.stdout.flush()
+                elif ev["type"] == "error":
+                    console.print(f"\n[red]error ({ev['source']}):[/] {ev['text']}")
+    except Exception as exc:
+        console.print(f"[red]Request failed:[/] {exc}")
+        raise typer.Exit(1)
+    if live:
+        sys.stdout.write("\n")
+    return by_source.get(final_source) or next(iter(by_source.values()), "")
+
+
+# --- git safety ------------------------------------------------------------
+
+def in_git_repo() -> bool:
+    return subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                          capture_output=True).returncode == 0
+
+
+def git_checkpoint(files: list[str]) -> None:
+    """Commit a restore point so edits are always revertable."""
+    subprocess.run(["git", "add", *files], capture_output=True)
+    subprocess.run(["git", "commit", "-m", "aidir: checkpoint before edit", "--no-verify"],
+                   capture_output=True)
+
+
+# --- edit parsing / applying ----------------------------------------------
+
+def parse_edits(text: str, known: set[str]) -> list[tuple[str, str, str]]:
+    """Pull (path, search, replace) triples out of the model's edit blocks.
+
+    Tolerant of how models format the path line (e.g. `--- calc.py ---`); when
+    only one file is in scope, blocks default to it.
+    """
+    edits: list[tuple[str, str, str]] = []
+    lines = text.splitlines()
+    known_list = list(known)
+    by_base = {Path(p).name: p for p in known}
+    last_path: str | None = known_list[0] if len(known_list) == 1 else None
+    i = 0
+    while i < len(lines):
+        if "<<<<<<< SEARCH" in lines[i]:
+            i += 1
+            search = []
+            while i < len(lines) and not lines[i].strip().startswith("======="):
+                search.append(lines[i]); i += 1
+            i += 1  # skip =======
+            replace = []
+            while i < len(lines) and ">>>>>>> REPLACE" not in lines[i]:
+                replace.append(lines[i]); i += 1
+            i += 1  # skip >>>>>>> REPLACE
+            if last_path:
+                edits.append((last_path, "\n".join(search), "\n".join(replace)))
+        else:
+            cand = lines[i].strip().strip("`").strip()
+            if cand in known:
+                last_path = cand
+            elif cand in by_base:
+                last_path = by_base[cand]
+            else:  # path mentioned within a noisier line, e.g. "--- calc.py ---"
+                for p in known_list:
+                    if p in cand or Path(p).name in cand:
+                        last_path = p
+                        break
+            i += 1
+    return edits
+
+
+def apply_edit(content: str, search: str, replace: str) -> tuple[str | None, str]:
+    """Return (new_content, status). new_content is None when it can't apply."""
+    if not search.strip():
+        return None, "empty SEARCH (new files not supported yet)"
+    n = content.count(search)
+    if n == 0:
+        return None, "SEARCH text not found"
+    if n > 1:
+        return None, f"SEARCH text is ambiguous (matches {n}×)"
+    return content.replace(search, replace, 1), "ok"
+
+
+def show_diff(path: str, old: str, new: str) -> None:
+    diff = difflib.unified_diff(old.splitlines(), new.splitlines(),
+                                fromfile=path, tofile=path, lineterm="")
+    out = []
+    for line in diff:
+        if line.startswith("+") and not line.startswith("+++"):
+            out.append(f"[green]{line}[/]")
+        elif line.startswith("-") and not line.startswith("---"):
+            out.append(f"[red]{line}[/]")
+        elif line.startswith("@@"):
+            out.append(f"[cyan]{line}[/]")
+        else:
+            out.append(line)
+    console.print(Panel("\n".join(out), title=path, border_style="dim"))
+
+
+# --- commands --------------------------------------------------------------
+
+@app.command()
+def models() -> None:
+    """List available models."""
+    for m in _get("/api/models")["models"]:
+        flag = "[green]●[/]" if m.get("available") else "[dim]○[/]"
+        console.print(f"  {flag} {m['id']}  [dim]({m['type']})[/]")
+
+
+@app.command()
+def ask(
+    prompt: str,
+    files: list[Path] = typer.Argument(None, help="Optional files to include as context."),
+    council: bool = typer.Option(False, "--council", help="Use the council (many models + judge)."),
+    model: str = typer.Option(None, "--model", help="Model id (default: first local)."),
+    judge: str = typer.Option(None, "--judge", help="Council judge model id."),
+) -> None:
+    """Ask a question, optionally with file context."""
+    ctx = ""
+    for f in files or []:
+        if f.is_file():
+            ctx += f"\n\n--- {f} ---\n{f.read_text()}"
+    model_id = resolve_model(model)
+    messages = [{"role": "user", "content": prompt + (f"\n\nFiles:{ctx}" if ctx else "")}]
+    console.print(f"[dim]{'council' if council else model_id}[/]\n")
+    stream_complete(messages, model_id, council, None, resolve_model(judge) if judge else None, live=True)
+
+
+@app.command()
+def edit(
+    instruction: str,
+    files: list[Path] = typer.Argument(..., help="Files to edit."),
+    council: bool = typer.Option(False, "--council", help="Use the council."),
+    model: str = typer.Option(None, "--model", help="Model id (default: first local)."),
+    judge: str = typer.Option(None, "--judge"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Apply without confirming."),
+) -> None:
+    """Edit files per an instruction — diff-reviewed and git-checkpointed."""
+    paths = [str(f) for f in files]
+    missing = [p for p in paths if not Path(p).is_file()]
+    if missing:
+        console.print(f"[red]Not found:[/] {', '.join(missing)}")
+        raise typer.Exit(1)
+
+    contents = {p: Path(p).read_text() for p in paths}
+    blob = "\n\n".join(f"--- {p} ---\n{c}" for p, c in contents.items())
+    messages = [
+        {"role": "system", "content": EDIT_SYSTEM},
+        {"role": "user", "content": f"Instruction: {instruction}\n\nFiles:\n{blob}"},
+    ]
+    model_id = resolve_model(model)
+    console.print(f"[dim]thinking with {'council' if council else model_id}…[/]")
+    answer = stream_complete(messages, model_id, council, None,
+                             resolve_model(judge) if judge else None, live=False)
+
+    edits = parse_edits(answer, set(paths))
+    if not edits:
+        console.print("[yellow]No edit blocks returned.[/] Raw response:")
+        console.print(answer, markup=False)
+        raise typer.Exit(1)
+
+    # Compute + show diffs.
+    new_contents = dict(contents)
+    applied = 0
+    for path, search, replace in edits:
+        result, status = apply_edit(new_contents.get(path, ""), search, replace)
+        if result is None:
+            console.print(f"[yellow]skip {path}: {status}[/]")
+            continue
+        show_diff(path, new_contents[path], result)
+        new_contents[path] = result
+        applied += 1
+
+    if applied == 0:
+        console.print("[yellow]Nothing could be applied cleanly.[/]")
+        raise typer.Exit(1)
+
+    if not yes and not typer.confirm(f"\nApply {applied} change(s) to disk?"):
+        console.print("Aborted. Nothing written.")
+        raise typer.Exit()
+
+    # Safety: checkpoint (git) or back up (.bak) before writing.
+    changed = [p for p in paths if new_contents[p] != contents[p]]
+    if in_git_repo():
+        git_checkpoint(changed)
+        undo = "git checkout -- " + " ".join(changed)
+    else:
+        for p in changed:
+            Path(p + ".aidir.bak").write_text(contents[p])
+        undo = "restore the .aidir.bak files"
+
+    for p in changed:
+        # atomic write: temp file then replace
+        d = os.path.dirname(os.path.abspath(p)) or "."
+        fd, tmp = tempfile.mkstemp(dir=d)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(new_contents[p])
+        os.replace(tmp, p)
+
+    console.print(f"[green]Applied {applied} change(s) to {len(changed)} file(s).[/]")
+    console.print(f"[dim]Review: git diff   ·   Undo: {undo}[/]")
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

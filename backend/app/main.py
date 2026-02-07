@@ -91,6 +91,15 @@ class ChatBody(BaseModel):
     judge: str | None = None
 
 
+class CompleteBody(BaseModel):
+    """Stateless completion for programmatic clients (e.g. the CLI)."""
+    messages: list[dict]
+    model_id: str
+    pattern_id: str = "single_chat"
+    members: list[str] | None = None
+    judge: str | None = None
+
+
 # --- meta -------------------------------------------------------------------
 
 @app.get("/api/health")
@@ -265,6 +274,29 @@ async def import_model(body: ImportBody) -> StreamingResponse:
             yield _sse({"type": "done"})
         except Exception as exc:
             yield _sse({"type": "error", "text": str(exc)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/complete")
+async def complete(body: CompleteBody) -> StreamingResponse:
+    """Stateless streaming completion — same pattern engine, no persistence."""
+    pattern = get_pattern(body.pattern_id)
+    if pattern is None:
+        raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
+    req = ChatRequest(
+        messages=body.messages,
+        model_id=body.model_id,
+        options={"members": body.members, "judge": body.judge},
+    )
+
+    async def event_stream() -> AsyncIterator[str]:
+        async for ev in pattern.stream(req):
+            yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
 
     return StreamingResponse(
         event_stream(),

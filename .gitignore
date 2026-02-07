@@ -25,3 +25,8 @@ frontend/dist/
 
 # bulk GGUF downloads (large, local only)
 /model-downloads/
+
+# CLI
+cli/.venv/
+cli/dist/
+*.egg-info/
