@@ -25,7 +25,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, registry
+from . import catalog, config, context, db, registry, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import ollama, ollama_library
 
@@ -44,9 +44,11 @@ app.add_middleware(
 
 
 @app.on_event("startup")
-def _startup() -> None:
+async def _startup() -> None:
     db.init_db()
     db.seed_library(catalog.CATALOG)  # one-time; user removals persist
+    from . import scheduler
+    scheduler.start()  # register cron jobs for scheduled workflows
 
 
 # --- request bodies ---------------------------------------------------------
@@ -63,6 +65,19 @@ class UpdateSettings(BaseModel):
 
 class ModelName(BaseModel):
     name: str
+
+
+class WorkflowStep(BaseModel):
+    type: str                       # 'ai' | 'code' | 'tool'
+    label: str | None = None
+    config: dict = {}
+    output_schema: dict | None = None
+
+
+class WorkflowBody(BaseModel):
+    name: str = "New workflow"
+    schedule: str | None = None
+    steps: list[WorkflowStep] = []
 
 
 class ImportBody(BaseModel):
@@ -220,6 +235,76 @@ async def library_search_endpoint(q: str = "") -> dict:
 async def library_popular_endpoint() -> dict:
     """The currently most-popular models on ollama.com (latest, not hardcoded)."""
     return await ollama_library.popular()
+
+
+# --- workflows --------------------------------------------------------------
+
+def _save_workflow(wf: dict, body: WorkflowBody) -> dict:
+    db.update_workflow(wf["id"], body.name, body.schedule)
+    db.set_steps(wf["id"], [s.model_dump() for s in body.steps])
+    from . import scheduler
+    scheduler.reschedule(wf["id"])
+    return db.get_workflow(wf["id"])
+
+
+@app.get("/api/workflows")
+def workflows() -> dict:
+    return {"workflows": db.list_workflows()}
+
+
+@app.post("/api/workflows")
+def create_workflow(body: WorkflowBody) -> dict:
+    wf = db.create_workflow(body.name, body.schedule)
+    return _save_workflow(wf, body)
+
+
+@app.get("/api/workflows/{wid}")
+def one_workflow(wid: int) -> dict:
+    wf = db.get_workflow(wid)
+    if wf is None:
+        raise HTTPException(404, "workflow not found")
+    return wf
+
+
+@app.put("/api/workflows/{wid}")
+def edit_workflow(wid: int, body: WorkflowBody) -> dict:
+    wf = db.get_workflow(wid)
+    if wf is None:
+        raise HTTPException(404, "workflow not found")
+    return _save_workflow(wf, body)
+
+
+@app.delete("/api/workflows/{wid}")
+def remove_workflow(wid: int) -> dict:
+    db.delete_workflow(wid)
+    from . import scheduler
+    scheduler.reschedule(wid)
+    return {"ok": True}
+
+
+@app.post("/api/workflows/{wid}/run")
+async def run_workflow_now(wid: int) -> dict:
+    wf = db.get_workflow(wid)
+    if wf is None:
+        raise HTTPException(404, "workflow not found")
+    run_id = db.start_run(wid)
+    status, log = await workflow.run_workflow(wf)
+    error = next((e["error"] for e in log if e.get("error")), None)
+    db.finish_run(run_id, status, log, error)
+    return db.get_run(run_id)
+
+
+@app.get("/api/workflows/{wid}/runs")
+def workflow_runs(wid: int) -> dict:
+    return {"runs": db.list_runs(wid)}
+
+
+@app.get("/api/runs/{run_id}")
+def one_run(run_id: int) -> dict:
+    run = db.get_run(run_id)
+    if run is None:
+        raise HTTPException(404, "run not found")
+    return run
 
 
 def _pull_error(raw: str, name: str) -> str:

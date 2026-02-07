@@ -60,6 +60,30 @@ def init_db() -> None:
                 key   TEXT PRIMARY KEY,
                 value TEXT
             );
+            CREATE TABLE IF NOT EXISTS workflows (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL DEFAULT 'New workflow',
+                schedule    TEXT,            -- cron string, or NULL for manual-only
+                created_at  REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workflow_steps (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                workflow_id   INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+                position      INTEGER NOT NULL,
+                type          TEXT NOT NULL,   -- 'ai' | 'code' | 'tool'
+                label         TEXT,
+                config        TEXT,            -- JSON: ai={model_id,instruction} code={source} tool={tool,params}
+                output_schema TEXT             -- JSON schema for this step's output (or NULL)
+            );
+            CREATE TABLE IF NOT EXISTS workflow_runs (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                workflow_id  INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+                status       TEXT NOT NULL,    -- 'running' | 'ok' | 'error'
+                log          TEXT,             -- JSON: per-step {label,type,input,output,error}
+                error        TEXT,
+                started_at   REAL NOT NULL,
+                finished_at  REAL
+            );
             CREATE TABLE IF NOT EXISTS library (
                 name        TEXT PRIMARY KEY,
                 label       TEXT,
@@ -305,3 +329,105 @@ def set_summary(cid: int, summary: str, through_id: int) -> None:
             "UPDATE conversations SET summary = ?, summary_through = ? WHERE id = ?",
             (summary, through_id, cid),
         )
+
+
+# --- workflows --------------------------------------------------------------
+
+def _row_to_step(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    d["config"] = json.loads(d.get("config") or "{}")
+    d["output_schema"] = json.loads(d["output_schema"]) if d.get("output_schema") else None
+    return d
+
+
+def create_workflow(name: str = "New workflow", schedule: str | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO workflows(name, schedule, created_at) VALUES(?, ?, ?)",
+            (name, schedule, time.time()),
+        )
+        wid = cur.lastrowid
+    return get_workflow(wid)
+
+
+def list_workflows() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM workflows ORDER BY created_at DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_workflow(wid: int) -> dict | None:
+    with _cursor() as cur:
+        wf = cur.execute("SELECT * FROM workflows WHERE id = ?", (wid,)).fetchone()
+        if wf is None:
+            return None
+        steps = cur.execute(
+            "SELECT * FROM workflow_steps WHERE workflow_id = ? ORDER BY position", (wid,)
+        ).fetchall()
+    out = dict(wf)
+    out["steps"] = [_row_to_step(s) for s in steps]
+    return out
+
+
+def update_workflow(wid: int, name: str, schedule: str | None) -> None:
+    with _cursor() as cur:
+        cur.execute("UPDATE workflows SET name = ?, schedule = ? WHERE id = ?", (name, schedule, wid))
+
+
+def delete_workflow(wid: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM workflows WHERE id = ?", (wid,))
+
+
+def set_steps(wid: int, steps: list[dict]) -> None:
+    """Replace all steps for a workflow (simplest editing model)."""
+    with _cursor() as cur:
+        cur.execute("DELETE FROM workflow_steps WHERE workflow_id = ?", (wid,))
+        for i, s in enumerate(steps):
+            cur.execute(
+                "INSERT INTO workflow_steps(workflow_id, position, type, label, config, output_schema) "
+                "VALUES(?, ?, ?, ?, ?, ?)",
+                (
+                    wid, i, s["type"], s.get("label"),
+                    json.dumps(s.get("config") or {}),
+                    json.dumps(s["output_schema"]) if s.get("output_schema") else None,
+                ),
+            )
+
+
+# --- workflow runs ----------------------------------------------------------
+
+def start_run(wid: int) -> int:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO workflow_runs(workflow_id, status, started_at) VALUES(?, 'running', ?)",
+            (wid, time.time()),
+        )
+        return cur.lastrowid
+
+
+def finish_run(run_id: int, status: str, log: list[dict], error: str | None = None) -> None:
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE workflow_runs SET status = ?, log = ?, error = ?, finished_at = ? WHERE id = ?",
+            (status, json.dumps(log), error, time.time(), run_id),
+        )
+
+
+def list_runs(wid: int, limit: int = 20) -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT id, status, error, started_at, finished_at FROM workflow_runs "
+            "WHERE workflow_id = ? ORDER BY id DESC LIMIT ?", (wid, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_run(run_id: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    d["log"] = json.loads(d["log"]) if d.get("log") else []
+    return d
