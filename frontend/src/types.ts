@@ -28,6 +28,8 @@ export interface Message {
   model_id?: string | null
   // present only on a live council turn; history renders just `content`
   council?: CouncilState
+  // transient: a group-chat participant that hasn't produced tokens yet
+  pending?: boolean
 }
 
 export interface Conversation {

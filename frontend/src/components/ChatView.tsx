@@ -12,8 +12,11 @@ interface Props {
 }
 
 // User text and error notices stay plain; assistant answers render as markdown.
-function renderBody(role: string, modelId: string | null | undefined, content: string, streamingLast: boolean) {
-  if (!content) return streamingLast ? <span className="cursor">▍</span> : null
+function renderBody(role: string, modelId: string | null | undefined, content: string, streamingLast: boolean, pending: boolean) {
+  if (!content) {
+    if (pending) return <span className="muted">◌ thinking…</span>
+    return streamingLast ? <span className="cursor">▍</span> : null
+  }
   if (role === 'user' || modelId === '__error__') return content
   // Long answers collapse once finished; the streaming one stays open.
   return <Collapsible text={content} active={streamingLast} />
@@ -60,7 +63,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
             ) : (
               <div className="msg-body">
                 {renderBody(m.role, m.model_id, m.content,
-                  streaming && i === messages.length - 1)}
+                  streaming && i === messages.length - 1, Boolean(m.pending))}
               </div>
             )}
           </div>
