@@ -424,3 +424,10 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   font-size: 12px; font-weight: 500; padding: 0 0 8px; cursor: pointer;
 }
 .panel-toggle:hover { color: var(--text); }
+
+/* --- collapsible long answers (chat, judge, members) --- */
+.collapsible.collapsed {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
+}

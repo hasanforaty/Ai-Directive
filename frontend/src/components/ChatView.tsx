@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { Conversation } from '../types'
 import { CouncilMessage } from './CouncilMessage'
-import { Markdown } from './Markdown'
+import { Collapsible } from './Collapsible'
 
 interface Props {
   conversation: Conversation | null
@@ -15,7 +15,8 @@ interface Props {
 function renderBody(role: string, modelId: string | null | undefined, content: string, streamingLast: boolean) {
   if (!content) return streamingLast ? <span className="cursor">▍</span> : null
   if (role === 'user' || modelId === '__error__') return content
-  return <Markdown text={content} />
+  // Long answers collapse once finished; the streaming one stays open.
+  return <Collapsible text={content} active={streamingLast} />
 }
 
 export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
