@@ -366,8 +366,18 @@ async def chat(body: ChatBody) -> StreamingResponse:
         if final is None and len(by_source) == 1:
             (only_source, final), = by_source.items()
             final_model = only_source
+
+        # For council, also store the panel so the turn can be re-expanded later.
+        meta = None
+        if body.pattern_id == "council" and body.members:
+            meta = json.dumps({
+                "pattern": "council",
+                "memberOrder": body.members,
+                "judgeId": body.judge,
+                "members": {m: by_source.get(m, "") for m in body.members},
+            })
         if final:
-            db.add_message(body.conversation_id, "assistant", final, final_model)
+            db.add_message(body.conversation_id, "assistant", final, final_model, meta=meta)
 
     return StreamingResponse(
         event_stream(),

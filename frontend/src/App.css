@@ -417,3 +417,10 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   cursor: pointer;
 }
 .cm-toggle:hover { text-decoration: underline; }
+
+/* --- council panel show/hide toggle --- */
+.panel-toggle {
+  background: none; border: none; color: var(--text-dim);
+  font-size: 12px; font-weight: 500; padding: 0 0 8px; cursor: pointer;
+}
+.panel-toggle:hover { color: var(--text); }

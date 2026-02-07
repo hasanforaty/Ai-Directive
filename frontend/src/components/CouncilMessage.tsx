@@ -27,13 +27,24 @@ function MemberPanel({ id, m }: { id: string; m: SourceState }) {
 }
 
 export function CouncilMessage({ council }: { council: CouncilState }) {
+  // Live turns show the panel; a turn loaded from history collapses it so the
+  // chat reads cleanly, with a toggle to inspect the member answers.
+  const [showPanel, setShowPanel] = useState(!council.persisted)
+  const n = council.memberOrder.length
+
   return (
     <div className="council">
-      <div className="council-panel">
-        {council.memberOrder.map((id) => (
-          <MemberPanel key={id} id={id} m={council.members[id]} />
-        ))}
-      </div>
+      <button className="panel-toggle" onClick={() => setShowPanel((s) => !s)}>
+        {showPanel ? `▾ Hide ${n} model answers` : `▸ Show ${n} model answers`}
+      </button>
+
+      {showPanel && (
+        <div className="council-panel">
+          {council.memberOrder.map((id) => (
+            <MemberPanel key={id} id={id} m={council.members[id]} />
+          ))}
+        </div>
+      )}
 
       <div className={`council-judge phase-${council.phase}`}>
         <div className="cj-head">

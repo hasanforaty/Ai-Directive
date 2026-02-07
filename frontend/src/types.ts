@@ -19,6 +19,7 @@ export interface CouncilState {
   judgeId: string
   members: Record<string, SourceState>
   judge: SourceState
+  persisted?: boolean // loaded from history → panel collapsed by default
 }
 
 export interface Message {

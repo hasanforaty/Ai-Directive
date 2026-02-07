@@ -53,6 +53,7 @@ def init_db() -> None:
                 role            TEXT NOT NULL,
                 content         TEXT NOT NULL,
                 model_id        TEXT,
+                meta            TEXT,           -- JSON: council panel for council turns
                 created_at      REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS settings (
@@ -81,6 +82,9 @@ def init_db() -> None:
             cur.execute("ALTER TABLE conversations ADD COLUMN summary TEXT")
         if "summary_through" not in cols:
             cur.execute("ALTER TABLE conversations ADD COLUMN summary_through INTEGER DEFAULT 0")
+        mcols = [r[1] for r in cur.execute("PRAGMA table_info(messages)").fetchall()]
+        if "meta" not in mcols:
+            cur.execute("ALTER TABLE messages ADD COLUMN meta TEXT")
 
 
 # --- library (the editable model list) --------------------------------------
@@ -209,8 +213,31 @@ def get_conversation(cid: int) -> dict | None:
             "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id", (cid,)
         ).fetchall()
     out = dict(conv)
-    out["messages"] = [dict(m) for m in msgs]
+    out["messages"] = [_hydrate_message(dict(m)) for m in msgs]
     return out
+
+
+def _hydrate_message(m: dict) -> dict:
+    """Turn a stored council `meta` blob into a ready-to-render council panel."""
+    raw = m.pop("meta", None)
+    if raw:
+        try:
+            meta = json.loads(raw)
+        except Exception:
+            meta = None
+        if meta and meta.get("pattern") == "council":
+            m["council"] = {
+                "phase": "done",
+                "persisted": True,
+                "memberOrder": meta.get("memberOrder", []),
+                "judgeId": meta.get("judgeId"),
+                "members": {
+                    mid: {"text": txt, "status": "done"}
+                    for mid, txt in (meta.get("members") or {}).items()
+                },
+                "judge": {"text": m.get("content", ""), "status": "done"},
+            }
+    return m
 
 
 def delete_conversation(cid: int) -> None:
@@ -230,12 +257,13 @@ def set_conversation_model(cid: int, model_id: str) -> None:
 
 # --- messages ---------------------------------------------------------------
 
-def add_message(cid: int, role: str, content: str, model_id: str | None = None) -> dict:
+def add_message(cid: int, role: str, content: str, model_id: str | None = None,
+               meta: str | None = None) -> dict:
     with _cursor() as cur:
         cur.execute(
-            "INSERT INTO messages(conversation_id, role, content, model_id, created_at) "
-            "VALUES(?, ?, ?, ?, ?)",
-            (cid, role, content, model_id, time.time()),
+            "INSERT INTO messages(conversation_id, role, content, model_id, meta, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?)",
+            (cid, role, content, model_id, meta, time.time()),
         )
         mid = cur.lastrowid
         row = cur.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
