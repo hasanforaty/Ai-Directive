@@ -16,6 +16,15 @@ const BLANK: Record<string, EditStep> = {
   tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
 }
 
+const shortModel = (id: string) => (id || '').split('/').pop()?.split(':')[0] || ''
+function stepSummary(s: EditStep): string {
+  if (s.type === 'ai') return [shortModel(s.config.model_id), (s.config.instruction || '').slice(0, 36)].filter(Boolean).join(' · ')
+  if (s.type === 'council') return `${(s.config.members || []).length} models · judge ${shortModel(s.config.judge)}`
+  if (s.type === 'code') return 'Python function'
+  if (s.type === 'tool') return `${s.config.tool || 'tool'} ${((s.config.params?.path || '').split('/').pop()) || ''}`
+  return ''
+}
+
 export function WorkflowsPage() {
   const [list, setList] = useState<Workflow[]>([])
   const [models, setModels] = useState<Model[]>([])
@@ -24,6 +33,7 @@ export function WorkflowsPage() {
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [lastRun, setLastRun] = useState<WorkflowRun | null>(null)
   const [runId, setRunId] = useState<number | null>(null)
+  const [selectedStep, setSelectedStep] = useState<number | null>(null)
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -39,6 +49,7 @@ export function WorkflowsPage() {
       type: s.type, label: s.label ?? '', config: { ...s.config },
       schemaText: s.output_schema ? JSON.stringify(s.output_schema, null, 2) : '',
     })))
+    setSelectedStep(wf.steps.length ? 0 : null)
     setLastRun(null); setMsg(null)
     setRuns(await api.workflowRuns(id))
   }
@@ -62,6 +73,10 @@ export function WorkflowsPage() {
     setSteps((s) => s.map((st, j) => (j === i ? { ...st, config: { ...st.config, ...p } } : st)))
   const addStep = (type: 'ai' | 'council' | 'code' | 'tool') =>
     setSteps((s) => [...s, JSON.parse(JSON.stringify(BLANK[type]))])
+  const addAndSelect = (type: 'ai' | 'council' | 'code' | 'tool') => {
+    setSelectedStep(steps.length)  // the new step's index
+    addStep(type)
+  }
   const removeStep = (i: number) => setSteps((s) => s.filter((_, j) => j !== i))
   const moveStep = (i: number, d: number) =>
     setSteps((s) => {
@@ -143,19 +158,53 @@ export function WorkflowsPage() {
             </div>
             {msg && <div className={`wf-msg ${msg.startsWith('⚠') ? 'bad' : 'ok'}`}>{msg}</div>}
 
-            <div className="wf-steps">
-              {steps.map((s, i) => (
-                <div key={i} className="wf-step">
+            <div className="wf-canvas">
+              {steps.map((s, i) => {
+                const log = lastRun?.log ?? []
+                const active = lastRun?.status === 'running' && i === log.length
+                const rstate = log[i]?.error ? 'error' : log[i] ? 'done' : active ? 'running' : ''
+                return (
+                  <div key={i} className="wf-card-wrap">
+                    {i > 0 && <span className="wf-arrow">→</span>}
+                    <button className={`wf-card ${selectedStep === i ? 'sel' : ''} ${rstate ? 'run-' + rstate : ''}`}
+                      onClick={() => setSelectedStep(i)}>
+                      <div className="wf-card-top">
+                        <span className="wf-step-no">{i + 1}</span>
+                        <span className="wf-card-type">{s.type}</span>
+                        {rstate && <span className="wf-card-status">{rstate === 'running' ? '◌' : rstate === 'done' ? '✓' : '⚠'}</span>}
+                      </div>
+                      <div className="wf-card-label">{s.label || s.type}</div>
+                      <div className="wf-card-sum">{stepSummary(s)}</div>
+                    </button>
+                  </div>
+                )
+              })}
+              <div className="wf-add-card">
+                <span className="muted">add step</span>
+                <div className="wf-add-btns">
+                  <button onClick={() => addAndSelect('ai')}>+ AI</button>
+                  <button onClick={() => addAndSelect('council')}>+ Council</button>
+                  <button onClick={() => addAndSelect('code')}>+ Code</button>
+                  <button onClick={() => addAndSelect('tool')}>+ Tool</button>
+                </div>
+              </div>
+            </div>
+
+            {selectedStep !== null && steps[selectedStep] && (() => {
+              const i = selectedStep
+              const s = steps[i]
+              return (
+                <div className="wf-detail">
                   <div className="wf-step-head">
                     <span className="wf-step-no">{i + 1}</span>
-                    <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])) )}>
+                    <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])))}>
                       <option value="ai">AI</option><option value="council">Council</option><option value="code">Code</option><option value="tool">Tool</option>
                     </select>
                     <input className="wf-step-label" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
                     <span className="wf-step-actions">
-                      <button onClick={() => moveStep(i, -1)} title="up">↑</button>
-                      <button onClick={() => moveStep(i, 1)} title="down">↓</button>
-                      <button className="danger" onClick={() => removeStep(i)} title="remove">×</button>
+                      <button onClick={() => { moveStep(i, -1); if (i > 0) setSelectedStep(i - 1) }} title="move left">←</button>
+                      <button onClick={() => { moveStep(i, 1); if (i < steps.length - 1) setSelectedStep(i + 1) }} title="move right">→</button>
+                      <button className="danger" onClick={() => { removeStep(i); setSelectedStep(null) }} title="remove">×</button>
                     </span>
                   </div>
 
@@ -165,7 +214,7 @@ export function WorkflowsPage() {
                         <option value="">pick a model…</option>
                         {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                       </select>
-                      <textarea rows={2} placeholder="instruction for the AI" value={s.config.instruction || ''}
+                      <textarea rows={3} placeholder="instruction for the AI" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
                     </>
                   )}
@@ -189,12 +238,12 @@ export function WorkflowsPage() {
                         <option value="">judge model…</option>
                         {models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
                       </select>
-                      <textarea rows={2} placeholder="instruction for the panel" value={s.config.instruction || ''}
+                      <textarea rows={3} placeholder="instruction for the panel" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
                     </>
                   )}
                   {s.type === 'code' && (
-                    <textarea rows={5} className="wf-code" value={s.config.source || ''}
+                    <textarea rows={6} className="wf-code" value={s.config.source || ''}
                       onChange={(e) => patchConfig(i, { source: e.target.value })} />
                   )}
                   {s.type === 'tool' && (
@@ -213,15 +262,8 @@ export function WorkflowsPage() {
                       value={s.schemaText} onChange={(e) => patchStep(i, { schemaText: e.target.value })} />
                   </details>
                 </div>
-              ))}
-
-              <div className="wf-add">
-                Add step: <button onClick={() => addStep('ai')}>+ AI</button>
-                <button onClick={() => addStep('council')}>+ Council</button>
-                <button onClick={() => addStep('code')}>+ Code</button>
-                <button onClick={() => addStep('tool')}>+ Tool</button>
-              </div>
-            </div>
+              )
+            })()}
 
             {(lastRun || busy === 'run') && (
               <div className={`wf-run ${lastRun?.status ?? 'running'}`}>
