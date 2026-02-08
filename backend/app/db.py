@@ -84,6 +84,12 @@ def init_db() -> None:
                 started_at   REAL NOT NULL,
                 finished_at  REAL
             );
+            CREATE TABLE IF NOT EXISTS schemas (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                name       TEXT NOT NULL,
+                schema     TEXT NOT NULL,   -- JSON schema
+                created_at REAL NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS library (
                 name        TEXT PRIMARY KEY,
                 label       TEXT,
@@ -437,3 +443,26 @@ def get_run(run_id: int) -> dict | None:
     d = dict(row)
     d["log"] = json.loads(d["log"]) if d.get("log") else []
     return d
+
+
+# --- reusable schemas -------------------------------------------------------
+
+def list_schemas() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM schemas ORDER BY name").fetchall()
+    return [{"id": r["id"], "name": r["name"], "schema": json.loads(r["schema"])} for r in rows]
+
+
+def create_schema(name: str, schema: dict) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO schemas(name, schema, created_at) VALUES(?, ?, ?)",
+            (name, json.dumps(schema), time.time()),
+        )
+        sid = cur.lastrowid
+    return {"id": sid, "name": name, "schema": schema}
+
+
+def delete_schema(sid: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM schemas WHERE id = ?", (sid,))

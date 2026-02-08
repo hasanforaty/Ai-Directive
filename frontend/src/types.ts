@@ -98,6 +98,12 @@ export interface PullEvent {
   text?: string
 }
 
+export interface SavedSchema {
+  id: number
+  name: string
+  schema: Record<string, unknown>
+}
+
 export interface WorkflowStep {
   type: 'ai' | 'council' | 'code' | 'tool'
   label?: string | null

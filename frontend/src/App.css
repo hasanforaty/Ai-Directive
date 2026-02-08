@@ -506,3 +506,14 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .wf-detail select, .wf-detail input, .wf-detail textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font: inherit; }
 .wf-detail textarea, .wf-detail .wf-code { width: 100%; resize: vertical; font-size: 13px; }
 .wf-detail .wf-code { font-family: var(--font-mono, monospace); }
+
+/* --- schema library + field builder --- */
+.wf-schema-tools { display: flex; gap: 8px; margin: 8px 0; }
+.wf-schema-tools button { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 6px 12px; font-size: 13px; }
+.wf-builder { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 8px; background: var(--panel-2); border-radius: 8px; }
+.wf-builder-row { display: flex; gap: 6px; align-items: center; }
+.wf-builder-row input[type=text], .wf-builder-row > input { flex: 1; }
+.wf-builder-row .wf-req { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.wf-builder-row button { background: var(--panel); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; width: 26px; }
+.wf-builder-actions { display: flex; gap: 6px; }
+.wf-builder-actions button { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 10px; font-size: 12px; }

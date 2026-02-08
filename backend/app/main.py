@@ -343,6 +343,29 @@ def one_run(run_id: int) -> dict:
     return run
 
 
+# --- reusable schemas -------------------------------------------------------
+
+class SchemaBody(BaseModel):
+    name: str
+    schema_def: dict
+
+
+@app.get("/api/schemas")
+def schemas() -> dict:
+    return {"schemas": db.list_schemas()}
+
+
+@app.post("/api/schemas")
+def create_schema(body: SchemaBody) -> dict:
+    return db.create_schema(body.name, body.schema_def)
+
+
+@app.delete("/api/schemas/{sid}")
+def remove_schema(sid: int) -> dict:
+    db.delete_schema(sid)
+    return {"ok": True}
+
+
 def _pull_error(raw: str, name: str) -> str:
     low = raw.lower()
     if any(k in low for k in ("manifest", "not found", "does not exist", "file does not")):

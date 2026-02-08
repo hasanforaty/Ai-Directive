@@ -1,4 +1,4 @@
-import type { Conversation, Library, LibraryModel, Model, PullEvent, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
+import type { Conversation, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -133,6 +133,20 @@ export const api = {
   },
   async cancelRun(runId: number): Promise<void> {
     await fetch(`/api/runs/${runId}/cancel`, { method: 'POST' })
+  },
+
+  // --- reusable schemas ---
+  async schemas(): Promise<SavedSchema[]> {
+    return (await json<{ schemas: SavedSchema[] }>(await fetch('/api/schemas'))).schemas
+  },
+  async createSchema(name: string, schema: Record<string, unknown>): Promise<SavedSchema> {
+    return json<SavedSchema>(await fetch('/api/schemas', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, schema_def: schema }),
+    }))
+  },
+  async deleteSchema(id: number): Promise<void> {
+    await fetch(`/api/schemas/${id}`, { method: 'DELETE' })
   },
 
   /** POST /api/models/pull and invoke onEvent for each progress SSE event.

@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Model, Workflow, WorkflowRun } from '../types'
+import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
+
+type BuilderField = { name: string; type: string; required: boolean }
+
+function fieldsToSchema(fields: BuilderField[]): Record<string, unknown> {
+  const properties: Record<string, unknown> = {}
+  const required: string[] = []
+  for (const f of fields) {
+    if (!f.name.trim()) continue
+    properties[f.name] = { type: f.type }
+    if (f.required) required.push(f.name)
+  }
+  return { type: 'object', properties, ...(required.length ? { required } : {}) }
+}
 
 type EditStep = {
   type: 'ai' | 'council' | 'code' | 'tool'
@@ -34,13 +47,19 @@ export function WorkflowsPage() {
   const [lastRun, setLastRun] = useState<WorkflowRun | null>(null)
   const [runId, setRunId] = useState<number | null>(null)
   const [selectedStep, setSelectedStep] = useState<number | null>(null)
+  const [savedSchemas, setSavedSchemas] = useState<SavedSchema[]>([])
+  const [builder, setBuilder] = useState<BuilderField[]>([])
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
 
   useEffect(() => {
     void api.workflows().then(setList)
     void api.models().then((m) => setModels(m.filter((x) => x.available)))
+    void api.schemas().then(setSavedSchemas)
   }, [])
+
+  // Reset the field builder when switching steps.
+  useEffect(() => { setBuilder([]) }, [selectedStep])
 
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
@@ -76,6 +95,27 @@ export function WorkflowsPage() {
   const addAndSelect = (type: 'ai' | 'council' | 'code' | 'tool') => {
     setSelectedStep(steps.length)  // the new step's index
     addStep(type)
+  }
+
+  function loadSchema(id: string) {
+    if (selectedStep === null || !id) return
+    const sc = savedSchemas.find((x) => String(x.id) === id)
+    if (sc) patchStep(selectedStep, { schemaText: JSON.stringify(sc.schema, null, 2) })
+  }
+  async function saveSchemaAs() {
+    if (selectedStep === null) return
+    const txt = steps[selectedStep].schemaText.trim()
+    let parsed
+    try { parsed = JSON.parse(txt) } catch { setMsg('⚠ Build or paste a valid JSON schema first.'); return }
+    const name = window.prompt('Save this schema as:')?.trim()
+    if (!name) return
+    await api.createSchema(name, parsed)
+    setSavedSchemas(await api.schemas())
+    setMsg(`Saved schema "${name}" — reusable in any step.`)
+  }
+  function applyBuilder() {
+    if (selectedStep === null) return
+    patchStep(selectedStep, { schemaText: JSON.stringify(fieldsToSchema(builder), null, 2) })
   }
   const removeStep = (i: number) => setSteps((s) => s.filter((_, j) => j !== i))
   const moveStep = (i: number, d: number) =>
@@ -257,7 +297,33 @@ export function WorkflowsPage() {
                   )}
 
                   <details className="wf-schema">
-                    <summary>output schema (JSON, optional)</summary>
+                    <summary>output schema (optional, recommended)</summary>
+                    <div className="wf-schema-tools">
+                      <select value="" onChange={(e) => { loadSchema(e.target.value); e.currentTarget.value = '' }}>
+                        <option value="">load saved schema…</option>
+                        {savedSchemas.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
+                      </select>
+                      <button type="button" onClick={saveSchemaAs}>Save as…</button>
+                    </div>
+                    <div className="wf-builder">
+                      <span className="muted">build fields:</span>
+                      {builder.map((f, k) => (
+                        <div key={k} className="wf-builder-row">
+                          <input placeholder="field name" value={f.name}
+                            onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, name: e.target.value } : x)))} />
+                          <select value={f.type} onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, type: e.target.value } : x)))}>
+                            {['string', 'number', 'boolean', 'array', 'object'].map((t) => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                          <label className="wf-req"><input type="checkbox" checked={f.required}
+                            onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, required: e.target.checked } : x)))} /> req</label>
+                          <button type="button" onClick={() => setBuilder((b) => b.filter((_, j) => j !== k))}>×</button>
+                        </div>
+                      ))}
+                      <div className="wf-builder-actions">
+                        <button type="button" onClick={() => setBuilder((b) => [...b, { name: '', type: 'string', required: true }])}>+ field</button>
+                        <button type="button" onClick={applyBuilder} disabled={!builder.length}>build schema ↓</button>
+                      </div>
+                    </div>
                     <textarea rows={4} placeholder='{"type":"object","properties":{...},"required":[...]}'
                       value={s.schemaText} onChange={(e) => patchStep(i, { schemaText: e.target.value })} />
                   </details>
