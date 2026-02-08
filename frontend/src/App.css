@@ -517,3 +517,7 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .wf-builder-row button { background: var(--panel); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; width: 26px; }
 .wf-builder-actions { display: flex; gap: 6px; }
 .wf-builder-actions button { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 10px; font-size: 12px; }
+
+/* --- history rows clickable --- */
+.wf-history-row { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: transparent; border: none; padding: 5px 6px; border-radius: 7px; cursor: pointer; }
+.wf-history-row:hover { background: var(--panel-2); }

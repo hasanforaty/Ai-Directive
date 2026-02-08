@@ -125,6 +125,9 @@ export interface RunStep {
   input: unknown
   output?: unknown
   error?: string
+  status?: 'running' | 'done' | 'error'
+  started_at?: number
+  duration?: number
 }
 
 export interface WorkflowRun {

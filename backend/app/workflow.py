@@ -15,6 +15,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import litellm
@@ -142,22 +143,33 @@ async def run_step(step: dict, data) -> dict:
 async def run_workflow(workflow: dict, on_progress=None):
     """Run all steps in order. Returns (status, log). Stops at the first error.
 
-    Calls on_progress(log) after each step so callers can show live progress.
+    Each log entry carries started_at / status / duration so the UI can show
+    live and historical timing. The running step is added to the log (status
+    'running') before it executes, then updated on completion.
     """
     log: list[dict] = []
     data = None
+
+    async def emit() -> None:
+        if on_progress:
+            await on_progress([dict(e) for e in log])
+
     for step in workflow.get("steps", []):
-        entry = {"label": step.get("label") or step["type"], "type": step["type"], "input": data}
+        entry = {
+            "label": step.get("label") or step["type"], "type": step["type"],
+            "input": data, "status": "running", "started_at": time.time(),
+        }
+        log.append(entry)
+        await emit()
         try:
             data = await run_step(step, data)
             entry["output"] = data
+            entry["status"] = "done"
         except Exception as exc:
             entry["error"] = str(exc)
-            log.append(entry)
-            if on_progress:
-                await on_progress(list(log))
+            entry["status"] = "error"
+        entry["duration"] = round(time.time() - entry["started_at"], 2)
+        await emit()
+        if entry["status"] == "error":
             return "error", log
-        log.append(entry)
-        if on_progress:
-            await on_progress(list(log))
     return "ok", log

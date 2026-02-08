@@ -61,6 +61,14 @@ export function WorkflowsPage() {
   // Reset the field builder when switching steps.
   useEffect(() => { setBuilder([]) }, [selectedStep])
 
+  // Tick once a second while a run is active so the live step timer advances.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (busy !== 'run') return
+    const t = setInterval(() => setTick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [busy])
+
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
     setSel({ id: wf.id, name: wf.name, schedule: wf.schedule ?? '' })
@@ -169,6 +177,10 @@ export function WorkflowsPage() {
     if (runId) void api.cancelRun(runId)
   }
 
+  async function openRun(id: number) {
+    setLastRun(await api.getRun(id))  // load a past run's full step log into the viewer
+  }
+
   return (
     <div className="wf-page">
       <aside className="wf-list">
@@ -200,9 +212,7 @@ export function WorkflowsPage() {
 
             <div className="wf-canvas">
               {steps.map((s, i) => {
-                const log = lastRun?.log ?? []
-                const active = lastRun?.status === 'running' && i === log.length
-                const rstate = log[i]?.error ? 'error' : log[i] ? 'done' : active ? 'running' : ''
+                const rstate = (lastRun?.log ?? [])[i]?.status ?? ''
                 return (
                   <div key={i} className="wf-card-wrap">
                     {i > 0 && <span className="wf-arrow">→</span>}
@@ -335,15 +345,21 @@ export function WorkflowsPage() {
               <div className={`wf-run ${lastRun?.status ?? 'running'}`}>
                 <h3>Run: {lastRun?.status ?? 'starting…'}{lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}</h3>
                 {steps.map((s, i) => {
-                  const log = lastRun?.log ?? []
-                  const entry = log[i]
-                  const active = (lastRun?.status === 'running') && i === log.length
-                  const state = entry?.error ? 'error' : entry ? 'done' : active ? 'running' : 'pending'
+                  const entry = (lastRun?.log ?? [])[i]
+                  const state = entry?.status ?? 'pending'
+                  const timing = !entry ? '' : state === 'running'
+                    ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
+                    : entry.duration != null ? `${entry.duration}s` : ''
                   return (
                     <div key={i} className={`wf-run-step run-${state}`}>
                       <b>{i + 1}. {s.label || s.type}</b>{' '}
-                      <span className="run-badge">{state === 'running' ? '◌ running…' : state === 'pending' ? 'pending' : state}</span>
-                      {entry && <pre>{entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}</pre>}
+                      <span className="run-badge">
+                        {state === 'running' ? `◌ running · ${timing}`
+                          : state === 'pending' ? 'pending'
+                          : `${state}${timing ? ` · ${timing}` : ''}`}
+                      </span>
+                      {entry && (entry.error || entry.output !== undefined) &&
+                        <pre>{entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}</pre>}
                     </div>
                   )
                 })}
@@ -352,12 +368,17 @@ export function WorkflowsPage() {
 
             {runs.length > 0 && (
               <div className="wf-history">
-                <h4>Recent runs</h4>
+                <h4>Recent runs <span className="muted">(click to inspect)</span></h4>
                 {runs.map((r) => (
-                  <div key={r.id} className="wf-history-row">
-                    <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : 'over'}`}>{r.status}</span>
-                    <span className="muted">run #{r.id}{r.error ? ` · ${r.error}` : ''}</span>
-                  </div>
+                  <button key={r.id} className="wf-history-row" onClick={() => openRun(r.id)}>
+                    <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : r.status === 'running' ? 'tight' : 'over'}`}>{r.status}</span>
+                    <span className="muted">
+                      run #{r.id}
+                      {r.started_at ? ` · ${new Date(r.started_at * 1000).toLocaleTimeString()}` : ''}
+                      {r.finished_at && r.started_at ? ` · ${Math.round(r.finished_at - r.started_at)}s` : ''}
+                      {r.error ? ` · ${r.error}` : ''}
+                    </span>
+                  </button>
                 ))}
               </div>
             )}
