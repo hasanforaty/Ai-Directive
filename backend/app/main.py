@@ -13,6 +13,7 @@ Endpoints:
   POST   /api/chat                   SSE stream of a model reply (persists both messages)
 """
 
+import asyncio
 import json
 from pathlib import Path
 from typing import AsyncIterator
@@ -282,15 +283,32 @@ def remove_workflow(wid: int) -> dict:
     return {"ok": True}
 
 
+_run_tasks: set = set()
+
+
 @app.post("/api/workflows/{wid}/run")
 async def run_workflow_now(wid: int) -> dict:
+    """Start a run in the background and return its record immediately.
+
+    Workflows can take minutes (cold local models), so we don't block the
+    request — the UI polls GET /api/runs/{id} until it's done.
+    """
     wf = db.get_workflow(wid)
     if wf is None:
         raise HTTPException(404, "workflow not found")
     run_id = db.start_run(wid)
-    status, log = await workflow.run_workflow(wf)
-    error = next((e["error"] for e in log if e.get("error")), None)
-    db.finish_run(run_id, status, log, error)
+
+    async def _go() -> None:
+        try:
+            status, log = await workflow.run_workflow(wf)
+            error = next((e["error"] for e in log if e.get("error")), None)
+            db.finish_run(run_id, status, log, error)
+        except Exception as exc:  # never leave a run stuck as 'running'
+            db.finish_run(run_id, "error", [], str(exc))
+
+    task = asyncio.create_task(_go())
+    _run_tasks.add(task)
+    task.add_done_callback(_run_tasks.discard)
     return db.get_run(run_id)
 
 

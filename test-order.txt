@@ -1,0 +1,4 @@
+Invoice items:
+- 4 notebooks at 3 dollars each
+- 2 pens at 1 dollar each
+- 1 backpack at 25 dollars

@@ -94,8 +94,14 @@ export function WorkflowsPage() {
     setBusy('run'); setMsg(null); setLastRun(null)
     try {
       await save()
-      const result = await api.runWorkflow(sel.id)
-      setLastRun(result)
+      // Start in the background, then poll — workflows can take minutes on
+      // cold local models, so we never block the UI on one long request.
+      let r = await api.runWorkflow(sel.id)
+      while (r.status === 'running') {
+        await new Promise((res) => setTimeout(res, 2000))
+        r = await api.getRun(r.id)
+      }
+      setLastRun(r)
       setRuns(await api.workflowRuns(sel.id))
     } catch (e) {
       setMsg(`⚠ ${(e as Error).message}`)

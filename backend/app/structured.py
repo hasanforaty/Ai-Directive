@@ -58,7 +58,8 @@ async def complete_json(
 
     for _ in range(max_retries + 1):
         resp = await litellm.acompletion(
-            messages=messages, stream=False, response_format={"type": "json_object"}, **params
+            messages=messages, stream=False, response_format={"type": "json_object"},
+            timeout=180, **params,
         )
         text = resp.choices[0].message.content or ""
         try:

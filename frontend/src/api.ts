@@ -128,6 +128,9 @@ export const api = {
   async workflowRuns(id: number): Promise<WorkflowRun[]> {
     return (await json<{ runs: WorkflowRun[] }>(await fetch(`/api/workflows/${id}/runs`))).runs
   },
+  async getRun(runId: number): Promise<WorkflowRun> {
+    return json<WorkflowRun>(await fetch(`/api/runs/${runId}`))
+  },
 
   /** POST /api/models/pull and invoke onEvent for each progress SSE event.
    * Pass an AbortSignal to pause/cancel (aborting closes the connection, which

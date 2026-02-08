@@ -95,7 +95,7 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
         try:
             resp = await litellm.acompletion(
                 messages=[{"role": "user", "content": instruction + suffix}],
-                stream=False, **registry.resolve(m),
+                stream=False, timeout=180, **registry.resolve(m),
             )
             return _short(m), (resp.choices[0].message.content or "").strip()
         except Exception as exc:
