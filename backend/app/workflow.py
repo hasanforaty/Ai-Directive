@@ -17,9 +17,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import litellm
 from jsonschema import validate
 
-from . import structured
+from . import registry, structured
 
 CODE_TIMEOUT = 30  # seconds a code step may run
 
@@ -74,6 +75,42 @@ def _run_code(source: str, data) -> dict:
         raise RuntimeError(f"code step did not print valid JSON ({exc}): {proc.stdout.strip()[:300]}")
 
 
+# --- council step (a panel of models + a judge, as one step) ----------------
+
+def _short(model_id: str) -> str:
+    return model_id.split("/")[-1].split(":")[0]
+
+
+async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
+    """Run a panel of models, then have the judge synthesize a typed result."""
+    members = cfg.get("members") or []
+    judge = cfg.get("judge") or (members[0] if members else None)
+    instruction = cfg.get("instruction", "")
+    if not judge:
+        raise ValueError("council step needs at least one member / a judge")
+
+    suffix = f"\n\nInput:\n{json.dumps(data, default=str)}" if data is not None else ""
+
+    async def ask(m: str) -> tuple[str, str]:
+        try:
+            resp = await litellm.acompletion(
+                messages=[{"role": "user", "content": instruction + suffix}],
+                stream=False, **registry.resolve(m),
+            )
+            return _short(m), (resp.choices[0].message.content or "").strip()
+        except Exception as exc:
+            return _short(m), f"(error: {exc})"
+
+    answers = await asyncio.gather(*[ask(m) for m in members]) if members else []
+    panel = "\n\n".join(f"### {name}\n{txt}" for name, txt in answers)
+    judge_instruction = (
+        f"{instruction}\n\nSeveral models answered this. Synthesize the single best "
+        f"answer, keeping what they agree on and discarding anything unsupported.\n\n"
+        f"Panel answers:\n{panel}"
+    )
+    return await structured.complete_json(judge, judge_instruction, data, schema)
+
+
 # --- step dispatch ----------------------------------------------------------
 
 async def run_step(step: dict, data) -> dict:
@@ -83,6 +120,9 @@ async def run_step(step: dict, data) -> dict:
 
     if stype == "ai":
         return await structured.complete_json(cfg["model_id"], cfg.get("instruction", ""), data, schema)
+
+    if stype == "council":
+        return await _run_council(cfg, data, schema)
 
     if stype == "tool":
         fn = TOOLS.get(cfg.get("tool"))

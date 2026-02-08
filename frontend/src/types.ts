@@ -99,7 +99,7 @@ export interface PullEvent {
 }
 
 export interface WorkflowStep {
-  type: 'ai' | 'code' | 'tool'
+  type: 'ai' | 'council' | 'code' | 'tool'
   label?: string | null
   config: Record<string, unknown>
   output_schema?: Record<string, unknown> | null

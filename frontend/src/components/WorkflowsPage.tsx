@@ -3,7 +3,7 @@ import { api } from '../api'
 import type { Model, Workflow, WorkflowRun } from '../types'
 
 type EditStep = {
-  type: 'ai' | 'code' | 'tool'
+  type: 'ai' | 'council' | 'code' | 'tool'
   label: string
   config: Record<string, any>
   schemaText: string
@@ -11,6 +11,7 @@ type EditStep = {
 
 const BLANK: Record<string, EditStep> = {
   ai: { type: 'ai', label: 'analyze', config: { model_id: '', instruction: '' }, schemaText: '' },
+  council: { type: 'council', label: 'panel', config: { members: [], judge: '', instruction: '' }, schemaText: '' },
   code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
   tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
 }
@@ -58,7 +59,7 @@ export function WorkflowsPage() {
     setSteps((s) => s.map((st, j) => (j === i ? { ...st, ...p } : st)))
   const patchConfig = (i: number, p: Record<string, any>) =>
     setSteps((s) => s.map((st, j) => (j === i ? { ...st, config: { ...st.config, ...p } } : st)))
-  const addStep = (type: 'ai' | 'code' | 'tool') =>
+  const addStep = (type: 'ai' | 'council' | 'code' | 'tool') =>
     setSteps((s) => [...s, JSON.parse(JSON.stringify(BLANK[type]))])
   const removeStep = (i: number) => setSteps((s) => s.filter((_, j) => j !== i))
   const moveStep = (i: number, d: number) =>
@@ -134,7 +135,7 @@ export function WorkflowsPage() {
                   <div className="wf-step-head">
                     <span className="wf-step-no">{i + 1}</span>
                     <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])) )}>
-                      <option value="ai">AI</option><option value="code">Code</option><option value="tool">Tool</option>
+                      <option value="ai">AI</option><option value="council">Council</option><option value="code">Code</option><option value="tool">Tool</option>
                     </select>
                     <input className="wf-step-label" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
                     <span className="wf-step-actions">
@@ -151,6 +152,30 @@ export function WorkflowsPage() {
                         {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                       </select>
                       <textarea rows={2} placeholder="instruction for the AI" value={s.config.instruction || ''}
+                        onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
+                    </>
+                  )}
+                  {s.type === 'council' && (
+                    <>
+                      <div className="cc-members">
+                        {models.map((m) => {
+                          const on = (s.config.members || []).includes(m.id)
+                          return (
+                            <label key={m.id} className={`cc-chip ${on ? 'on' : ''}`}>
+                              <input type="checkbox" checked={on} onChange={() => {
+                                const cur: string[] = s.config.members || []
+                                patchConfig(i, { members: on ? cur.filter((x) => x !== m.id) : [...cur, m.id] })
+                              }} />
+                              {m.label}
+                            </label>
+                          )
+                        })}
+                      </div>
+                      <select value={s.config.judge || ''} onChange={(e) => patchConfig(i, { judge: e.target.value })}>
+                        <option value="">judge model…</option>
+                        {models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
+                      </select>
+                      <textarea rows={2} placeholder="instruction for the panel" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
                     </>
                   )}
@@ -178,6 +203,7 @@ export function WorkflowsPage() {
 
               <div className="wf-add">
                 Add step: <button onClick={() => addStep('ai')}>+ AI</button>
+                <button onClick={() => addStep('council')}>+ Council</button>
                 <button onClick={() => addStep('code')}>+ Code</button>
                 <button onClick={() => addStep('tool')}>+ Tool</button>
               </div>
