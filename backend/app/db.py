@@ -406,6 +406,12 @@ def start_run(wid: int) -> int:
         return cur.lastrowid
 
 
+def update_run_log(run_id: int, log: list[dict]) -> None:
+    """Write progress mid-run so the UI can watch steps complete."""
+    with _cursor() as cur:
+        cur.execute("UPDATE workflow_runs SET log = ? WHERE id = ?", (json.dumps(log), run_id))
+
+
 def finish_run(run_id: int, status: str, log: list[dict], error: str | None = None) -> None:
     with _cursor() as cur:
         cur.execute(

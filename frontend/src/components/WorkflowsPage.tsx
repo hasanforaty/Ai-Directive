@@ -23,6 +23,7 @@ export function WorkflowsPage() {
   const [steps, setSteps] = useState<EditStep[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [lastRun, setLastRun] = useState<WorkflowRun | null>(null)
+  const [runId, setRunId] = useState<number | null>(null)
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -94,18 +95,23 @@ export function WorkflowsPage() {
     setBusy('run'); setMsg(null); setLastRun(null)
     try {
       await save()
-      // Start in the background, then poll — workflows can take minutes on
-      // cold local models, so we never block the UI on one long request.
+      // Start in the background, then poll — workflows can take minutes on cold
+      // local models. We update on every poll so steps appear live.
       let r = await api.runWorkflow(sel.id)
+      setRunId(r.id); setLastRun(r)
       while (r.status === 'running') {
-        await new Promise((res) => setTimeout(res, 2000))
+        await new Promise((res) => setTimeout(res, 1500))
         r = await api.getRun(r.id)
+        setLastRun(r)
       }
-      setLastRun(r)
       setRuns(await api.workflowRuns(sel.id))
     } catch (e) {
       setMsg(`⚠ ${(e as Error).message}`)
-    } finally { setBusy('') }
+    } finally { setBusy(''); setRunId(null) }
+  }
+
+  function stop() {
+    if (runId) void api.cancelRun(runId)
   }
 
   return (
@@ -131,7 +137,9 @@ export function WorkflowsPage() {
               <input className="wf-cron" placeholder="cron e.g. 0 8 * * * (blank = manual)"
                 value={sel.schedule} onChange={(e) => setSel({ ...sel, schedule: e.target.value })} />
               <button className="ghost" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
-              <button className="primary" onClick={run} disabled={busy !== ''}>{busy === 'run' ? 'Running…' : '▶ Run now'}</button>
+              {busy === 'run'
+                ? <button className="danger" onClick={stop}>■ Stop</button>
+                : <button className="primary" onClick={run} disabled={busy !== ''}>▶ Run now</button>}
             </div>
             {msg && <div className={`wf-msg ${msg.startsWith('⚠') ? 'bad' : 'ok'}`}>{msg}</div>}
 
@@ -215,15 +223,22 @@ export function WorkflowsPage() {
               </div>
             </div>
 
-            {lastRun && (
-              <div className={`wf-run ${lastRun.status}`}>
-                <h3>Last run: {lastRun.status}{lastRun.error ? ` — ${lastRun.error}` : ''}</h3>
-                {(lastRun.log ?? []).map((e, i) => (
-                  <div key={i} className="wf-run-step">
-                    <b>{i + 1}. {e.label}</b> <span className="muted">({e.type})</span>
-                    <pre>{e.error ? `⚠ ${e.error}` : JSON.stringify(e.output, null, 2)}</pre>
-                  </div>
-                ))}
+            {(lastRun || busy === 'run') && (
+              <div className={`wf-run ${lastRun?.status ?? 'running'}`}>
+                <h3>Run: {lastRun?.status ?? 'starting…'}{lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}</h3>
+                {steps.map((s, i) => {
+                  const log = lastRun?.log ?? []
+                  const entry = log[i]
+                  const active = (lastRun?.status === 'running') && i === log.length
+                  const state = entry?.error ? 'error' : entry ? 'done' : active ? 'running' : 'pending'
+                  return (
+                    <div key={i} className={`wf-run-step run-${state}`}>
+                      <b>{i + 1}. {s.label || s.type}</b>{' '}
+                      <span className="run-badge">{state === 'running' ? '◌ running…' : state === 'pending' ? 'pending' : state}</span>
+                      {entry && <pre>{entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}</pre>}
+                    </div>
+                  )
+                })}
               </div>
             )}
 

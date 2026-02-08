@@ -468,3 +468,14 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .wf-history { margin-top: 16px; }
 .wf-history h4 { color: var(--text-dim); font-weight: 500; margin: 0 0 8px; }
 .wf-history-row { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+
+/* --- workflow run: live per-step status + stop --- */
+.wf-head .danger { background: var(--error); color: var(--error-text); border: 1px solid #5a2a2e; border-radius: 8px; padding: 8px 16px; font-weight: 500; }
+.wf-run.cancelled { border-color: #5a4a2a; }
+.wf-run-step { margin-bottom: 8px; font-size: 13px; padding-left: 8px; border-left: 2px solid var(--border); }
+.wf-run-step.run-done { border-left-color: #5ad19a; }
+.wf-run-step.run-running { border-left-color: var(--accent); }
+.wf-run-step.run-error { border-left-color: var(--error-text); }
+.wf-run-step.run-pending { opacity: 0.5; }
+.run-badge { font-size: 11px; color: var(--text-dim); }
+.wf-run-step.run-running .run-badge { color: var(--accent); }

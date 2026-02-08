@@ -283,7 +283,7 @@ def remove_workflow(wid: int) -> dict:
     return {"ok": True}
 
 
-_run_tasks: set = set()
+_run_tasks: dict[int, asyncio.Task] = {}  # run_id -> task, for cancellation
 
 
 @app.post("/api/workflows/{wid}/run")
@@ -291,7 +291,7 @@ async def run_workflow_now(wid: int) -> dict:
     """Start a run in the background and return its record immediately.
 
     Workflows can take minutes (cold local models), so we don't block the
-    request — the UI polls GET /api/runs/{id} until it's done.
+    request — the UI polls GET /api/runs/{id} and sees per-step progress.
     """
     wf = db.get_workflow(wid)
     if wf is None:
@@ -299,17 +299,35 @@ async def run_workflow_now(wid: int) -> dict:
     run_id = db.start_run(wid)
 
     async def _go() -> None:
+        latest: list[dict] = []
+
+        async def progress(log: list[dict]) -> None:
+            latest[:] = log
+            db.update_run_log(run_id, log)
+
         try:
-            status, log = await workflow.run_workflow(wf)
+            status, log = await workflow.run_workflow(wf, progress)
             error = next((e["error"] for e in log if e.get("error")), None)
             db.finish_run(run_id, status, log, error)
+        except asyncio.CancelledError:
+            db.finish_run(run_id, "cancelled", latest, "cancelled by user")
+            raise
         except Exception as exc:  # never leave a run stuck as 'running'
-            db.finish_run(run_id, "error", [], str(exc))
+            db.finish_run(run_id, "error", latest, str(exc))
+        finally:
+            _run_tasks.pop(run_id, None)
 
-    task = asyncio.create_task(_go())
-    _run_tasks.add(task)
-    task.add_done_callback(_run_tasks.discard)
+    _run_tasks[run_id] = asyncio.create_task(_go())
     return db.get_run(run_id)
+
+
+@app.post("/api/runs/{run_id}/cancel")
+async def cancel_run(run_id: int) -> dict:
+    """Stop a running workflow (aborts the in-flight model call)."""
+    task = _run_tasks.get(run_id)
+    if task and not task.done():
+        task.cancel()
+    return {"ok": True}
 
 
 @app.get("/api/workflows/{wid}/runs")

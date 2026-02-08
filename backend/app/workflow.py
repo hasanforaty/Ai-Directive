@@ -139,8 +139,11 @@ async def run_step(step: dict, data) -> dict:
     return out
 
 
-async def run_workflow(workflow: dict):
-    """Run all steps in order. Returns (status, log). Stops at the first error."""
+async def run_workflow(workflow: dict, on_progress=None):
+    """Run all steps in order. Returns (status, log). Stops at the first error.
+
+    Calls on_progress(log) after each step so callers can show live progress.
+    """
     log: list[dict] = []
     data = None
     for step in workflow.get("steps", []):
@@ -151,6 +154,10 @@ async def run_workflow(workflow: dict):
         except Exception as exc:
             entry["error"] = str(exc)
             log.append(entry)
+            if on_progress:
+                await on_progress(list(log))
             return "error", log
         log.append(entry)
+        if on_progress:
+            await on_progress(list(log))
     return "ok", log
