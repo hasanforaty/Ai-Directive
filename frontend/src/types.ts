@@ -97,3 +97,35 @@ export interface PullEvent {
   digest?: string
   text?: string
 }
+
+export interface WorkflowStep {
+  type: 'ai' | 'code' | 'tool'
+  label?: string | null
+  config: Record<string, unknown>
+  output_schema?: Record<string, unknown> | null
+}
+
+export interface Workflow {
+  id: number
+  name: string
+  schedule: string | null
+  steps: WorkflowStep[]
+  created_at?: number
+}
+
+export interface RunStep {
+  label: string
+  type: string
+  input: unknown
+  output?: unknown
+  error?: string
+}
+
+export interface WorkflowRun {
+  id: number
+  status: string
+  error: string | null
+  started_at?: number
+  finished_at?: number | null
+  log?: RunStep[]
+}

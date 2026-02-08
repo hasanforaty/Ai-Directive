@@ -1,4 +1,4 @@
-import type { Conversation, Library, LibraryModel, Model, PullEvent, SearchResult, Settings, StreamEvent } from './types'
+import type { Conversation, Library, LibraryModel, Model, PullEvent, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -100,6 +100,33 @@ export const api = {
 
   async popularLibrary(): Promise<{ ok: boolean; results: SearchResult[]; error: string | null }> {
     return json(await fetch('/api/library/popular'))
+  },
+
+  // --- workflows ---
+  async workflows(): Promise<Workflow[]> {
+    return (await json<{ workflows: Workflow[] }>(await fetch('/api/workflows'))).workflows
+  },
+  async getWorkflow(id: number): Promise<Workflow> {
+    return json<Workflow>(await fetch(`/api/workflows/${id}`))
+  },
+  async createWorkflow(body: Partial<Workflow>): Promise<Workflow> {
+    return json<Workflow>(await fetch('/api/workflows', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+  async updateWorkflow(id: number, body: Partial<Workflow>): Promise<Workflow> {
+    return json<Workflow>(await fetch(`/api/workflows/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+  async deleteWorkflow(id: number): Promise<void> {
+    await fetch(`/api/workflows/${id}`, { method: 'DELETE' })
+  },
+  async runWorkflow(id: number): Promise<WorkflowRun> {
+    return json<WorkflowRun>(await fetch(`/api/workflows/${id}/run`, { method: 'POST' }))
+  },
+  async workflowRuns(id: number): Promise<WorkflowRun[]> {
+    return (await json<{ runs: WorkflowRun[] }>(await fetch(`/api/workflows/${id}/runs`))).runs
   },
 
   /** POST /api/models/pull and invoke onEvent for each progress SSE event.

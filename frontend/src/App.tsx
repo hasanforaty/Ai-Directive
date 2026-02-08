@@ -10,6 +10,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { CouncilControls } from './components/CouncilControls'
 import { GroupControls } from './components/GroupControls'
 import { ModelsPage } from './components/ModelsPage'
+import { WorkflowsPage } from './components/WorkflowsPage'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
@@ -60,7 +61,7 @@ export default function App() {
   // chat into council (or vice-versa).
   function navigate(v: View) {
     setView(v)
-    if (v !== 'models') {
+    if (v === 'chat' || v === 'council' || v === 'group') {
       setActive(null)
       void refreshConversations(v === 'council' ? 'council' : v === 'group' ? 'group' : 'chat')
     }
@@ -179,6 +180,8 @@ export default function App() {
 
       {view === 'models' ? (
         <ModelsPage onChanged={() => { void refreshModels() }} />
+      ) : view === 'workflows' ? (
+        <WorkflowsPage />
       ) : (
         <div className="workspace">
           <ConversationList

@@ -1,0 +1,214 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import type { Model, Workflow, WorkflowRun } from '../types'
+
+type EditStep = {
+  type: 'ai' | 'code' | 'tool'
+  label: string
+  config: Record<string, any>
+  schemaText: string
+}
+
+const BLANK: Record<string, EditStep> = {
+  ai: { type: 'ai', label: 'analyze', config: { model_id: '', instruction: '' }, schemaText: '' },
+  code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
+  tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
+}
+
+export function WorkflowsPage() {
+  const [list, setList] = useState<Workflow[]>([])
+  const [models, setModels] = useState<Model[]>([])
+  const [sel, setSel] = useState<{ id: number; name: string; schedule: string } | null>(null)
+  const [steps, setSteps] = useState<EditStep[]>([])
+  const [runs, setRuns] = useState<WorkflowRun[]>([])
+  const [lastRun, setLastRun] = useState<WorkflowRun | null>(null)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    void api.workflows().then(setList)
+    void api.models().then((m) => setModels(m.filter((x) => x.available)))
+  }, [])
+
+  async function open(id: number) {
+    const wf = await api.getWorkflow(id)
+    setSel({ id: wf.id, name: wf.name, schedule: wf.schedule ?? '' })
+    setSteps(wf.steps.map((s) => ({
+      type: s.type, label: s.label ?? '', config: { ...s.config },
+      schemaText: s.output_schema ? JSON.stringify(s.output_schema, null, 2) : '',
+    })))
+    setLastRun(null); setMsg(null)
+    setRuns(await api.workflowRuns(id))
+  }
+
+  async function newWorkflow() {
+    const wf = await api.createWorkflow({ name: 'New workflow', steps: [] })
+    setList(await api.workflows())
+    void open(wf.id)
+  }
+
+  async function removeWorkflow(id: number) {
+    if (!confirm('Delete this workflow?')) return
+    await api.deleteWorkflow(id)
+    if (sel?.id === id) { setSel(null); setSteps([]) }
+    setList(await api.workflows())
+  }
+
+  const patchStep = (i: number, p: Partial<EditStep>) =>
+    setSteps((s) => s.map((st, j) => (j === i ? { ...st, ...p } : st)))
+  const patchConfig = (i: number, p: Record<string, any>) =>
+    setSteps((s) => s.map((st, j) => (j === i ? { ...st, config: { ...st.config, ...p } } : st)))
+  const addStep = (type: 'ai' | 'code' | 'tool') =>
+    setSteps((s) => [...s, JSON.parse(JSON.stringify(BLANK[type]))])
+  const removeStep = (i: number) => setSteps((s) => s.filter((_, j) => j !== i))
+  const moveStep = (i: number, d: number) =>
+    setSteps((s) => {
+      const n = [...s]; const j = i + d
+      if (j < 0 || j >= n.length) return s
+      ;[n[i], n[j]] = [n[j], n[i]]; return n
+    })
+
+  async function save() {
+    if (!sel) return
+    setMsg(null); setBusy('save')
+    try {
+      const payload = steps.map((s) => {
+        let output_schema = null
+        if (s.schemaText.trim()) {
+          try { output_schema = JSON.parse(s.schemaText) }
+          catch { throw new Error(`Step "${s.label}": output schema is not valid JSON`) }
+        }
+        return { type: s.type, label: s.label, config: s.config, output_schema }
+      })
+      await api.updateWorkflow(sel.id, { name: sel.name, schedule: sel.schedule || null, steps: payload as any })
+      setList(await api.workflows())
+      setMsg('Saved.')
+    } catch (e) {
+      setMsg(`⚠ ${(e as Error).message}`)
+    } finally { setBusy('') }
+  }
+
+  async function run() {
+    if (!sel) return
+    setBusy('run'); setMsg(null); setLastRun(null)
+    try {
+      await save()
+      const result = await api.runWorkflow(sel.id)
+      setLastRun(result)
+      setRuns(await api.workflowRuns(sel.id))
+    } catch (e) {
+      setMsg(`⚠ ${(e as Error).message}`)
+    } finally { setBusy('') }
+  }
+
+  return (
+    <div className="wf-page">
+      <aside className="wf-list">
+        <button className="new-chat" onClick={newWorkflow}>+ New workflow</button>
+        {list.length === 0 && <p className="empty-hint">No workflows yet.</p>}
+        {list.map((w) => (
+          <div key={w.id} className={`conv-item ${sel?.id === w.id ? 'active' : ''}`} onClick={() => open(w.id)}>
+            <span className="conv-title">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
+            <button className="conv-del" onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}>×</button>
+          </div>
+        ))}
+      </aside>
+
+      <main className="wf-editor">
+        {!sel ? (
+          <div className="welcome"><h1>Workflows</h1><p>Chain AI, code, and file steps with typed JSON between them. Create one to start.</p></div>
+        ) : (
+          <>
+            <div className="wf-head">
+              <input className="wf-name" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
+              <input className="wf-cron" placeholder="cron e.g. 0 8 * * * (blank = manual)"
+                value={sel.schedule} onChange={(e) => setSel({ ...sel, schedule: e.target.value })} />
+              <button className="ghost" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+              <button className="primary" onClick={run} disabled={busy !== ''}>{busy === 'run' ? 'Running…' : '▶ Run now'}</button>
+            </div>
+            {msg && <div className={`wf-msg ${msg.startsWith('⚠') ? 'bad' : 'ok'}`}>{msg}</div>}
+
+            <div className="wf-steps">
+              {steps.map((s, i) => (
+                <div key={i} className="wf-step">
+                  <div className="wf-step-head">
+                    <span className="wf-step-no">{i + 1}</span>
+                    <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])) )}>
+                      <option value="ai">AI</option><option value="code">Code</option><option value="tool">Tool</option>
+                    </select>
+                    <input className="wf-step-label" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
+                    <span className="wf-step-actions">
+                      <button onClick={() => moveStep(i, -1)} title="up">↑</button>
+                      <button onClick={() => moveStep(i, 1)} title="down">↓</button>
+                      <button className="danger" onClick={() => removeStep(i)} title="remove">×</button>
+                    </span>
+                  </div>
+
+                  {s.type === 'ai' && (
+                    <>
+                      <select value={s.config.model_id || ''} onChange={(e) => patchConfig(i, { model_id: e.target.value })}>
+                        <option value="">pick a model…</option>
+                        {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                      </select>
+                      <textarea rows={2} placeholder="instruction for the AI" value={s.config.instruction || ''}
+                        onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
+                    </>
+                  )}
+                  {s.type === 'code' && (
+                    <textarea rows={5} className="wf-code" value={s.config.source || ''}
+                      onChange={(e) => patchConfig(i, { source: e.target.value })} />
+                  )}
+                  {s.type === 'tool' && (
+                    <div className="wf-tool">
+                      <select value={s.config.tool || 'read_file'} onChange={(e) => patchConfig(i, { tool: e.target.value })}>
+                        <option value="read_file">read_file</option><option value="write_file">write_file</option>
+                      </select>
+                      <input placeholder="/path/to/file" value={s.config.params?.path || ''}
+                        onChange={(e) => patchConfig(i, { params: { ...s.config.params, path: e.target.value } })} />
+                    </div>
+                  )}
+
+                  <details className="wf-schema">
+                    <summary>output schema (JSON, optional)</summary>
+                    <textarea rows={4} placeholder='{"type":"object","properties":{...},"required":[...]}'
+                      value={s.schemaText} onChange={(e) => patchStep(i, { schemaText: e.target.value })} />
+                  </details>
+                </div>
+              ))}
+
+              <div className="wf-add">
+                Add step: <button onClick={() => addStep('ai')}>+ AI</button>
+                <button onClick={() => addStep('code')}>+ Code</button>
+                <button onClick={() => addStep('tool')}>+ Tool</button>
+              </div>
+            </div>
+
+            {lastRun && (
+              <div className={`wf-run ${lastRun.status}`}>
+                <h3>Last run: {lastRun.status}{lastRun.error ? ` — ${lastRun.error}` : ''}</h3>
+                {(lastRun.log ?? []).map((e, i) => (
+                  <div key={i} className="wf-run-step">
+                    <b>{i + 1}. {e.label}</b> <span className="muted">({e.type})</span>
+                    <pre>{e.error ? `⚠ ${e.error}` : JSON.stringify(e.output, null, 2)}</pre>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {runs.length > 0 && (
+              <div className="wf-history">
+                <h4>Recent runs</h4>
+                {runs.map((r) => (
+                  <div key={r.id} className="wf-history-row">
+                    <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : 'over'}`}>{r.status}</span>
+                    <span className="muted">run #{r.id}{r.error ? ` · ${r.error}` : ''}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  )
+}

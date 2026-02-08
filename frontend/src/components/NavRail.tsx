@@ -1,9 +1,10 @@
-export type View = 'chat' | 'council' | 'group' | 'models'
+export type View = 'chat' | 'council' | 'group' | 'workflows' | 'models'
 
 const PAGES: { id: View; label: string; hint: string }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model' },
   { id: 'council', label: 'Council', hint: 'Many models, one judge' },
   { id: 'group', label: 'Group', hint: 'AIs discuss together' },
+  { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps' },
   { id: 'models', label: 'Models', hint: 'Install & manage models' },
 ]
 
