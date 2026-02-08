@@ -521,3 +521,11 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 /* --- history rows clickable --- */
 .wf-history-row { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: transparent; border: none; padding: 5px 6px; border-radius: 7px; cursor: pointer; }
 .wf-history-row:hover { background: var(--panel-2); }
+
+/* --- schedule builder --- */
+.sched { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sched select, .sched input { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: inherit; }
+.sched input[type=number] { width: 64px; }
+.sched-raw { width: 150px; font-family: var(--font-mono, monospace); }
+.sched-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 13px; }
+.sched-desc { font-size: 12px; }

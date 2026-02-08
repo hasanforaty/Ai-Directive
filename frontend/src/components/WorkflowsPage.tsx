@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
+import { ScheduleBuilder } from './ScheduleBuilder'
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -201,8 +202,7 @@ export function WorkflowsPage() {
           <>
             <div className="wf-head">
               <input className="wf-name" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
-              <input className="wf-cron" placeholder="cron e.g. 0 8 * * * (blank = manual)"
-                value={sel.schedule} onChange={(e) => setSel({ ...sel, schedule: e.target.value })} />
+              <ScheduleBuilder key={sel.id} value={sel.schedule} onChange={(c) => setSel({ ...sel, schedule: c })} />
               <button className="ghost" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
               {busy === 'run'
                 ? <button className="danger" onClick={stop}>■ Stop</button>
