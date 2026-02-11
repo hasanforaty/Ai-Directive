@@ -134,31 +134,34 @@ export function WorkflowsPage() {
       ;[n[i], n[j]] = [n[j], n[i]]; return n
     })
 
+  // Persist without touching `busy` — so run() can keep busy='run' across save+run.
+  async function persist(): Promise<boolean> {
+    if (!sel) return false
+    const payload = steps.map((s) => {
+      let output_schema = null
+      if (s.schemaText.trim()) {
+        try { output_schema = JSON.parse(s.schemaText) }
+        catch { throw new Error(`Step "${s.label}": output schema is not valid JSON`) }
+      }
+      return { type: s.type, label: s.label, config: s.config, output_schema }
+    })
+    await api.updateWorkflow(sel.id, { name: sel.name, schedule: sel.schedule || null, steps: payload as any })
+    setList(await api.workflows())
+    return true
+  }
+
   async function save() {
-    if (!sel) return
     setMsg(null); setBusy('save')
-    try {
-      const payload = steps.map((s) => {
-        let output_schema = null
-        if (s.schemaText.trim()) {
-          try { output_schema = JSON.parse(s.schemaText) }
-          catch { throw new Error(`Step "${s.label}": output schema is not valid JSON`) }
-        }
-        return { type: s.type, label: s.label, config: s.config, output_schema }
-      })
-      await api.updateWorkflow(sel.id, { name: sel.name, schedule: sel.schedule || null, steps: payload as any })
-      setList(await api.workflows())
-      setMsg('Saved.')
-    } catch (e) {
-      setMsg(`⚠ ${(e as Error).message}`)
-    } finally { setBusy('') }
+    try { await persist(); setMsg('Saved.') }
+    catch (e) { setMsg(`⚠ ${(e as Error).message}`) }
+    finally { setBusy('') }
   }
 
   async function run() {
     if (!sel) return
-    setBusy('run'); setMsg(null); setLastRun(null)
+    setMsg(null); setLastRun(null); setBusy('run')  // busy stays 'run' the whole time -> Stop shows
     try {
-      await save()
+      await persist()
       // Start in the background, then poll — workflows can take minutes on cold
       // local models. We update on every poll so steps appear live.
       let r = await api.runWorkflow(sel.id)
