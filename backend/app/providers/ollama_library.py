@@ -29,7 +29,8 @@ _CAP_WORDS = {"vision": "vision", "code": "code", "coder": "code",
 
 
 def infer_family(name: str) -> str | None:
-    base = name.split(":")[0].lower()
+    # Drop any "user/" namespace and ":tag" so community models classify too.
+    base = name.split(":")[0].split("/")[-1].lower()
     for key, fam in _FAMILIES.items():
         if base.startswith(key):
             return fam
@@ -53,18 +54,42 @@ async def _get(path: str, params: dict | None = None) -> str:
         return resp.text
 
 
+# Path prefixes that look like "/<x>/<y>" but are not models.
+_NOT_NAMESPACES = {
+    "library", "public", "search", "blog", "docs", "download", "signin",
+    "signup", "models", "new", "settings", "help", "pricing", "x", "github",
+    "discord", "api",
+}
+
+
+def _listing_name(href: str, text: str) -> str | None:
+    """Map a listing anchor to a model name, or None if it isn't one.
+
+    Official models live at /library/<name>; community models live at
+    /<user>/<name>. For the namespaced ones we require the anchor text to
+    repeat the name (it always does on listing pages) so we don't pick up
+    asset/nav links that happen to have two path segments.
+    """
+    m = re.match(r"^/library/([^/?#]+)$", href)
+    if m:
+        return m.group(1)
+    m = re.match(r"^/([^/?#]+/[^/?#]+)$", href)
+    if m and m.group(1).split("/")[0] not in _NOT_NAMESPACES:
+        name = m.group(1)
+        if text.lower().startswith(name.lower()):
+            return name
+    return None
+
+
 def _parse_listing(html: str, limit: int) -> list[dict]:
     """Pull model entries out of a library/search listing page."""
     soup = BeautifulSoup(html, "html.parser")
     out: dict[str, dict] = {}
-    for a in soup.select('a[href^="/library/"]'):
-        m = re.match(r"^/library/([^/?#]+)", a.get("href", ""))
-        if not m:
-            continue
-        name = m.group(1)
-        if name in out:
-            continue
+    for a in soup.select("a[href]"):
         text = " ".join(a.get_text(" ", strip=True).split())
+        name = _listing_name(a.get("href", ""), text)
+        if not name or name in out:
+            continue
         if text.lower().startswith(name.lower()):  # listing repeats the name
             text = text[len(name):].strip()
         out[name] = {
@@ -102,8 +127,10 @@ async def popular(limit: int = 20) -> dict:
 
 async def fetch_model(name: str) -> dict | None:
     """Metadata for one model from its library page (description, capabilities)."""
+    # Community models (user/model) live at /<name>; official ones at /library/<name>.
+    path = f"/{name}" if "/" in name else f"/library/{name}"
     try:
-        html = await _get(f"/library/{name}")
+        html = await _get(path)
     except Exception:
         return None
     soup = BeautifulSoup(html, "html.parser")
