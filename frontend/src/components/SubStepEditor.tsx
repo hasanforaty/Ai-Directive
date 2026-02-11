@@ -26,6 +26,7 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
           {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
         <textarea rows={2} placeholder="instruction (runs per item)" value={step.config.instruction || ''} onChange={(e) => setC({ instruction: e.target.value })} />
+        <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={step.config.images_from || ''} onChange={(e) => setC({ images_from: e.target.value })} />
       </>)}
       {step.type === 'council' && (<>
         <div className="cc-members">
@@ -41,6 +42,7 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
           <option value="">judge…</option>{models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
         </select>
         <textarea rows={2} placeholder="instruction" value={step.config.instruction || ''} onChange={(e) => setC({ instruction: e.target.value })} />
+        <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={step.config.images_from || ''} onChange={(e) => setC({ images_from: e.target.value })} />
       </>)}
       {step.type === 'code' && <textarea rows={5} className="wf-code" value={step.config.source || ''} onChange={(e) => setC({ source: e.target.value })} />}
       {step.type === 'tool' && (

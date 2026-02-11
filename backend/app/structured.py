@@ -6,13 +6,40 @@ local models usable for workflows and (later) agent tool calls: the plumbing is
 guaranteed valid even when the model is imperfect.
 """
 
+import base64
 import json
+import mimetypes
 import re
+from pathlib import Path
 
 import litellm
 from jsonschema import ValidationError, validate
 
 from . import registry
+
+
+def image_to_url(src: str) -> str:
+    """Turn an image source into something LiteLLM accepts as an image_url.
+
+    Pass through http(s) and existing data: URIs; read a local file path into a
+    base64 data URI (works for Ollama vision models and cloud APIs alike).
+    """
+    if src.startswith(("http://", "https://", "data:")):
+        return src
+    p = Path(src).expanduser()
+    mime = mimetypes.guess_type(p.name)[0] or "image/png"
+    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+
+def user_content(text: str, images: list[str] | None):
+    """Build a chat user-message content: plain text, or multimodal if images."""
+    if not images:
+        return text
+    parts: list[dict] = [{"type": "text", "text": text}]
+    for src in images:
+        parts.append({"type": "image_url", "image_url": {"url": image_to_url(src)}})
+    return parts
 
 
 def _extract_json(text: str):
@@ -39,8 +66,12 @@ async def complete_json(
     input_data=None,
     output_schema: dict | None = None,
     max_retries: int = 2,
+    images: list[str] | None = None,
 ) -> dict:
     """Return a JSON object from the model, validated against output_schema.
+
+    If `images` is given (file paths / URLs / data URIs), they're attached to
+    the user turn as a multimodal message for vision models.
 
     Raises ValueError if the model can't produce valid output after retries.
     """
@@ -52,7 +83,7 @@ async def complete_json(
     if input_data is not None:
         user += "\n\nInput data:\n" + json.dumps(input_data, indent=2, default=str)
 
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user_content(user, images)}]
     params = registry.resolve(model_id)
     last_err = "unknown error"
 

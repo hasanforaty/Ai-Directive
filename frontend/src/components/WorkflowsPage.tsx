@@ -294,6 +294,8 @@ export function WorkflowsPage() {
                       </select>
                       <textarea rows={3} placeholder="instruction for the AI" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
+                      <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
+                        onChange={(e) => patchConfig(i, { images_from: e.target.value })} />
                     </>
                   )}
                   {s.type === 'council' && (
@@ -318,6 +320,8 @@ export function WorkflowsPage() {
                       </select>
                       <textarea rows={3} placeholder="instruction for the panel" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
+                      <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
+                        onChange={(e) => patchConfig(i, { images_from: e.target.value })} />
                     </>
                   )}
                   {s.type === 'code' && (

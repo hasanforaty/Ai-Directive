@@ -96,6 +96,27 @@ def _short(model_id: str) -> str:
     return model_id.split("/")[-1].split(":")[0]
 
 
+def _collect_images(cfg: dict, data) -> list[str] | None:
+    """Resolve a step's `images_from` field path against its input data.
+
+    The value may be a single image path/URL or a list of them; returns a flat
+    list of strings (or None when there's nothing to attach).
+    """
+    field = cfg.get("images_from")
+    if not field:
+        return None
+    val = data
+    for part in str(field).split("."):
+        val = val.get(part) if isinstance(val, dict) else None
+        if val is None:
+            return None
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        return [v for v in val if isinstance(v, str)]
+    return None
+
+
 async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
     """Run a panel of models, then have the judge synthesize a typed result."""
     members = cfg.get("members") or []
@@ -104,12 +125,13 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
     if not judge:
         raise ValueError("council step needs at least one member / a judge")
 
+    images = _collect_images(cfg, data)
     suffix = f"\n\nInput:\n{json.dumps(data, default=str)}" if data is not None else ""
 
     async def ask(m: str) -> tuple[str, str]:
         try:
             resp = await litellm.acompletion(
-                messages=[{"role": "user", "content": instruction + suffix}],
+                messages=[{"role": "user", "content": structured.user_content(instruction + suffix, images)}],
                 stream=False, timeout=180, **registry.resolve(m),
             )
             return _short(m), (resp.choices[0].message.content or "").strip()
@@ -123,7 +145,7 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
         f"answer, keeping what they agree on and discarding anything unsupported.\n\n"
         f"Panel answers:\n{panel}"
     )
-    return await structured.complete_json(judge, judge_instruction, data, schema)
+    return await structured.complete_json(judge, judge_instruction, data, schema, images=images)
 
 
 async def _run_map(cfg: dict, data) -> dict:
@@ -150,7 +172,10 @@ async def run_step(step: dict, data) -> dict:
     stype = step["type"]
 
     if stype == "ai":
-        return await structured.complete_json(cfg["model_id"], cfg.get("instruction", ""), data, schema)
+        return await structured.complete_json(
+            cfg["model_id"], cfg.get("instruction", ""), data, schema,
+            images=_collect_images(cfg, data),
+        )
 
     if stype == "council":
         return await _run_council(cfg, data, schema)
