@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
-import { ScheduleBuilder } from './ScheduleBuilder'
+import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -48,6 +48,7 @@ export function WorkflowsPage() {
   const [lastRun, setLastRun] = useState<WorkflowRun | null>(null)
   const [runId, setRunId] = useState<number | null>(null)
   const [selectedStep, setSelectedStep] = useState<number | null>(null)
+  const [showSchedule, setShowSchedule] = useState(false)
   const [savedSchemas, setSavedSchemas] = useState<SavedSchema[]>([])
   const [builder, setBuilder] = useState<BuilderField[]>([])
   const [busy, setBusy] = useState('')
@@ -210,7 +211,7 @@ export function WorkflowsPage() {
           <>
             <div className="wf-head">
               <input className="wf-name" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
-              <ScheduleBuilder key={sel.id} value={sel.schedule} onChange={(c) => setSel({ ...sel, schedule: c })} />
+              <button className="ghost wf-sched-btn" onClick={() => setShowSchedule(true)} title="Schedule">⏱ {describeCron(sel.schedule)}</button>
               <button className="ghost" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
               {busy === 'run'
                 ? <button className="danger" onClick={stop}>■ Stop</button>
@@ -395,6 +396,19 @@ export function WorkflowsPage() {
                     <button className="wf-history-del" title="Delete run" onClick={() => deleteRunRow(r.id)}>×</button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {showSchedule && (
+              <div className="modal-backdrop" onClick={() => setShowSchedule(false)}>
+                <div className="modal" onClick={(e) => e.stopPropagation()}>
+                  <h2>Schedule</h2>
+                  <p className="muted">When should this workflow run automatically? (Remember to Save after.)</p>
+                  <ScheduleBuilder key={sel.id} value={sel.schedule} onChange={(c) => setSel({ ...sel, schedule: c })} />
+                  <div className="modal-actions">
+                    <button onClick={() => setShowSchedule(false)}>Done</button>
+                  </div>
+                </div>
               </div>
             )}
           </>

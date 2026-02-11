@@ -46,6 +46,10 @@ function describe(p: Parts): string {
   }
 }
 
+export function describeCron(cron: string): string {
+  return describe(parseCron(cron || ''))
+}
+
 export function ScheduleBuilder({ value, onChange }: { value: string; onChange: (cron: string) => void }) {
   const [p, setP] = useState<Parts>(() => parseCron(value))
   const update = (patch: Partial<Parts>) => {
