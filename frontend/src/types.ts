@@ -105,7 +105,7 @@ export interface SavedSchema {
 }
 
 export interface WorkflowStep {
-  type: 'ai' | 'council' | 'code' | 'tool'
+  type: 'ai' | 'council' | 'code' | 'tool' | 'map'
   label?: string | null
   config: Record<string, unknown>
   output_schema?: Record<string, unknown> | null

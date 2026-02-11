@@ -33,6 +33,20 @@ def _tool_read_file(params: dict, data) -> dict:
     return {"path": str(p), "content": p.read_text()}
 
 
+def _tool_list_dir(params: dict, data) -> dict:
+    """List the files in a folder (optionally filtered by a glob like '*.jpg')."""
+    p = Path(params["path"]).expanduser()
+    pattern = params.get("pattern")
+    files = []
+    for f in sorted(p.iterdir()):
+        if not f.is_file():
+            continue
+        if pattern and not f.match(pattern):
+            continue
+        files.append({"path": str(f), "name": f.name, "ext": f.suffix.lstrip("."), "size": f.stat().st_size})
+    return {"dir": str(p), "files": files, "count": len(files)}
+
+
 def _tool_write_file(params: dict, data) -> dict:
     p = Path(params["path"]).expanduser()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -44,7 +58,7 @@ def _tool_write_file(params: dict, data) -> dict:
     return {"path": str(p), "bytes": len(content)}
 
 
-TOOLS = {"read_file": _tool_read_file, "write_file": _tool_write_file}
+TOOLS = {"read_file": _tool_read_file, "write_file": _tool_write_file, "list_dir": _tool_list_dir}
 
 
 # --- code steps -------------------------------------------------------------
@@ -112,6 +126,22 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
     return await structured.complete_json(judge, judge_instruction, data, schema)
 
 
+async def _run_map(cfg: dict, data) -> dict:
+    """Run a sub-step once per item of a list, collecting the outputs."""
+    over = cfg.get("over")
+    if over and isinstance(data, dict) and isinstance(data.get(over), list):
+        items = data[over]
+    elif isinstance(data, list):
+        items = data
+    else:
+        items = []
+    sub = cfg.get("step") or {}
+    results = []
+    for item in items:
+        results.append(await run_step(sub, item))
+    return {"results": results, "count": len(results)}
+
+
 # --- step dispatch ----------------------------------------------------------
 
 async def run_step(step: dict, data) -> dict:
@@ -132,6 +162,8 @@ async def run_step(step: dict, data) -> dict:
         out = await asyncio.to_thread(fn, cfg.get("params") or {}, data)
     elif stype == "code":
         out = await asyncio.to_thread(_run_code, cfg.get("source", ""), data)
+    elif stype == "map":
+        out = await _run_map(cfg, data)
     else:
         raise ValueError(f"unknown step type '{stype}'")
 

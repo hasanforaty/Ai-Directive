@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
+import { SubStepEditor } from './SubStepEditor'
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -16,8 +17,9 @@ function fieldsToSchema(fields: BuilderField[]): Record<string, unknown> {
   return { type: 'object', properties, ...(required.length ? { required } : {}) }
 }
 
+type StepType = 'ai' | 'council' | 'code' | 'tool' | 'map'
 type EditStep = {
-  type: 'ai' | 'council' | 'code' | 'tool'
+  type: StepType
   label: string
   config: Record<string, any>
   schemaText: string
@@ -28,6 +30,7 @@ const BLANK: Record<string, EditStep> = {
   council: { type: 'council', label: 'panel', config: { members: [], judge: '', instruction: '' }, schemaText: '' },
   code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
   tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
+  map: { type: 'map', label: 'for each', config: { over: 'files', step: { type: 'ai', config: { model_id: '', instruction: '' }, schemaText: '' } }, schemaText: '' },
 }
 
 const shortModel = (id: string) => (id || '').split('/').pop()?.split(':')[0] || ''
@@ -36,6 +39,7 @@ function stepSummary(s: EditStep): string {
   if (s.type === 'council') return `${(s.config.members || []).length} models · judge ${shortModel(s.config.judge)}`
   if (s.type === 'code') return 'Python function'
   if (s.type === 'tool') return `${s.config.tool || 'tool'} ${((s.config.params?.path || '').split('/').pop()) || ''}`
+  if (s.type === 'map') return `for each ${s.config.over || '?'} → ${s.config.step?.type || '?'}`
   return ''
 }
 
@@ -74,10 +78,17 @@ export function WorkflowsPage() {
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
     setSel({ id: wf.id, name: wf.name, schedule: wf.schedule ?? '' })
-    setSteps(wf.steps.map((s) => ({
-      type: s.type, label: s.label ?? '', config: { ...s.config },
-      schemaText: s.output_schema ? JSON.stringify(s.output_schema, null, 2) : '',
-    })))
+    setSteps(wf.steps.map((s) => {
+      let config: Record<string, any> = { ...s.config }
+      if (s.type === 'map' && config.step) {
+        const ss = config.step
+        config = { ...config, step: { type: ss.type, label: ss.label, config: ss.config || {}, schemaText: ss.output_schema ? JSON.stringify(ss.output_schema, null, 2) : '' } }
+      }
+      return {
+        type: s.type, label: s.label ?? '', config,
+        schemaText: s.output_schema ? JSON.stringify(s.output_schema, null, 2) : '',
+      }
+    }))
     setSelectedStep(wf.steps.length ? 0 : null)
     setLastRun(null); setMsg(null)
     setRuns(await api.workflowRuns(id))
@@ -100,9 +111,9 @@ export function WorkflowsPage() {
     setSteps((s) => s.map((st, j) => (j === i ? { ...st, ...p } : st)))
   const patchConfig = (i: number, p: Record<string, any>) =>
     setSteps((s) => s.map((st, j) => (j === i ? { ...st, config: { ...st.config, ...p } } : st)))
-  const addStep = (type: 'ai' | 'council' | 'code' | 'tool') =>
+  const addStep = (type: StepType) =>
     setSteps((s) => [...s, JSON.parse(JSON.stringify(BLANK[type]))])
-  const addAndSelect = (type: 'ai' | 'council' | 'code' | 'tool') => {
+  const addAndSelect = (type: StepType) => {
     setSelectedStep(steps.length)  // the new step's index
     addStep(type)
   }
@@ -138,13 +149,20 @@ export function WorkflowsPage() {
   // Persist without touching `busy` — so run() can keep busy='run' across save+run.
   async function persist(): Promise<boolean> {
     if (!sel) return false
+    const parseSchema = (txt: string, where: string) => {
+      if (!txt || !txt.trim()) return null
+      try { return JSON.parse(txt) } catch { throw new Error(`${where}: output schema is not valid JSON`) }
+    }
     const payload = steps.map((s) => {
-      let output_schema = null
-      if (s.schemaText.trim()) {
-        try { output_schema = JSON.parse(s.schemaText) }
-        catch { throw new Error(`Step "${s.label}": output schema is not valid JSON`) }
+      let config = s.config
+      if (s.type === 'map' && config.step) {
+        const ss = config.step  // a mini-EditStep with schemaText
+        config = {
+          over: config.over,
+          step: { type: ss.type, label: ss.label, config: ss.config, output_schema: parseSchema(ss.schemaText, `Map sub-step`) },
+        }
       }
-      return { type: s.type, label: s.label, config: s.config, output_schema }
+      return { type: s.type, label: s.label, config, output_schema: parseSchema(s.schemaText, `Step "${s.label}"`) }
     })
     await api.updateWorkflow(sel.id, { name: sel.name, schedule: sel.schedule || null, steps: payload as any })
     setList(await api.workflows())
@@ -245,6 +263,7 @@ export function WorkflowsPage() {
                   <button onClick={() => addAndSelect('council')}>+ Council</button>
                   <button onClick={() => addAndSelect('code')}>+ Code</button>
                   <button onClick={() => addAndSelect('tool')}>+ Tool</button>
+                  <button onClick={() => addAndSelect('map')}>+ Map</button>
                 </div>
               </div>
             </div>
@@ -308,10 +327,25 @@ export function WorkflowsPage() {
                   {s.type === 'tool' && (
                     <div className="wf-tool">
                       <select value={s.config.tool || 'read_file'} onChange={(e) => patchConfig(i, { tool: e.target.value })}>
-                        <option value="read_file">read_file</option><option value="write_file">write_file</option>
+                        <option value="read_file">read_file</option><option value="write_file">write_file</option><option value="list_dir">list_dir</option>
                       </select>
                       <input placeholder="/path/to/file" value={s.config.params?.path || ''}
                         onChange={(e) => patchConfig(i, { params: { ...s.config.params, path: e.target.value } })} />
+                      {s.config.tool === 'list_dir' && (
+                        <input placeholder="glob filter (optional, e.g. *.jpg)" value={s.config.params?.pattern || ''}
+                          onChange={(e) => patchConfig(i, { params: { ...s.config.params, pattern: e.target.value } })} />
+                      )}
+                    </div>
+                  )}
+                  {s.type === 'map' && (
+                    <div className="wf-map">
+                      <label className="wf-map-over">for each item in
+                        <input placeholder="field (e.g. files)" value={s.config.over || ''}
+                          onChange={(e) => patchConfig(i, { over: e.target.value })} />
+                      </label>
+                      <span className="muted">run this on every item:</span>
+                      <SubStepEditor step={s.config.step} models={models}
+                        onChange={(ns) => patchConfig(i, { step: ns })} />
                     </div>
                   )}
 

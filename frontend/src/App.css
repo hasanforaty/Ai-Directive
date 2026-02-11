@@ -451,8 +451,15 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .wf-step-label { flex: 1; }
 .wf-step select, .wf-step input, .wf-step textarea { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font: inherit; }
 .wf-step textarea, .wf-code { width: 100%; resize: vertical; font-family: var(--font-mono, monospace); font-size: 13px; }
-.wf-tool { display: flex; gap: 8px; }
-.wf-tool input { flex: 1; }
+.wf-tool { display: flex; gap: 8px; flex-wrap: wrap; }
+.wf-tool input { flex: 1; min-width: 140px; }
+
+/* map step: an "over" field + a nested per-item sub-step editor */
+.wf-map { display: flex; flex-direction: column; gap: 8px; }
+.wf-map-over { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-dim); }
+.wf-map-over input { flex: 1; }
+.substep { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent, #6aa0ff); border-radius: 8px; background: var(--panel-2); }
+.substep select, .substep input, .substep textarea { width: 100%; }
 .wf-step-actions { display: flex; gap: 4px; }
 .wf-step-actions button { background: var(--panel-2); border: 1px solid var(--border); color: var(--text-dim); border-radius: 6px; width: 26px; height: 26px; }
 .wf-step-actions .danger { color: var(--error-text); }
