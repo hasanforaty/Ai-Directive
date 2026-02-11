@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import litellm
@@ -43,7 +44,13 @@ def _tool_list_dir(params: dict, data) -> dict:
             continue
         if pattern and not f.match(pattern):
             continue
-        files.append({"path": str(f), "name": f.name, "ext": f.suffix.lstrip("."), "size": f.stat().st_size})
+        st = f.stat()
+        modified = datetime.fromtimestamp(st.st_mtime, timezone.utc).astimezone()
+        files.append({
+            "path": str(f), "name": f.name, "ext": f.suffix.lstrip("."),
+            "size": st.st_size, "modified": modified.isoformat(),
+            "modified_date": modified.strftime("%Y-%m-%d"),
+        })
     return {"dir": str(p), "files": files, "count": len(files)}
 
 
