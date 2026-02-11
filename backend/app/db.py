@@ -435,6 +435,11 @@ def list_runs(wid: int, limit: int = 20) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def delete_run(run_id: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM workflow_runs WHERE id = ?", (run_id,))
+
+
 def get_run(run_id: int) -> dict | None:
     with _cursor() as cur:
         row = cur.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()

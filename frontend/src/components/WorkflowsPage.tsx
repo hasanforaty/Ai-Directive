@@ -184,6 +184,11 @@ export function WorkflowsPage() {
   async function openRun(id: number) {
     setLastRun(await api.getRun(id))  // load a past run's full step log into the viewer
   }
+  async function deleteRunRow(id: number) {
+    await api.deleteRun(id)
+    if (lastRun?.id === id) setLastRun(null)
+    if (sel) setRuns(await api.workflowRuns(sel.id))
+  }
 
   return (
     <div className="wf-page">
@@ -346,7 +351,11 @@ export function WorkflowsPage() {
 
             {(lastRun || busy === 'run') && (
               <div className={`wf-run ${lastRun?.status ?? 'running'}`}>
-                <h3>Run: {lastRun?.status ?? 'starting…'}{lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}</h3>
+                <h3>
+                  {lastRun?.id ? `Run #${lastRun.id}` : 'Run'} · {lastRun?.status ?? 'starting…'}
+                  {lastRun?.started_at ? ` · ${new Date(lastRun.started_at * 1000).toLocaleString()}` : ''}
+                  {lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}
+                </h3>
                 {steps.map((s, i) => {
                   const entry = (lastRun?.log ?? [])[i]
                   const state = entry?.status ?? 'pending'
@@ -373,15 +382,18 @@ export function WorkflowsPage() {
               <div className="wf-history">
                 <h4>Recent runs <span className="muted">(click to inspect)</span></h4>
                 {runs.map((r) => (
-                  <button key={r.id} className="wf-history-row" onClick={() => openRun(r.id)}>
-                    <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : r.status === 'running' ? 'tight' : 'over'}`}>{r.status}</span>
-                    <span className="muted">
-                      run #{r.id}
-                      {r.started_at ? ` · ${new Date(r.started_at * 1000).toLocaleTimeString()}` : ''}
-                      {r.finished_at && r.started_at ? ` · ${Math.round(r.finished_at - r.started_at)}s` : ''}
-                      {r.error ? ` · ${r.error}` : ''}
-                    </span>
-                  </button>
+                  <div key={r.id} className={`wf-history-row ${lastRun?.id === r.id ? 'viewing' : ''}`}>
+                    <button className="wf-history-open" onClick={() => openRun(r.id)}>
+                      <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : r.status === 'running' ? 'tight' : 'over'}`}>{r.status}</span>
+                      <span className="muted">
+                        run #{r.id}
+                        {r.started_at ? ` · ${new Date(r.started_at * 1000).toLocaleTimeString()}` : ''}
+                        {r.finished_at && r.started_at ? ` · ${Math.round(r.finished_at - r.started_at)}s` : ''}
+                        {r.error ? ` · ${r.error}` : ''}
+                      </span>
+                    </button>
+                    <button className="wf-history-del" title="Delete run" onClick={() => deleteRunRow(r.id)}>×</button>
+                  </div>
                 ))}
               </div>
             )}

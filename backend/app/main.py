@@ -343,6 +343,12 @@ def one_run(run_id: int) -> dict:
     return run
 
 
+@app.delete("/api/runs/{run_id}")
+def remove_run(run_id: int) -> dict:
+    db.delete_run(run_id)
+    return {"ok": True}
+
+
 # --- reusable schemas -------------------------------------------------------
 
 class SchemaBody(BaseModel):

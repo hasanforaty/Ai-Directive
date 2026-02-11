@@ -529,3 +529,10 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .sched-raw { width: 150px; font-family: var(--font-mono, monospace); }
 .sched-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 13px; }
 .sched-desc { font-size: 12px; }
+
+/* --- history row: open + delete + viewing highlight --- */
+.wf-history-row { display: flex; align-items: center; gap: 2px; border-radius: 7px; padding: 0; }
+.wf-history-row.viewing { background: var(--panel-2); outline: 1px solid var(--accent-dim); }
+.wf-history-open { flex: 1; display: flex; gap: 8px; align-items: center; text-align: left; background: transparent; border: none; color: var(--text); padding: 6px; cursor: pointer; }
+.wf-history-del { background: none; border: none; color: var(--text-dim); font-size: 16px; line-height: 1; padding: 0 8px; cursor: pointer; }
+.wf-history-del:hover { color: var(--error-text); }

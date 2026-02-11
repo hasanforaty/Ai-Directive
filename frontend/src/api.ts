@@ -134,6 +134,9 @@ export const api = {
   async cancelRun(runId: number): Promise<void> {
     await fetch(`/api/runs/${runId}/cancel`, { method: 'POST' })
   },
+  async deleteRun(runId: number): Promise<void> {
+    await fetch(`/api/runs/${runId}`, { method: 'DELETE' })
+  },
 
   // --- reusable schemas ---
   async schemas(): Promise<SavedSchema[]> {
