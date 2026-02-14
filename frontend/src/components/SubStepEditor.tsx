@@ -1,4 +1,5 @@
 import type { Model } from '../types'
+import { PathField } from './PathPicker'
 
 // Editor for a map step's per-item sub-step. Uses the same editing shape as a
 // top-level step (type/config/schemaText); the parent converts schemaText ->
@@ -50,7 +51,9 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
           <select value={step.config.tool || 'read_file'} onChange={(e) => setC({ tool: e.target.value })}>
             <option value="read_file">read_file</option><option value="write_file">write_file</option><option value="list_dir">list_dir</option>
           </select>
-          <input placeholder="/path" value={step.config.params?.path || ''} onChange={(e) => setC({ params: { ...step.config.params, path: e.target.value } })} />
+          <PathField value={step.config.params?.path || ''} mode={step.config.tool === 'list_dir' ? 'dir' : 'file'}
+            placeholder={step.config.tool === 'list_dir' ? '/path/to/folder' : '/path'}
+            onChange={(v) => setC({ params: { ...step.config.params, path: v } })} />
         </div>
       )}
 

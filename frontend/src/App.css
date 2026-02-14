@@ -221,7 +221,26 @@
 .bad { color: #ff9a9a; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .modal-actions button { border-radius: 8px; padding: 9px 18px; border: none; background: var(--accent); color: white; font-weight: 500; }
+.modal-actions button:disabled { opacity: 0.5; cursor: default; }
 .modal-actions .ghost { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+
+/* file/folder picker */
+.fs-modal { width: min(640px, 92vw); }
+.fs-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.fs-bar select, .fs-bar button { flex: 0 0 auto; }
+.fs-cwd { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-dim); background: var(--panel-2); padding: 5px 8px; border-radius: 6px; }
+.fs-error { color: var(--error-text); font-size: 13px; }
+.fs-list { height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.fs-empty { padding: 16px; text-align: center; }
+.fs-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.fs-row:hover { background: var(--panel); }
+.fs-row.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.fs-row .fs-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-row .fs-size { font-size: 12px; }
+.fs-row.dir .fs-name { font-weight: 500; }
+.path-field { display: flex; gap: 8px; flex: 1; }
+.path-field input { flex: 1; }
+.path-field .ghost { flex: 0 0 auto; background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 0 12px; }
 
 /* --- models page --- */
 .models-page { padding: 24px 28px; overflow-y: auto; height: 100%; min-height: 0; }

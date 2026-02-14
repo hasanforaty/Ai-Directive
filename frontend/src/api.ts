@@ -1,4 +1,4 @@
-import type { Conversation, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
+import type { Conversation, FsListing, FsRoot, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -157,6 +157,19 @@ export const api = {
    * stops the Ollama pull; the partial download is kept and resumes on re-pull). */
   async streamPull(name: string, onEvent: (ev: PullEvent) => void, signal?: AbortSignal): Promise<void> {
     await streamSSE('/api/models/pull', { name }, onEvent, signal)
+  },
+
+  /** GET /api/fs/roots — starting points for the file picker. */
+  async fsRoots(): Promise<FsRoot[]> {
+    return (await json<{ roots: FsRoot[] }>(await fetch('/api/fs/roots'))).roots
+  },
+
+  /** GET /api/fs/list — browse a directory (confined to the configured roots). */
+  async fsList(path: string, opts?: { dirsOnly?: boolean; ext?: string[] }): Promise<FsListing> {
+    const q = new URLSearchParams({ path })
+    if (opts?.dirsOnly) q.set('dirs_only', 'true')
+    if (opts?.ext?.length) q.set('ext', opts.ext.join(','))
+    return json<FsListing>(await fetch(`/api/fs/list?${q.toString()}`))
   },
 
   /** POST /api/models/import (register a local .gguf file) and stream progress.

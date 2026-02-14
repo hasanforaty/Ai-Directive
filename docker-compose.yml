@@ -22,6 +22,8 @@ services:
     environment:
       - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
       - ALLOWED_ORIGINS=http://localhost:8080
+      # Folders the in-app file picker may browse (the mounted ones).
+      - BROWSE_ROOTS=/imports
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}

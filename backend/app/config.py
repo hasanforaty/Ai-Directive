@@ -31,6 +31,31 @@ ALLOWED_ORIGINS = [
 ]
 
 
+def browse_roots() -> list[Path]:
+    """Folders the in-app file picker may browse (the backend's filesystem).
+
+    Defaults to the user's home + the project dir locally. In Docker, set
+    BROWSE_ROOTS (colon- or comma-separated) to the mounted folders, e.g.
+    "/imports:/root/.ollama". Only paths under a root are listable, so the
+    picker can't wander the whole container/host.
+    """
+    env = os.getenv("BROWSE_ROOTS", "")
+    raw = [r.strip() for r in env.replace(":", ",").split(",") if r.strip()]
+    if not raw:
+        raw = [str(Path.home()), str(BACKEND_DIR.parent)]
+    roots, seen = [], set()
+    for r in raw:
+        p = Path(r).expanduser()
+        try:
+            p = p.resolve()
+        except OSError:
+            continue
+        if p.is_dir() and str(p) not in seen:
+            seen.add(str(p))
+            roots.append(p)
+    return roots
+
+
 def cloud_api_keys() -> dict[str, str | None]:
     """The cloud keys we currently know about, by provider."""
     return {

@@ -98,6 +98,25 @@ export interface PullEvent {
   text?: string
 }
 
+export interface FsEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  ext: string
+  size: number | null
+}
+
+export interface FsListing {
+  path: string
+  parent: string | null
+  entries: FsEntry[]
+}
+
+export interface FsRoot {
+  label: string
+  path: string
+}
+
 export interface SavedSchema {
   id: number
   name: string

@@ -239,6 +239,63 @@ async def library_popular_endpoint() -> dict:
     return await ollama_library.popular()
 
 
+# --- filesystem browser (for the in-app path picker) -----------------------
+
+def _within_roots(p: Path, roots: list[Path]) -> bool:
+    """True if p is one of the roots or nested under one (no escaping)."""
+    return any(p == r or r in p.parents for r in roots)
+
+
+@app.get("/api/fs/roots")
+def fs_roots() -> dict:
+    """Starting points the picker may browse (the backend's filesystem)."""
+    return {"roots": [{"label": r.name or str(r), "path": str(r)} for r in config.browse_roots()]}
+
+
+@app.get("/api/fs/list")
+def fs_list(path: str = "", dirs_only: bool = False, ext: str = "") -> dict:
+    """List a directory's entries, confined to the configured browse roots.
+
+    `ext` (e.g. ".gguf", comma-separated for several) filters which files show;
+    folders always show so you can navigate. `dirs_only` hides files entirely.
+    """
+    roots = config.browse_roots()
+    if not roots:
+        raise HTTPException(400, "No browsable roots are configured.")
+    target = Path(path).expanduser().resolve() if path else roots[0]
+    if not _within_roots(target, roots):
+        raise HTTPException(403, "Path is outside the allowed roots.")
+    if not target.is_dir():
+        raise HTTPException(400, f"Not a directory: {target}")
+
+    exts = {e.strip().lower() for e in ext.split(",") if e.strip()}
+    entries = []
+    try:
+        for f in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+            if f.name.startswith("."):  # hide dotfiles
+                continue
+            is_dir = f.is_dir()
+            if not is_dir:
+                if dirs_only:
+                    continue
+                if exts and f.suffix.lower() not in exts:
+                    continue
+            try:
+                size = f.stat().st_size if not is_dir else None
+            except OSError:
+                size = None
+            entries.append({
+                "name": f.name, "path": str(f), "is_dir": is_dir,
+                "ext": f.suffix.lstrip(".").lower(), "size": size,
+            })
+    except PermissionError:
+        raise HTTPException(403, "Permission denied reading that folder.")
+
+    # Offer a parent only while staying within a root.
+    parent = str(target.parent) if _within_roots(target.parent, roots) and target.parent != target else None
+    return {"path": str(target), "parent": parent, "entries": entries}
+
+
 # --- workflows --------------------------------------------------------------
 
 def _save_workflow(wf: dict, body: WorkflowBody) -> dict:

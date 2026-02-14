@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
+import { PathField } from './PathPicker'
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -333,8 +334,9 @@ export function WorkflowsPage() {
                       <select value={s.config.tool || 'read_file'} onChange={(e) => patchConfig(i, { tool: e.target.value })}>
                         <option value="read_file">read_file</option><option value="write_file">write_file</option><option value="list_dir">list_dir</option>
                       </select>
-                      <input placeholder="/path/to/file" value={s.config.params?.path || ''}
-                        onChange={(e) => patchConfig(i, { params: { ...s.config.params, path: e.target.value } })} />
+                      <PathField value={s.config.params?.path || ''} mode={s.config.tool === 'list_dir' ? 'dir' : 'file'}
+                        placeholder={s.config.tool === 'list_dir' ? '/path/to/folder' : '/path/to/file'}
+                        onChange={(v) => patchConfig(i, { params: { ...s.config.params, path: v } })} />
                       {s.config.tool === 'list_dir' && (
                         <input placeholder="glob filter (optional, e.g. *.jpg)" value={s.config.params?.pattern || ''}
                           onChange={(e) => patchConfig(i, { params: { ...s.config.params, pattern: e.target.value } })} />

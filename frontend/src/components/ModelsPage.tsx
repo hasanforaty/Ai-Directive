@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { downloads, useDownloads } from '../downloadStore'
+import { PathField } from './PathPicker'
 import type { Library, LibraryModel, SearchResult } from '../types'
 
 const FIT_LABEL: Record<string, string> = {
@@ -198,10 +199,10 @@ export function ModelsPage({ onChanged }: Props) {
               <datalist id="lib-model-names">
                 {lib.models.filter((m) => !m.installed).map((m) => <option key={m.name} value={m.name} />)}
               </datalist>
-              <input value={importPath} placeholder="Path to .gguf (Docker: /imports/model.gguf)"
-                onChange={(e) => setImportPath(e.target.value)} />
-              <input value={importProjector} placeholder="Vision projector mmproj .gguf (optional)"
-                onChange={(e) => setImportProjector(e.target.value)} />
+              <PathField value={importPath} onChange={setImportPath} mode="file" ext={['.gguf']}
+                placeholder="Path to .gguf (Docker: /imports/model.gguf)" title="Choose a .gguf model file" />
+              <PathField value={importProjector} onChange={setImportProjector} mode="file" ext={['.gguf']}
+                placeholder="Vision projector mmproj .gguf (optional)" title="Choose the mmproj projector file" />
               <button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
                 {importing ? 'Importing…' : 'Import file'}
               </button>
