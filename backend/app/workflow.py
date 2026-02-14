@@ -167,7 +167,12 @@ async def _run_map(cfg: dict, data) -> dict:
     sub = cfg.get("step") or {}
     results = []
     for item in items:
-        results.append(await run_step(sub, item))
+        out = await run_step(sub, item)
+        # Merge the source item into the result so the original fields (e.g. a
+        # file's path) survive — the sub-step's output wins on key clashes.
+        if isinstance(item, dict) and isinstance(out, dict):
+            out = {**item, **out}
+        results.append(out)
     return {"results": results, "count": len(results)}
 
 
