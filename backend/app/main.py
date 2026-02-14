@@ -84,6 +84,7 @@ class WorkflowBody(BaseModel):
 class ImportBody(BaseModel):
     name: str
     path: str
+    projector: str | None = None  # optional mmproj .gguf for vision models
 
 
 class LibraryEntry(BaseModel):
@@ -418,7 +419,8 @@ async def import_model(body: ImportBody) -> StreamingResponse:
     """Register a local .gguf file as a model (instead of downloading)."""
     async def event_stream() -> AsyncIterator[str]:
         try:
-            async for ev in ollama.import_gguf(body.name, body.path):
+            paths = [body.path] + ([body.projector] if body.projector else [])
+            async for ev in ollama.import_gguf(body.name, paths):
                 if ev.get("error"):
                     yield _sse({"type": "error", "text": ev["error"]})
                     return

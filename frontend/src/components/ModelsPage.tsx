@@ -27,6 +27,7 @@ export function ModelsPage({ onChanged }: Props) {
 
   const [importName, setImportName] = useState('')
   const [importPath, setImportPath] = useState('')
+  const [importProjector, setImportProjector] = useState('')
   const [importing, setImporting] = useState(false)
   const [importStatus, setImportStatus] = useState<string | null>(null)
 
@@ -95,11 +96,12 @@ export function ModelsPage({ onChanged }: Props) {
   async function runImport() {
     const name = importName.trim()
     const path = importPath.trim()
+    const projector = importProjector.trim() || null
     if (!name || !path) return
     setImporting(true); setImportStatus('starting…'); setNotice(null)
     let errored = false
     try {
-      await api.streamImport(name, path, (ev) => {
+      await api.streamImport(name, path, projector, (ev) => {
         if (ev.type === 'progress') setImportStatus(ev.status ?? 'working…')
         else if (ev.type === 'error') { errored = true; setNotice({ kind: 'error', text: ev.text ?? 'Import failed.' }) }
       })
@@ -198,6 +200,8 @@ export function ModelsPage({ onChanged }: Props) {
               </datalist>
               <input value={importPath} placeholder="Path to .gguf (Docker: /imports/model.gguf)"
                 onChange={(e) => setImportPath(e.target.value)} />
+              <input value={importProjector} placeholder="Vision projector mmproj .gguf (optional)"
+                onChange={(e) => setImportProjector(e.target.value)} />
               <button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
                 {importing ? 'Importing…' : 'Import file'}
               </button>

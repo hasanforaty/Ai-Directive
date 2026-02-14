@@ -139,35 +139,40 @@ async def _aiter_file(path: Path, chunk: int = 1 << 20) -> AsyncIterator[bytes]:
         await asyncio.to_thread(f.close)
 
 
-async def import_gguf(name: str, path: str) -> AsyncIterator[dict]:
-    """Register a local .gguf file as a model in Ollama.
+async def import_gguf(name: str, paths: list[str]) -> AsyncIterator[dict]:
+    """Register one or more local .gguf files as a single model in Ollama.
 
-    The backend reads the file and pushes it to Ollama as a blob, then creates
-    the model from it — so this works even when Ollama runs elsewhere. Yields
+    The backend pushes each file to Ollama as a blob, then creates the model
+    from all of them via /api/create's multi-file `files` map — so this works
+    even when Ollama runs elsewhere. Passing a vision model's language GGUF plus
+    its mmproj (projector) GGUF imports a working multimodal model. Yields
     progress dicts ({status,...} or {error}).
     """
     host = ollama_host()
-    p = Path(path).expanduser()
-    if not p.is_file():
-        yield {"error": f"File not found on the server at: {path}"}
-        return
-    if p.suffix.lower() != ".gguf":
-        yield {"error": "Please point to a .gguf file."}
-        return
     try:
-        yield {"status": "hashing file…"}
-        digest = await asyncio.to_thread(_sha256_file, str(p))
+        files: dict[str, str] = {}
         async with httpx.AsyncClient(timeout=None) as client:
-            head = await client.head(f"{host}/api/blobs/sha256:{digest}")
-            if head.status_code != 200:
-                yield {"status": "uploading to ollama…"}
-                up = await client.post(
-                    f"{host}/api/blobs/sha256:{digest}", content=_aiter_file(p)
-                )
-                up.raise_for_status()
+            for path in paths:
+                p = Path(path).expanduser()
+                if not p.is_file():
+                    yield {"error": f"File not found on the server at: {path}"}
+                    return
+                if p.suffix.lower() != ".gguf":
+                    yield {"error": f"Not a .gguf file: {p.name}"}
+                    return
+                yield {"status": f"hashing {p.name}…"}
+                digest = await asyncio.to_thread(_sha256_file, str(p))
+                head = await client.head(f"{host}/api/blobs/sha256:{digest}")
+                if head.status_code != 200:
+                    yield {"status": f"uploading {p.name}…"}
+                    up = await client.post(
+                        f"{host}/api/blobs/sha256:{digest}", content=_aiter_file(p)
+                    )
+                    up.raise_for_status()
+                files[p.name] = f"sha256:{digest}"
             async with client.stream(
                 "POST", f"{host}/api/create",
-                json={"model": name, "files": {p.name: f"sha256:{digest}"}},
+                json={"model": name, "files": files},
             ) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():

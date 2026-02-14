@@ -159,9 +159,10 @@ export const api = {
     await streamSSE('/api/models/pull', { name }, onEvent, signal)
   },
 
-  /** POST /api/models/import (register a local .gguf file) and stream progress. */
-  async streamImport(name: string, path: string, onEvent: (ev: PullEvent) => void): Promise<void> {
-    await streamSSE('/api/models/import', { name, path }, onEvent)
+  /** POST /api/models/import (register a local .gguf file) and stream progress.
+   *  Pass `projector` (an mmproj .gguf) to import a vision model's two files. */
+  async streamImport(name: string, path: string, projector: string | null, onEvent: (ev: PullEvent) => void): Promise<void> {
+    await streamSSE('/api/models/import', { name, path, projector: projector || undefined }, onEvent)
   },
 
   async settings(): Promise<Settings> {
