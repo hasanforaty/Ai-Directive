@@ -155,6 +155,15 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
     return await structured.complete_json(judge, judge_instruction, data, schema, images=images)
 
 
+async def _run_ai_text(cfg: dict, data, images) -> dict:
+    """A model call that returns plain text as {"text": ...} (no JSON constraint)."""
+    resp = await litellm.acompletion(
+        messages=[{"role": "user", "content": structured.user_content(cfg.get("instruction", ""), images)}],
+        stream=False, timeout=180, **registry.resolve(cfg["model_id"]),
+    )
+    return {"text": (resp.choices[0].message.content or "").strip()}
+
+
 async def _run_map(cfg: dict, data) -> dict:
     """Run a sub-step once per item of a list, collecting the outputs."""
     over = cfg.get("over")
@@ -184,9 +193,14 @@ async def run_step(step: dict, data) -> dict:
     stype = step["type"]
 
     if stype == "ai":
+        images = _collect_images(cfg, data)
+        # Raw-text mode: return the model's plain output as {"text": ...} instead
+        # of forcing JSON. Use for transcription/OCR, where cramming long free
+        # text into a constrained JSON string breaks escaping.
+        if cfg.get("raw_text"):
+            return await _run_ai_text(cfg, data, images)
         return await structured.complete_json(
-            cfg["model_id"], cfg.get("instruction", ""), data, schema,
-            images=_collect_images(cfg, data),
+            cfg["model_id"], cfg.get("instruction", ""), data, schema, images=images,
         )
 
     if stype == "council":
