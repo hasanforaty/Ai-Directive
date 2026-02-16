@@ -1,0 +1,152 @@
+"""Shared tool registry — the single action space for workflows AND the agent.
+
+A tool is a typed side-effect: it takes JSON params and a ToolContext, and
+returns a JSON-serializable dict. The same registry powers two callers:
+
+  * the workflow engine's `tool` step (params come from the step config), and
+  * the agent loop (params are the model's chosen `action_input`).
+
+Each tool carries the metadata the agent needs to *describe* itself to a model
+(description + input_schema) and to decide whether a call must be approved
+first (`mutates`). The input_schema doubles as validation for the agent's call.
+"""
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass
+class ToolContext:
+    """Everything a tool might need beyond its own params.
+
+    `data` is the value piped in (the previous workflow step's output, or the
+    agent's last observation). `workspace`, when set, confines file tools to a
+    single directory and routes `run_command` through the sandbox.
+    """
+    data=None
+    workspace: Path | None = None
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str          # shown to the model so it knows when to use this
+    input_schema: dict        # JSON Schema for params — also validates agent calls
+    run: Callable             # (params: dict, ctx: ToolContext) -> dict
+    mutates: bool = False     # write/exec tools — gated behind approval in Approve mode
+
+
+REGISTRY: dict[str, Tool] = {}
+
+
+def register(tool: Tool) -> Tool:
+    REGISTRY[tool.name] = tool
+    return tool
+
+
+def get(name: str) -> Tool | None:
+    return REGISTRY.get(name)
+
+
+# --- workspace path safety --------------------------------------------------
+
+def _resolve_in(workspace: Path | None, raw: str) -> Path:
+    """Resolve a path, confining it under `workspace` when one is set.
+
+    Without a workspace (classic workflow tools) any path is allowed. With a
+    workspace (agent build/run mode) the path must stay inside it — this is the
+    guard that stops agent-written code from escaping via '..' or absolutes.
+    """
+    if workspace is None:
+        return Path(raw).expanduser()
+    root = workspace.resolve()
+    candidate = (root / raw).resolve()
+    if candidate != root and root not in candidate.parents:
+        raise ValueError(f"path '{raw}' escapes the workspace")
+    return candidate
+
+
+# --- built-in tools ---------------------------------------------------------
+
+def _read_file(params: dict, ctx: ToolContext) -> dict:
+    p = _resolve_in(ctx.workspace, params["path"])
+    return {"path": str(p), "content": p.read_text()}
+
+
+def _list_dir(params: dict, ctx: ToolContext) -> dict:
+    """List files in a folder (optionally filtered by a glob like '*.jpg')."""
+    p = _resolve_in(ctx.workspace, params.get("path", "."))
+    pattern = params.get("pattern")
+    files = []
+    for f in sorted(p.iterdir()):
+        if not f.is_file():
+            continue
+        if pattern and not f.match(pattern):
+            continue
+        st = f.stat()
+        modified = datetime.fromtimestamp(st.st_mtime, timezone.utc).astimezone()
+        files.append({
+            "path": str(f), "name": f.name, "ext": f.suffix.lstrip("."),
+            "size": st.st_size, "modified": modified.isoformat(),
+            "modified_date": modified.strftime("%Y-%m-%d"),
+        })
+    return {"dir": str(p), "files": files, "count": len(files)}
+
+
+def _write_file(params: dict, ctx: ToolContext) -> dict:
+    p = _resolve_in(ctx.workspace, params["path"])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # Content comes from the params (agent) or, for the workflow tool step, from
+    # the piped data: explicit `content` param wins, else fall back to `data`.
+    if "content" in params:
+        content = str(params["content"])
+    elif params.get("mode", "json") == "text" and isinstance(ctx.data, dict) and "content" in ctx.data:
+        content = str(ctx.data["content"])
+    else:
+        content = json.dumps(ctx.data, indent=2, default=str)
+    p.write_text(content)
+    return {"path": str(p), "bytes": len(content)}
+
+
+register(Tool(
+    name="read_file",
+    description="Read a text file and return its content.",
+    input_schema={
+        "type": "object",
+        "properties": {"path": {"type": "string", "description": "file path"}},
+        "required": ["path"],
+    },
+    run=_read_file,
+))
+
+register(Tool(
+    name="list_dir",
+    description="List the files in a directory, optionally filtered by a glob pattern.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "directory path"},
+            "pattern": {"type": "string", "description": "optional glob, e.g. *.py"},
+        },
+        "required": ["path"],
+    },
+    run=_list_dir,
+))
+
+register(Tool(
+    name="write_file",
+    description="Write text to a file, creating parent directories as needed.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "file path"},
+            "content": {"type": "string", "description": "text to write"},
+        },
+        "required": ["path", "content"],
+    },
+    run=_write_file,
+    mutates=True,
+))

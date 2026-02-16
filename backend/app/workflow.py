@@ -16,56 +16,14 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import litellm
 from jsonschema import validate
 
-from . import registry, structured
+from . import registry, structured, tools
 
 CODE_TIMEOUT = 30  # seconds a code step may run
-
-
-# --- built-in tools ---------------------------------------------------------
-
-def _tool_read_file(params: dict, data) -> dict:
-    p = Path(params["path"]).expanduser()
-    return {"path": str(p), "content": p.read_text()}
-
-
-def _tool_list_dir(params: dict, data) -> dict:
-    """List the files in a folder (optionally filtered by a glob like '*.jpg')."""
-    p = Path(params["path"]).expanduser()
-    pattern = params.get("pattern")
-    files = []
-    for f in sorted(p.iterdir()):
-        if not f.is_file():
-            continue
-        if pattern and not f.match(pattern):
-            continue
-        st = f.stat()
-        modified = datetime.fromtimestamp(st.st_mtime, timezone.utc).astimezone()
-        files.append({
-            "path": str(f), "name": f.name, "ext": f.suffix.lstrip("."),
-            "size": st.st_size, "modified": modified.isoformat(),
-            "modified_date": modified.strftime("%Y-%m-%d"),
-        })
-    return {"dir": str(p), "files": files, "count": len(files)}
-
-
-def _tool_write_file(params: dict, data) -> dict:
-    p = Path(params["path"]).expanduser()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    if params.get("mode", "json") == "text" and isinstance(data, dict) and "content" in data:
-        content = str(data["content"])
-    else:
-        content = json.dumps(data, indent=2, default=str)
-    p.write_text(content)
-    return {"path": str(p), "bytes": len(content)}
-
-
-TOOLS = {"read_file": _tool_read_file, "write_file": _tool_write_file, "list_dir": _tool_list_dir}
 
 
 # --- code steps -------------------------------------------------------------
@@ -207,10 +165,11 @@ async def run_step(step: dict, data) -> dict:
         return await _run_council(cfg, data, schema)
 
     if stype == "tool":
-        fn = TOOLS.get(cfg.get("tool"))
-        if not fn:
+        tool = tools.get(cfg.get("tool"))
+        if not tool:
             raise ValueError(f"unknown tool '{cfg.get('tool')}'")
-        out = await asyncio.to_thread(fn, cfg.get("params") or {}, data)
+        ctx = tools.ToolContext(data=data)
+        out = await asyncio.to_thread(tool.run, cfg.get("params") or {}, ctx)
     elif stype == "code":
         out = await asyncio.to_thread(_run_code, cfg.get("source", ""), data)
     elif stype == "map":
