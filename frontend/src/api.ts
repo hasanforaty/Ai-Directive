@@ -151,6 +151,9 @@ export const api = {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved }),
     })
   },
+  async agentFiles(id: number): Promise<{ path: string; size: number }[]> {
+    return (await json<{ files: { path: string; size: number }[] }>(await fetch(`/api/agent/${id}/files`))).files
+  },
   async agentSessions(): Promise<AgentSession[]> {
     return (await json<{ sessions: AgentSession[] }>(await fetch('/api/agent/sessions'))).sessions
   },
@@ -202,6 +205,12 @@ export const api = {
    *  Pass `projector` (an mmproj .gguf) to import a vision model's two files. */
   async streamImport(name: string, path: string, projector: string | null, onEvent: (ev: PullEvent) => void): Promise<void> {
     await streamSSE('/api/models/import', { name, path, projector: projector || undefined }, onEvent)
+  },
+
+  /** POST /api/models/download — fetch a .gguf (and optional mmproj) from a URL,
+   *  then import it. Streams download + import progress as SSE. */
+  async streamDownload(name: string, url: string, projectorUrl: string | null, onEvent: (ev: PullEvent) => void): Promise<void> {
+    await streamSSE('/api/models/download', { name, url, projector_url: projectorUrl || undefined }, onEvent)
   },
 
   async settings(): Promise<Settings> {

@@ -87,6 +87,12 @@ class ImportBody(BaseModel):
     projector: str | None = None  # optional mmproj .gguf for vision models
 
 
+class DownloadBody(BaseModel):
+    name: str
+    url: str
+    projector_url: str | None = None  # optional mmproj .gguf URL for vision models
+
+
 class LibraryEntry(BaseModel):
     name: str
     label: str | None = None
@@ -554,11 +560,33 @@ def agent_session(sid: int) -> dict:
     return s
 
 
+@app.get("/api/agent/{sid}/files")
+def agent_files(sid: int) -> dict:
+    """List the files an agent produced in its workspace (the build/run output)."""
+    s = db.get_agent_session(sid)
+    if s is None:
+        raise HTTPException(404, "agent session not found")
+    ws = s.get("workspace")
+    if not ws:
+        return {"files": []}
+    root = Path(ws)
+    if not root.is_dir():
+        return {"files": []}
+    files = []
+    for f in sorted(root.rglob("*")):
+        if f.is_file():
+            files.append({"path": str(f.relative_to(root)), "size": f.stat().st_size})
+    return {"files": files}
+
+
 @app.post("/api/agent/{sid}/cancel")
 async def agent_cancel(sid: int) -> dict:
     task = _agent_tasks.get(sid)
     if task and not task.done():
         task.cancel()
+    fut = _agent_pending.get(sid)        # unblock an approval-waiting agent so it can cancel
+    if fut and not fut.done():
+        fut.set_result(False)
     return {"ok": True}
 
 
@@ -616,6 +644,28 @@ async def import_model(body: ImportBody) -> StreamingResponse:
         try:
             paths = [body.path] + ([body.projector] if body.projector else [])
             async for ev in ollama.import_gguf(body.name, paths):
+                if ev.get("error"):
+                    yield _sse({"type": "error", "text": ev["error"]})
+                    return
+                yield _sse({"type": "progress", **ev})
+            yield _sse({"type": "done"})
+        except Exception as exc:
+            yield _sse({"type": "error", "text": str(exc)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/models/download")
+async def download_model(body: DownloadBody) -> StreamingResponse:
+    """Download a .gguf (and optional mmproj) from a URL, then import it."""
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            urls = [body.url] + ([body.projector_url] if body.projector_url else [])
+            async for ev in ollama.download_models(body.name, urls, config.MODEL_DOWNLOADS_DIR):
                 if ev.get("error"):
                     yield _sse({"type": "error", "text": ev["error"]})
                     return

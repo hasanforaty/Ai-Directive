@@ -126,13 +126,43 @@ even when Ollama runs on another machine.
 
 ## Roadmap
 
-1. **Model hub + unified chat** — this phase ✅
-2. **Council / judge** — fan out to N models, a judge synthesizes the best answer
-3. **Multi-AI group chat** — models converse with you and each other
-4. **Build & run workspace** — AIs implement an idea into a runnable project (Docker-sandboxed)
+1. **Model hub + unified chat** ✅
+2. **Council / judge** — fan out to N models, a judge synthesizes the best answer ✅
+3. **Multi-AI group chat** — models converse with you and each other ✅
+4. **Build & run workspace** — an agent reasons, uses tools, and runs code in a
+   Docker sandbox ✅ (see **Agent** below)
+
+## Agent (Phase 4)
+
+The **Agent** page runs a single agent in a reason → act → observe loop. It
+picks one tool at a time; tool selection is schema-constrained (the same
+constrain + validate + retry core the workflow engine uses), so small local
+models call tools reliably.
+
+- **Read-only mode** (default): `read_file`, `list_dir`.
+- **Build/run workspace**: tick *Build/run workspace* to give the agent a fresh
+  sandboxed folder plus `write_file` and `run_command`. Commands run in a
+  throwaway Docker container with **no network**, a read-only root filesystem,
+  and CPU/memory/pid limits — only the workspace is writable, and the backend's
+  API keys are never visible inside it.
+- **Approve mode**: pause before every file write / command and approve or
+  reject it from the UI.
+
+Sessions, steps, and answers are saved; click any past run to replay it.
+
+Requires Docker for the build/run workspace. The sandbox image is
+`python:3.11-slim` by default — override with `AIDIR_SANDBOX_IMAGE` (and the
+`AIDIR_SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT` limits).
+
+> **Running the app itself in Docker:** for the sandbox to work, the app
+> container needs access to the host Docker daemon (mount `/var/run/docker.sock`)
+> and the workspaces folder must be a host path the daemon can bind-mount.
+> Running the app natively (the default `./dev.sh`) needs none of this.
 
 ## Security note
 
-For now, cloud keys live in `backend/.env` (git-ignored). When you start sharing
-this or running untrusted code in Phase 4, move keys to the OS keychain and run
-generated projects in a sandboxed container — see the roadmap discussion.
+Cloud keys live in `backend/.env` (git-ignored) and are **not** passed into the
+sandbox. Before sharing this more widely, move keys to the OS keychain. Agent
+file/command tools are confined to the session workspace and run sandboxed;
+the read-only `code` workflow step still runs on the host unless you set
+`AIDIR_SANDBOX_CODE_STEP=1`.

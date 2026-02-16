@@ -172,6 +172,7 @@ export interface AgentSession {
   goal: string
   model_id: string
   mode: string
+  workspace?: string | null
   status: string
   answer?: string | null
   error?: string | null

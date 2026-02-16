@@ -31,6 +31,7 @@ export function AgentPage() {
   const [workspace, setWorkspace] = useState(false)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [current, setCurrent] = useState<AgentSession | null>(null)
+  const [files, setFiles] = useState<{ path: string; size: number }[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -47,6 +48,11 @@ export function AgentPage() {
     setSessions(await api.agentSessions())
   }
 
+  async function loadFiles(s: AgentSession) {
+    if (s.workspace) setFiles(await api.agentFiles(s.id))
+    else setFiles([])
+  }
+
   async function run() {
     if (!goal.trim() || !modelId) return
     setBusy(true); setMsg(null); setCurrent(null)
@@ -58,6 +64,7 @@ export function AgentPage() {
         s = await api.agentSession(s.id)
         setCurrent(s)
       }
+      await loadFiles(s)
       await refreshSessions()
     } catch (e) {
       setMsg(`⚠ ${(e as Error).message}`)
@@ -75,7 +82,9 @@ export function AgentPage() {
   }
 
   async function openSession(id: number) {
-    setCurrent(await api.agentSession(id))
+    const s = await api.agentSession(id)
+    setCurrent(s)
+    await loadFiles(s)
   }
 
   async function deleteSession(id: number) {
@@ -148,6 +157,16 @@ export function AgentPage() {
                 <span>Approve <strong>{current.steps?.[current.steps.length - 1]?.action}</strong>?</span>
                 <button className="primary" onClick={() => void approve(true)}>Approve</button>
                 <button className="ghost" onClick={() => void approve(false)}>Reject</button>
+              </div>
+            )}
+            {files.length > 0 && (
+              <div className="ag-files">
+                <h4>Workspace files</h4>
+                <ul>
+                  {files.map((f) => (
+                    <li key={f.path}><span className="ag-file-path">{f.path}</span><span className="ag-file-size">{f.size} B</span></li>
+                  ))}
+                </ul>
               </div>
             )}
             {current.answer && (

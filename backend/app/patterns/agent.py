@@ -20,6 +20,7 @@ Run modes (via req.options):
 
 import asyncio
 import json
+import time
 from typing import AsyncIterator
 
 from jsonschema import ValidationError, validate
@@ -28,7 +29,8 @@ from . import base
 from .base import ChatRequest, StreamEvent
 from .. import structured, tools
 
-MAX_STEPS = 12  # hard cap so a confused agent can't loop forever
+MAX_STEPS = 12       # hard cap so a confused agent can't loop forever
+MAX_SECONDS = 600    # wall-clock cap across the whole run
 
 
 DECISION_SCHEMA = {
@@ -78,6 +80,8 @@ class AgentPattern(base.Pattern):
         workspace = opts.get("workspace")
         approver = opts.get("approver")
         max_steps = int(opts.get("max_steps", MAX_STEPS))
+        max_seconds = float(opts.get("max_seconds", MAX_SECONDS))
+        started = time.monotonic()
 
         catalog = _tool_catalog(allowed)
         instruction = _instruction(goal, catalog)
@@ -90,6 +94,9 @@ class AgentPattern(base.Pattern):
         scratchpad: list[dict] = []
 
         for step in range(max_steps):
+            if time.monotonic() - started > max_seconds:
+                yield StreamEvent("error", "agent", text=f"time limit reached ({max_seconds:.0f}s)")
+                return
             yield StreamEvent("status", "agent", data={"phase": "thinking", "step": step})
             try:
                 decision = await structured.complete_json(
