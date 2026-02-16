@@ -26,7 +26,7 @@ class ToolContext:
     agent's last observation). `workspace`, when set, confines file tools to a
     single directory and routes `run_command` through the sandbox.
     """
-    data=None
+    data: object = None
     workspace: Path | None = None
 
 
