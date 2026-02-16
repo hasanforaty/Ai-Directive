@@ -21,7 +21,7 @@ from pathlib import Path
 import litellm
 from jsonschema import validate
 
-from . import registry, structured, tools
+from . import config, registry, sandbox, structured, tools
 
 CODE_TIMEOUT = 30  # seconds a code step may run
 
@@ -29,6 +29,19 @@ CODE_TIMEOUT = 30  # seconds a code step may run
 # --- code steps -------------------------------------------------------------
 
 def _run_code(source: str, data) -> dict:
+    """Run user Python with `def run(data)`: JSON in, JSON out.
+
+    Prefer the Docker sandbox when it's enabled and available (AIDIR_SANDBOX_
+    CODE_STEP=1); otherwise fall back to a local subprocess. The fallback runs
+    user-authored code on the host — fine for the workflow code step the user
+    wrote themselves, but agent-written code always goes through the sandbox.
+    """
+    if config.SANDBOX_CODE_STEP and sandbox.available():
+        return sandbox.run_python_step(source, data, timeout=CODE_TIMEOUT)
+    return _run_code_subprocess(source, data)
+
+
+def _run_code_subprocess(source: str, data) -> dict:
     """Run user Python with `def run(data)` in a subprocess: JSON in, JSON out."""
     wrapper = source + (
         "\n\nif __name__ == '__main__':\n"

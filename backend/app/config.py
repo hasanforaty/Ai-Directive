@@ -30,6 +30,22 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+# --- sandbox (Phase 4) ------------------------------------------------------
+# The container image agent code / commands run inside. Override with a custom
+# image that has your toolchain (python+node etc.). python:3.11-slim is a safe,
+# widely-available default.
+SANDBOX_IMAGE = os.getenv("AIDIR_SANDBOX_IMAGE", "python:3.11-slim")
+# Resource ceilings for each sandboxed run.
+SANDBOX_CPUS = os.getenv("AIDIR_SANDBOX_CPUS", "1")
+SANDBOX_MEMORY = os.getenv("AIDIR_SANDBOX_MEMORY", "1g")
+SANDBOX_PIDS = os.getenv("AIDIR_SANDBOX_PIDS", "256")
+SANDBOX_TIMEOUT = int(os.getenv("AIDIR_SANDBOX_TIMEOUT", "60"))
+# Route the workflow `code` step through the sandbox when Docker is available.
+# Off by default so local dev keeps working without Docker; on in the container.
+SANDBOX_CODE_STEP = os.getenv("AIDIR_SANDBOX_CODE_STEP", "0") == "1"
+# Where agent build/run workspaces live (one folder per session).
+WORKSPACES_DIR = Path(os.getenv("AIDIR_WORKSPACES_DIR", str(BACKEND_DIR.parent / "workspaces")))
+
 
 def browse_roots() -> list[Path]:
     """Folders the in-app file picker may browse (the backend's filesystem).
