@@ -157,3 +157,25 @@ export interface WorkflowRun {
   finished_at?: number | null
   log?: RunStep[]
 }
+
+export interface AgentStep {
+  step: number
+  thought: string
+  action: string
+  action_input: Record<string, unknown>
+  observation?: unknown
+  status: 'running' | 'done' | 'error'
+}
+
+export interface AgentSession {
+  id: number
+  goal: string
+  model_id: string
+  mode: string
+  status: string
+  answer?: string | null
+  error?: string | null
+  started_at?: number
+  finished_at?: number | null
+  steps?: AgentStep[]
+}

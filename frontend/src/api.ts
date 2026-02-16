@@ -1,4 +1,4 @@
-import type { Conversation, FsListing, FsRoot, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
+import type { AgentSession, Conversation, FsListing, FsRoot, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -136,6 +136,27 @@ export const api = {
   },
   async deleteRun(runId: number): Promise<void> {
     await fetch(`/api/runs/${runId}`, { method: 'DELETE' })
+  },
+
+  // --- agent (Phase 4b) ---
+  async runAgent(body: {
+    goal: string; model_id: string; mode?: string; tools?: string[]; max_steps?: number
+  }): Promise<AgentSession> {
+    return json<AgentSession>(await fetch('/api/agent/run', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+  async agentSessions(): Promise<AgentSession[]> {
+    return (await json<{ sessions: AgentSession[] }>(await fetch('/api/agent/sessions'))).sessions
+  },
+  async agentSession(id: number): Promise<AgentSession> {
+    return json<AgentSession>(await fetch(`/api/agent/${id}`))
+  },
+  async cancelAgent(id: number): Promise<void> {
+    await fetch(`/api/agent/${id}/cancel`, { method: 'POST' })
+  },
+  async deleteAgent(id: number): Promise<void> {
+    await fetch(`/api/agent/${id}`, { method: 'DELETE' })
   },
 
   // --- reusable schemas ---

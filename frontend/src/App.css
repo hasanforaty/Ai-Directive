@@ -566,3 +566,31 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 /* --- schedule button (opens the schedule modal) --- */
 .wf-sched-btn { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal .sched { margin: 10px 0; }
+
+/* --- Agent page (Phase 4b) --- */
+.ag-main { padding: 18px 22px; overflow-y: auto; min-width: 0; }
+.ag-compose { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.ag-goal { width: 100%; min-height: 70px; resize: vertical; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font: inherit; }
+.ag-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ag-controls select { background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; }
+.ag-controls .primary { background: var(--accent); color: #fff; border: none; border-radius: 8px;
+  padding: 8px 16px; font-weight: 500; cursor: pointer; }
+.ag-controls .primary:disabled { background: var(--panel-2); color: var(--text-dim); cursor: not-allowed; }
+.ag-toolnote { margin: 2px 0 0; }
+.ag-goal-shown { color: var(--text-dim); font-size: 13px; margin-bottom: 10px; }
+.ag-goal-mini { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-args { color: var(--text-dim); font-size: 12px; margin-left: 8px; font-family: ui-monospace, monospace; }
+.ag-thought { color: var(--text-dim); font-size: 12.5px; margin: 3px 0; font-style: italic; }
+.ag-err, .ag-err-banner { color: var(--error-text); }
+.ag-err-banner { margin-top: 10px; font-size: 13px; }
+.ag-answer { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.ag-answer h4 { margin: 0 0 6px; font-weight: 500; }
+.ag-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); flex: 0 0 auto; }
+.ag-dot.status-running, .ag-dot.status-await_approval { background: var(--accent); }
+.ag-dot.status-ok { background: #5ad19a; }
+.ag-dot.status-error { background: var(--error-text); }
+.ag-dot.status-cancelled { background: #d1a45a; }
+.status-running, .status-await_approval { color: var(--accent); }
+.status-ok { color: #5ad19a; } .status-error { color: var(--error-text); } .status-cancelled { color: #d1a45a; }

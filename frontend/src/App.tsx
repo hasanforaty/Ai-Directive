@@ -11,6 +11,7 @@ import { CouncilControls } from './components/CouncilControls'
 import { GroupControls } from './components/GroupControls'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
+import { AgentPage } from './components/AgentPage'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
@@ -182,6 +183,8 @@ export default function App() {
         <ModelsPage onChanged={() => { void refreshModels() }} />
       ) : view === 'workflows' ? (
         <WorkflowsPage />
+      ) : view === 'agent' ? (
+        <AgentPage />
       ) : (
         <div className="workspace">
           <ConversationList

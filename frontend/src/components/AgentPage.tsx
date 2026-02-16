@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import type { AgentSession, AgentStep, Model } from '../types'
+
+const READ_TOOLS = ['read_file', 'list_dir']
+
+function short(model: string) {
+  return model.split('/').pop()?.split(':')[0] ?? model
+}
+
+function StepRow({ s }: { s: AgentStep }) {
+  const obs = s.observation as Record<string, unknown> | undefined
+  const isErr = s.status === 'error'
+  return (
+    <div className={`wf-run-step run-${s.status}`}>
+      <div className="run-badge">
+        <strong>{s.action}</strong>
+        <span className="ag-args">{JSON.stringify(s.action_input)}</span>
+      </div>
+      {s.thought && <div className="ag-thought">{s.thought}</div>}
+      {obs !== undefined && (
+        <pre className={isErr ? 'ag-err' : ''}>{JSON.stringify(obs, null, 2).slice(0, 1200)}</pre>
+      )}
+    </div>
+  )
+}
+
+export function AgentPage() {
+  const [models, setModels] = useState<Model[]>([])
+  const [modelId, setModelId] = useState('')
+  const [goal, setGoal] = useState('')
+  const [mode, setMode] = useState<'auto' | 'approve'>('auto')
+  const [sessions, setSessions] = useState<AgentSession[]>([])
+  const [current, setCurrent] = useState<AgentSession | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    void api.models().then((m) => {
+      const avail = m.filter((x) => x.available)
+      setModels(avail)
+      if (avail[0]) setModelId(avail[0].id)
+    })
+    void refreshSessions()
+  }, [])
+
+  async function refreshSessions() {
+    setSessions(await api.agentSessions())
+  }
+
+  async function run() {
+    if (!goal.trim() || !modelId) return
+    setBusy(true); setMsg(null); setCurrent(null)
+    try {
+      let s = await api.runAgent({ goal, model_id: modelId, mode, tools: READ_TOOLS })
+      setCurrent(s)
+      while (s.status === 'running' || s.status === 'await_approval') {
+        await new Promise((r) => setTimeout(r, 1500))
+        s = await api.agentSession(s.id)
+        setCurrent(s)
+      }
+      await refreshSessions()
+    } catch (e) {
+      setMsg(`⚠ ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function stop() {
+    if (current) void api.cancelAgent(current.id)
+  }
+
+  async function openSession(id: number) {
+    setCurrent(await api.agentSession(id))
+  }
+
+  async function deleteSession(id: number) {
+    await api.deleteAgent(id)
+    if (current?.id === id) setCurrent(null)
+    await refreshSessions()
+  }
+
+  const running = busy && (current?.status === 'running' || current?.status === 'await_approval')
+
+  return (
+    <div className="wf-page">
+      <div className="wf-list">
+        <h4>History</h4>
+        {sessions.length === 0 && <p className="muted">No runs yet.</p>}
+        {sessions.map((s) => (
+          <div key={s.id} className={`wf-history-row ${current?.id === s.id ? 'viewing' : ''}`}>
+            <button className="wf-history-open" onClick={() => void openSession(s.id)}>
+              <span className={`ag-dot status-${s.status}`} />
+              <span className="ag-goal-mini">{s.goal.slice(0, 40) || '(no goal)'}</span>
+            </button>
+            <button className="wf-history-del" title="Delete" onClick={() => void deleteSession(s.id)}>×</button>
+          </div>
+        ))}
+      </div>
+
+      <main className="ag-main">
+        <div className="ag-compose">
+          <textarea
+            className="ag-goal"
+            placeholder="Describe a task for the agent, e.g. 'Read config.py and tell me which port it uses.'"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+          />
+          <div className="ag-controls">
+            <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <select value={mode} onChange={(e) => setMode(e.target.value as 'auto' | 'approve')}>
+              <option value="auto">Auto</option>
+              <option value="approve">Approve each action</option>
+            </select>
+            {running
+              ? <button className="primary" onClick={stop}>Stop</button>
+              : <button className="primary" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
+                  Run agent
+                </button>}
+          </div>
+          <p className="muted ag-toolnote">Tools: read_file, list_dir (read-only).</p>
+          {msg && <p className="wf-msg">{msg}</p>}
+        </div>
+
+        {current && (
+          <div className={`wf-run ${current.status}`}>
+            <h3>
+              {short(current.model_id)} · {current.mode} · <span className={`status-${current.status}`}>{current.status}</span>
+            </h3>
+            <div className="ag-goal-shown">{current.goal}</div>
+            {(current.steps ?? []).map((s, i) => <StepRow key={i} s={s} />)}
+            {current.answer && (
+              <div className="ag-answer">
+                <h4>Answer</h4>
+                <div>{current.answer}</div>
+              </div>
+            )}
+            {current.error && <div className="ag-err-banner">{current.error}</div>}
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}

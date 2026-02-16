@@ -119,6 +119,14 @@ class CompleteBody(BaseModel):
     judge: str | None = None
 
 
+class AgentRunBody(BaseModel):
+    goal: str
+    model_id: str
+    mode: str = "auto"                       # 'auto' | 'approve'
+    tools: list[str] | None = None           # allowed tool names (default: read-only)
+    max_steps: int = 12
+
+
 # --- meta -------------------------------------------------------------------
 
 @app.get("/api/health")
@@ -427,6 +435,95 @@ def create_schema(body: SchemaBody) -> dict:
 @app.delete("/api/schemas/{sid}")
 def remove_schema(sid: int) -> dict:
     db.delete_schema(sid)
+    return {"ok": True}
+
+
+# --- agent (Phase 4b) -------------------------------------------------------
+
+_agent_tasks: dict[int, asyncio.Task] = {}  # session_id -> task, for cancellation
+
+
+@app.post("/api/agent/run")
+async def agent_run(body: AgentRunBody) -> dict:
+    """Start an agent session in the background; the UI polls GET /api/agent/{id}.
+
+    Like workflows, an agent run can take minutes (a chain of cold model calls),
+    so we don't block. We consume the pattern's StreamEvents and fold them into a
+    persisted step log the UI watches live.
+    """
+    pattern = get_pattern("agent")
+    sid = db.start_agent_session(body.goal, body.model_id, body.mode)
+    req = ChatRequest(messages=[], model_id=body.model_id, options={
+        "goal": body.goal, "tools": body.tools, "mode": body.mode, "max_steps": body.max_steps,
+    })
+
+    async def _go() -> None:
+        steps: list[dict] = []
+        cur: dict | None = None
+        answer_parts: list[str] = []
+        try:
+            async for ev in pattern.stream(req):
+                d = ev.data or {}
+                phase = d.get("phase")
+                if ev.type == "status" and phase == "action":
+                    # 'finish' carries the answer (handled via token/done), not a tool step.
+                    if d.get("action") == "finish":
+                        cur = None
+                        continue
+                    cur = {"step": d.get("step"), "thought": ev.text, "action": d.get("action"),
+                           "action_input": d.get("action_input"), "status": "running"}
+                    steps.append(cur)
+                    db.update_agent_session(sid, steps=steps)
+                elif ev.type == "status" and phase == "observation":
+                    if cur is not None:
+                        result = d.get("result") or {}
+                        cur["observation"] = result
+                        cur["status"] = "error" if isinstance(result, dict) and result.get("error") else "done"
+                    db.update_agent_session(sid, steps=steps)
+                elif ev.type == "status" and phase == "await_approval":
+                    db.update_agent_session(sid, status="await_approval", steps=steps)
+                elif ev.type == "token":
+                    answer_parts.append(ev.text)
+                elif ev.type == "error":
+                    db.finish_agent_session(sid, "error", steps, error=ev.text)
+                    return
+            db.finish_agent_session(sid, "ok", steps, answer="".join(answer_parts))
+        except asyncio.CancelledError:
+            db.finish_agent_session(sid, "cancelled", steps, error="cancelled by user")
+            raise
+        except Exception as exc:  # never leave a session stuck as 'running'
+            db.finish_agent_session(sid, "error", steps, error=str(exc))
+        finally:
+            _agent_tasks.pop(sid, None)
+
+    _agent_tasks[sid] = asyncio.create_task(_go())
+    return db.get_agent_session(sid)
+
+
+@app.get("/api/agent/sessions")
+def agent_sessions() -> dict:
+    return {"sessions": db.list_agent_sessions()}
+
+
+@app.get("/api/agent/{sid}")
+def agent_session(sid: int) -> dict:
+    s = db.get_agent_session(sid)
+    if s is None:
+        raise HTTPException(404, "agent session not found")
+    return s
+
+
+@app.post("/api/agent/{sid}/cancel")
+async def agent_cancel(sid: int) -> dict:
+    task = _agent_tasks.get(sid)
+    if task and not task.done():
+        task.cancel()
+    return {"ok": True}
+
+
+@app.delete("/api/agent/{sid}")
+def agent_delete(sid: int) -> dict:
+    db.delete_agent_session(sid)
     return {"ok": True}
 
 

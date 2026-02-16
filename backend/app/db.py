@@ -90,6 +90,19 @@ def init_db() -> None:
                 schema     TEXT NOT NULL,   -- JSON schema
                 created_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS agent_sessions (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                goal        TEXT NOT NULL,
+                model_id    TEXT NOT NULL,
+                mode        TEXT NOT NULL,    -- 'auto' | 'approve'
+                workspace   TEXT,             -- workspace dir (build/run sessions)
+                status      TEXT NOT NULL,    -- 'running'|'await_approval'|'ok'|'error'|'cancelled'
+                steps       TEXT,             -- JSON: [{thought,action,action_input,observation,...}]
+                answer      TEXT,             -- final answer when finished
+                error       TEXT,
+                started_at  REAL NOT NULL,
+                finished_at REAL
+            );
             CREATE TABLE IF NOT EXISTS library (
                 name        TEXT PRIMARY KEY,
                 label       TEXT,
@@ -448,6 +461,66 @@ def get_run(run_id: int) -> dict | None:
     d = dict(row)
     d["log"] = json.loads(d["log"]) if d.get("log") else []
     return d
+
+
+# --- agent sessions ---------------------------------------------------------
+
+def start_agent_session(goal: str, model_id: str, mode: str, workspace: str | None = None) -> int:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO agent_sessions(goal, model_id, mode, workspace, status, started_at) "
+            "VALUES(?, ?, ?, ?, 'running', ?)",
+            (goal, model_id, mode, workspace, time.time()),
+        )
+        return cur.lastrowid
+
+
+def update_agent_session(sid: int, *, status: str | None = None, steps: list[dict] | None = None) -> None:
+    """Write progress mid-run so the UI can watch the agent's steps live."""
+    sets, vals = [], []
+    if status is not None:
+        sets.append("status = ?"); vals.append(status)
+    if steps is not None:
+        sets.append("steps = ?"); vals.append(json.dumps(steps, default=str))
+    if not sets:
+        return
+    vals.append(sid)
+    with _cursor() as cur:
+        cur.execute(f"UPDATE agent_sessions SET {', '.join(sets)} WHERE id = ?", vals)
+
+
+def finish_agent_session(sid: int, status: str, steps: list[dict],
+                         answer: str | None = None, error: str | None = None) -> None:
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE agent_sessions SET status = ?, steps = ?, answer = ?, error = ?, finished_at = ? "
+            "WHERE id = ?",
+            (status, json.dumps(steps, default=str), answer, error, time.time(), sid),
+        )
+
+
+def list_agent_sessions(limit: int = 30) -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT id, goal, model_id, mode, status, error, started_at, finished_at "
+            "FROM agent_sessions ORDER BY id DESC LIMIT ?", (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_agent_session(sid: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM agent_sessions WHERE id = ?", (sid,)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    d["steps"] = json.loads(d["steps"]) if d.get("steps") else []
+    return d
+
+
+def delete_agent_session(sid: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM agent_sessions WHERE id = ?", (sid,))
 
 
 # --- reusable schemas -------------------------------------------------------
