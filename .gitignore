@@ -30,3 +30,6 @@ frontend/dist/
 cli/.venv/
 cli/dist/
 *.egg-info/
+
+# Agent build/run workspaces (Phase 4)
+workspaces/

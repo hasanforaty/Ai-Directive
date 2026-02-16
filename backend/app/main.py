@@ -123,8 +123,13 @@ class AgentRunBody(BaseModel):
     goal: str
     model_id: str
     mode: str = "auto"                       # 'auto' | 'approve'
-    tools: list[str] | None = None           # allowed tool names (default: read-only)
+    tools: list[str] | None = None           # allowed tool names (default depends on workspace)
     max_steps: int = 12
+    workspace: bool = False                  # create a sandboxed build/run workspace
+
+
+class ApprovalBody(BaseModel):
+    approved: bool = True
 
 
 # --- meta -------------------------------------------------------------------
@@ -440,7 +445,8 @@ def remove_schema(sid: int) -> dict:
 
 # --- agent (Phase 4b) -------------------------------------------------------
 
-_agent_tasks: dict[int, asyncio.Task] = {}  # session_id -> task, for cancellation
+_agent_tasks: dict[int, asyncio.Task] = {}      # session_id -> task, for cancellation
+_agent_pending: dict[int, asyncio.Future] = {}  # session_id -> approval future
 
 
 @app.post("/api/agent/run")
@@ -449,12 +455,35 @@ async def agent_run(body: AgentRunBody) -> dict:
 
     Like workflows, an agent run can take minutes (a chain of cold model calls),
     so we don't block. We consume the pattern's StreamEvents and fold them into a
-    persisted step log the UI watches live.
+    persisted step log the UI watches live. In approve mode each mutating tool
+    call pauses (status 'await_approval') until POST /api/agent/{id}/approve.
     """
     pattern = get_pattern("agent")
+
+    # A build/run workspace: a sandboxed folder the agent's file/command tools
+    # are confined to. Without one, the agent gets read-only tools.
+    workspace: Path | None = None
+    default_tools = ["read_file", "list_dir"]
     sid = db.start_agent_session(body.goal, body.model_id, body.mode)
+    if body.workspace:
+        workspace = config.WORKSPACES_DIR / str(sid)
+        workspace.mkdir(parents=True, exist_ok=True)
+        db.update_agent_session(sid, status="running")
+        db.set_agent_workspace(sid, str(workspace))
+        default_tools = ["read_file", "list_dir", "write_file", "run_command"]
+
+    async def approver(_decision: dict) -> bool:
+        """Block until the user approves the pending action (resolved by the endpoint)."""
+        fut: asyncio.Future = asyncio.get_event_loop().create_future()
+        _agent_pending[sid] = fut
+        try:
+            return await fut
+        finally:
+            _agent_pending.pop(sid, None)
+
     req = ChatRequest(messages=[], model_id=body.model_id, options={
-        "goal": body.goal, "tools": body.tools, "mode": body.mode, "max_steps": body.max_steps,
+        "goal": body.goal, "tools": body.tools or default_tools, "mode": body.mode,
+        "max_steps": body.max_steps, "workspace": workspace, "approver": approver,
     })
 
     async def _go() -> None:
@@ -473,15 +502,17 @@ async def agent_run(body: AgentRunBody) -> dict:
                     cur = {"step": d.get("step"), "thought": ev.text, "action": d.get("action"),
                            "action_input": d.get("action_input"), "status": "running"}
                     steps.append(cur)
-                    db.update_agent_session(sid, steps=steps)
+                    db.update_agent_session(sid, status="running", steps=steps)
+                elif ev.type == "status" and phase == "await_approval":
+                    if cur is not None:
+                        cur["status"] = "await_approval"
+                    db.update_agent_session(sid, status="await_approval", steps=steps)
                 elif ev.type == "status" and phase == "observation":
                     if cur is not None:
                         result = d.get("result") or {}
                         cur["observation"] = result
                         cur["status"] = "error" if isinstance(result, dict) and result.get("error") else "done"
-                    db.update_agent_session(sid, steps=steps)
-                elif ev.type == "status" and phase == "await_approval":
-                    db.update_agent_session(sid, status="await_approval", steps=steps)
+                    db.update_agent_session(sid, status="running", steps=steps)
                 elif ev.type == "token":
                     answer_parts.append(ev.text)
                 elif ev.type == "error":
@@ -495,9 +526,19 @@ async def agent_run(body: AgentRunBody) -> dict:
             db.finish_agent_session(sid, "error", steps, error=str(exc))
         finally:
             _agent_tasks.pop(sid, None)
+            _agent_pending.pop(sid, None)
 
     _agent_tasks[sid] = asyncio.create_task(_go())
     return db.get_agent_session(sid)
+
+
+@app.post("/api/agent/{sid}/approve")
+async def agent_approve(sid: int, body: ApprovalBody) -> dict:
+    """Approve (or reject) the action an approve-mode agent is paused on."""
+    fut = _agent_pending.get(sid)
+    if fut and not fut.done():
+        fut.set_result(body.approved)
+    return {"ok": True}
 
 
 @app.get("/api/agent/sessions")

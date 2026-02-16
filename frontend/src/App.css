@@ -594,3 +594,10 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .ag-dot.status-cancelled { background: #d1a45a; }
 .status-running, .status-await_approval { color: var(--accent); }
 .status-ok { color: #5ad19a; } .status-error { color: var(--error-text); } .status-cancelled { color: #d1a45a; }
+.ag-ws-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-dim); cursor: pointer; }
+.ag-ws-toggle input { accent-color: var(--accent); }
+.ag-approve { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px;
+  border: 1px solid var(--accent-dim); border-radius: 9px; background: var(--panel-2); font-size: 13px; }
+.ag-approve .primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 6px 14px; cursor: pointer; }
+.ag-approve .ghost { background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+.ag-approve .ghost:hover { color: var(--error-text); border-color: var(--error-text); }

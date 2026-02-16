@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AgentSession, AgentStep, Model } from '../types'
 
-const READ_TOOLS = ['read_file', 'list_dir']
-
 function short(model: string) {
   return model.split('/').pop()?.split(':')[0] ?? model
 }
@@ -30,6 +28,7 @@ export function AgentPage() {
   const [modelId, setModelId] = useState('')
   const [goal, setGoal] = useState('')
   const [mode, setMode] = useState<'auto' | 'approve'>('auto')
+  const [workspace, setWorkspace] = useState(false)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [current, setCurrent] = useState<AgentSession | null>(null)
   const [busy, setBusy] = useState(false)
@@ -52,7 +51,7 @@ export function AgentPage() {
     if (!goal.trim() || !modelId) return
     setBusy(true); setMsg(null); setCurrent(null)
     try {
-      let s = await api.runAgent({ goal, model_id: modelId, mode, tools: READ_TOOLS })
+      let s = await api.runAgent({ goal, model_id: modelId, mode, workspace })
       setCurrent(s)
       while (s.status === 'running' || s.status === 'await_approval') {
         await new Promise((r) => setTimeout(r, 1500))
@@ -69,6 +68,10 @@ export function AgentPage() {
 
   function stop() {
     if (current) void api.cancelAgent(current.id)
+  }
+
+  async function approve(approved: boolean) {
+    if (current) await api.approveAgent(current.id, approved)
   }
 
   async function openSession(id: number) {
@@ -115,13 +118,21 @@ export function AgentPage() {
               <option value="auto">Auto</option>
               <option value="approve">Approve each action</option>
             </select>
+            <label className="ag-ws-toggle">
+              <input type="checkbox" checked={workspace} onChange={(e) => setWorkspace(e.target.checked)} />
+              Build/run workspace
+            </label>
             {running
               ? <button className="primary" onClick={stop}>Stop</button>
               : <button className="primary" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
                   Run agent
                 </button>}
           </div>
-          <p className="muted ag-toolnote">Tools: read_file, list_dir (read-only).</p>
+          <p className="muted ag-toolnote">
+            {workspace
+              ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
+              : 'Tools: read_file, list_dir (read-only).'}
+          </p>
           {msg && <p className="wf-msg">{msg}</p>}
         </div>
 
@@ -132,6 +143,13 @@ export function AgentPage() {
             </h3>
             <div className="ag-goal-shown">{current.goal}</div>
             {(current.steps ?? []).map((s, i) => <StepRow key={i} s={s} />)}
+            {current.status === 'await_approval' && (
+              <div className="ag-approve">
+                <span>Approve <strong>{current.steps?.[current.steps.length - 1]?.action}</strong>?</span>
+                <button className="primary" onClick={() => void approve(true)}>Approve</button>
+                <button className="ghost" onClick={() => void approve(false)}>Reject</button>
+              </div>
+            )}
             {current.answer && (
               <div className="ag-answer">
                 <h4>Answer</h4>

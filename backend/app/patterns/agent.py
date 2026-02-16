@@ -81,6 +81,12 @@ class AgentPattern(base.Pattern):
 
         catalog = _tool_catalog(allowed)
         instruction = _instruction(goal, catalog)
+        if workspace is not None:
+            instruction += (
+                "\n\nYou have a project workspace. All file paths are relative to its root "
+                "(e.g. 'main.py', 'src/app.py'); you cannot read or write outside it. "
+                "Use run_command to build, run, and test what you write."
+            )
         scratchpad: list[dict] = []
 
         for step in range(max_steps):

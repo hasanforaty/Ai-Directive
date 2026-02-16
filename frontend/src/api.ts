@@ -140,11 +140,16 @@ export const api = {
 
   // --- agent (Phase 4b) ---
   async runAgent(body: {
-    goal: string; model_id: string; mode?: string; tools?: string[]; max_steps?: number
+    goal: string; model_id: string; mode?: string; tools?: string[]; max_steps?: number; workspace?: boolean
   }): Promise<AgentSession> {
     return json<AgentSession>(await fetch('/api/agent/run', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     }))
+  },
+  async approveAgent(id: number, approved: boolean): Promise<void> {
+    await fetch(`/api/agent/${id}/approve`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ approved }),
+    })
   },
   async agentSessions(): Promise<AgentSession[]> {
     return (await json<{ sessions: AgentSession[] }>(await fetch('/api/agent/sessions'))).sessions

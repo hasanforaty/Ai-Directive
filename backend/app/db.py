@@ -475,6 +475,11 @@ def start_agent_session(goal: str, model_id: str, mode: str, workspace: str | No
         return cur.lastrowid
 
 
+def set_agent_workspace(sid: int, workspace: str) -> None:
+    with _cursor() as cur:
+        cur.execute("UPDATE agent_sessions SET workspace = ? WHERE id = ?", (workspace, sid))
+
+
 def update_agent_session(sid: int, *, status: str | None = None, steps: list[dict] | None = None) -> None:
     """Write progress mid-run so the UI can watch the agent's steps live."""
     sets, vals = [], []

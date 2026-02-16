@@ -136,6 +136,26 @@ register(Tool(
     run=_list_dir,
 ))
 
+def _run_command(params: dict, ctx: ToolContext) -> dict:
+    """Run a shell command inside the session's sandboxed workspace.
+
+    Only available with a workspace — there is no un-sandboxed command path.
+    Output is truncated so a noisy build doesn't blow up the model's context.
+    """
+    if ctx.workspace is None:
+        raise ValueError("run_command requires a workspace (build/run session)")
+    from . import sandbox  # lazy: keeps tools importable without Docker present
+    cmd = params["command"]
+    res = sandbox.run_in_sandbox(ctx.workspace, ["sh", "-c", cmd])
+    return {
+        "command": cmd,
+        "exit_code": res["exit_code"],
+        "stdout": res["stdout"][-4000:],
+        "stderr": res["stderr"][-2000:],
+        "timed_out": res["timed_out"],
+    }
+
+
 register(Tool(
     name="write_file",
     description="Write text to a file, creating parent directories as needed.",
@@ -148,5 +168,18 @@ register(Tool(
         "required": ["path", "content"],
     },
     run=_write_file,
+    mutates=True,
+))
+
+register(Tool(
+    name="run_command",
+    description="Run a shell command in the sandboxed workspace (no network). "
+                "Use for building, running, and testing code, e.g. 'python main.py' or 'npm test'.",
+    input_schema={
+        "type": "object",
+        "properties": {"command": {"type": "string", "description": "shell command to run"}},
+        "required": ["command"],
+    },
+    run=_run_command,
     mutates=True,
 ))
