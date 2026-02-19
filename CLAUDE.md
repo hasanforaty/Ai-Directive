@@ -1,0 +1,85 @@
+# AI Directive — guide for AI contributors
+
+A local-first "AI hub": chat with many models (local via Ollama + cloud via
+LiteLLM) through one window, plus richer interaction patterns (council, group
+chat), a typed workflow engine, and an autonomous agent that runs code in a
+Docker sandbox.
+
+Stack: **FastAPI + LiteLLM + Ollama** (backend), **React + Vite** (frontend),
+**SQLite** (storage), plus a **Typer CLI** (`cli/`). Orchestration is
+hand-rolled async Python — deliberately readable, not a heavy framework.
+
+## ⚠️ Prime directive: keep the docs in sync
+
+The `docs/` tree explains every part of this codebase so that you (an AI) can
+work on it safely. **These docs are a contract, not background reading:**
+
+> When you change code, update the matching doc in the **same change**. Each doc
+> declares the files it covers in an `AI-DOC` header (see below). If you edit a
+> covered file, you MUST update that doc's affected sections and bump its
+> `last-verified` date. If you add a new module/endpoint/table/component, add it
+> to the right doc. If you can't tell which doc covers a file, check the index
+> below or `docs/ARCHITECTURE.md`.
+
+Every doc begins with a header like this — read it to know its scope:
+
+```markdown
+<!-- AI-DOC
+covers: backend/app/patterns/*.py
+directive: If you change any covered file, update THIS doc in the same change.
+last-verified: 2026-06-23
+-->
+```
+
+A PostToolUse hook reminds you which doc to update when you edit a covered area;
+the reminder is a backstop, the directive above is the rule.
+
+## Documentation index
+
+| Doc | Read it when working on… |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the big picture, request/data flow, the extension seams |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | anything touching `db.py` / the SQLite schema |
+| [docs/API.md](docs/API.md) | adding/changing HTTP or SSE endpoints (`main.py`) |
+| [docs/backend/core.md](docs/backend/core.md) | `main`, `config`, `registry`, `structured`, `context`, `catalog` |
+| [docs/backend/patterns.md](docs/backend/patterns.md) | the `Pattern` interface + single/council/group/agent |
+| [docs/backend/workflow.md](docs/backend/workflow.md) | the workflow engine + scheduler |
+| [docs/backend/agent.md](docs/backend/agent.md) | the agent loop, tool registry, Docker sandbox, workspace |
+| [docs/backend/providers.md](docs/backend/providers.md) | Ollama API + library scraping |
+| [docs/frontend.md](docs/frontend.md) | the React app, API client, components |
+| [docs/cli.md](docs/cli.md) | the `aidir` CLI |
+| [docs/STATUS.md](docs/STATUS.md) | historical knowledge dump (not auto-maintained) |
+
+## Run / build / test
+
+```bash
+./dev.sh                       # backend :8000 + frontend :5173
+# or separately:
+cd backend  && uv run uvicorn app.main:app --port 8000 --reload
+cd frontend && npm run dev
+# Ollama (local models): /opt/homebrew/opt/ollama/bin/ollama serve
+```
+
+- **Frontend typecheck + build:** `cd frontend && npm run build` (runs `tsc -b`).
+- **Backend import check:** `cd backend && uv run python -c "import app.main"`.
+- There is no automated test suite yet — verify changes by running the app and
+  exercising the affected endpoint/page. The dev servers are often already
+  running; restart and re-check health (`GET /api/health`) if unsure.
+
+## Conventions
+
+- **A "pattern" is a plugin.** New interaction concepts go in
+  `backend/app/patterns/` implementing the `Pattern` interface and are
+  registered in `patterns/__init__.py`. Don't restructure to add one.
+- **`structured.complete_json` is the reliability core** — schema-constrain →
+  validate → retry. Reuse it for any "model must return well-formed X" need
+  (workflow steps, agent tool selection). Don't hand-roll JSON parsing.
+- **All tools live in `tools.py`** (one registry shared by workflows + agent).
+  Add a tool there, not inline.
+- **Agent-written code is always sandboxed** (`sandbox.py`, Docker, no network).
+  Never run model-produced code on the host.
+- **Keep orchestration explicit and readable** — the owner is learning the
+  patterns by reading them.
+- **Commits:** do not add self-attribution / co-author trailers / AI mentions.
+- When working with Claude/Anthropic models or the API, consult the `claude-api`
+  reference rather than guessing model ids or limits.
