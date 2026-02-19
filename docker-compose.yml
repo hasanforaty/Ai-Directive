@@ -23,7 +23,9 @@ services:
       - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
       - ALLOWED_ORIGINS=http://localhost:8080
       # Folders the in-app file picker may browse (the mounted ones).
-      - BROWSE_ROOTS=/imports
+      - BROWSE_ROOTS=/imports,/model-downloads
+      # Where URL-downloaded GGUFs are written (must be a writable mount, below).
+      - AIDIR_MODEL_DOWNLOADS_DIR=/model-downloads
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
@@ -34,6 +36,7 @@ services:
     volumes:
       - app_data:/app/backend/data            # persist conversations + library
       - ./imports:/imports:ro                 # drop .gguf files here to import them
+      - ./model-downloads:/model-downloads    # URL-downloaded GGUFs land here (writable)
     restart: unless-stopped
 
   ollama:

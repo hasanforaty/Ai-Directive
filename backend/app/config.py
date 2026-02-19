@@ -46,6 +46,13 @@ SANDBOX_CODE_STEP = os.getenv("AIDIR_SANDBOX_CODE_STEP", "0") == "1"
 # Where agent build/run workspaces live (one folder per session).
 WORKSPACES_DIR = Path(os.getenv("AIDIR_WORKSPACES_DIR", str(BACKEND_DIR.parent / "workspaces")))
 
+# Where GGUFs downloaded from a URL are saved before being imported into Ollama.
+# A plain, movable folder (like ./models) — back it up or relocate it freely.
+# In Docker this must be a WRITABLE mount (unlike ./imports which is read-only).
+MODEL_DOWNLOADS_DIR = Path(
+    os.getenv("AIDIR_MODEL_DOWNLOADS_DIR", str(BACKEND_DIR.parent / "model-downloads"))
+)
+
 
 def browse_roots() -> list[Path]:
     """Folders the in-app file picker may browse (the backend's filesystem).

@@ -139,6 +139,69 @@ async def _aiter_file(path: Path, chunk: int = 1 << 20) -> AsyncIterator[bytes]:
         await asyncio.to_thread(f.close)
 
 
+def _filename_from_url(url: str) -> str:
+    """Best-effort filename for a download URL (last path segment, no query)."""
+    name = url.split("?")[0].split("#")[0].rstrip("/").split("/")[-1]
+    return name or "download.gguf"
+
+
+def _gb(n: int) -> str:
+    return f"{n / 1_000_000_000:.1f}GB"
+
+
+async def download_models(name: str, urls: list[str], dest_dir: Path) -> AsyncIterator[dict]:
+    """Download one or more GGUFs from URLs, then import them as a single model.
+
+    Each URL is streamed to `dest_dir` (resuming/skipping a file already fully
+    present), with byte progress yielded as {status, completed, total}. Once all
+    files are on disk we hand off to import_gguf — so a vision model's language
+    GGUF plus its mmproj projector GGUF (two URLs) imports as one working model.
+    Yields progress dicts ({status,...} or {error}).
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    paths: list[str] = []
+    try:
+        # follow_redirects: HuggingFace 'resolve' URLs redirect to a CDN.
+        async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
+            for url in urls:
+                fname = _filename_from_url(url)
+                if not fname.lower().endswith(".gguf"):
+                    yield {"error": f"URL doesn't point to a .gguf file: {fname}"}
+                    return
+                dest = dest_dir / fname
+                async with client.stream("GET", url) as resp:
+                    if resp.status_code != 200:
+                        yield {"error": f"Download failed for {fname} (HTTP {resp.status_code}). "
+                                        f"Check the URL — gated/private repos need auth."}
+                        return
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    # Skip a file already fully downloaded (same size on disk).
+                    if dest.is_file() and total and dest.stat().st_size == total:
+                        yield {"status": f"{fname} already downloaded — skipping", "completed": total, "total": total}
+                        paths.append(str(dest))
+                        continue
+                    f = await asyncio.to_thread(open, dest, "wb")
+                    completed, last_pct = 0, -1
+                    try:
+                        async for chunk in resp.aiter_bytes(1 << 20):
+                            await asyncio.to_thread(f.write, chunk)
+                            completed += len(chunk)
+                            pct = int(completed * 100 / total) if total else -1
+                            if pct != last_pct:  # throttle: only emit on a % change
+                                last_pct = pct
+                                bar = f"{pct}% ({_gb(completed)}/{_gb(total)})" if total else _gb(completed)
+                                yield {"status": f"downloading {fname}… {bar}",
+                                       "completed": completed, "total": total}
+                    finally:
+                        await asyncio.to_thread(f.close)
+                paths.append(str(dest))
+        # All files local — register them with Ollama via the existing importer.
+        async for ev in import_gguf(name, paths):
+            yield ev
+    except Exception as exc:
+        yield {"error": str(exc)}
+
+
 async def import_gguf(name: str, paths: list[str]) -> AsyncIterator[dict]:
     """Register one or more local .gguf files as a single model in Ollama.
 

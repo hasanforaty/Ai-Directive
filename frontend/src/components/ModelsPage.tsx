@@ -32,6 +32,12 @@ export function ModelsPage({ onChanged }: Props) {
   const [importing, setImporting] = useState(false)
   const [importStatus, setImportStatus] = useState<string | null>(null)
 
+  const [dlName, setDlName] = useState('')
+  const [dlUrl, setDlUrl] = useState('')
+  const [dlProjUrl, setDlProjUrl] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [dlStatus, setDlStatus] = useState<string | null>(null)
+
   async function load() { setLib(await api.library()) }
   useEffect(() => { void load() }, [])
 
@@ -114,6 +120,31 @@ export function ModelsPage({ onChanged }: Props) {
         await api.addToLibrary({ name }) // put the imported model in the list
         setNotice({ kind: 'success', text: `Imported ${name}.` })
         setImportName(''); setImportPath('')
+        await load(); onChanged()
+      }
+    }
+  }
+
+  async function runDownload() {
+    const name = dlName.trim()
+    const url = dlUrl.trim()
+    const projUrl = dlProjUrl.trim() || null
+    if (!name || !url) return
+    setDownloading(true); setDlStatus('starting…'); setNotice(null)
+    let errored = false
+    try {
+      await api.streamDownload(name, url, projUrl, (ev) => {
+        if (ev.type === 'progress') setDlStatus(ev.status ?? 'working…')
+        else if (ev.type === 'error') { errored = true; setNotice({ kind: 'error', text: ev.text ?? 'Download failed.' }) }
+      })
+    } catch (e) {
+      errored = true; setNotice({ kind: 'error', text: (e as Error).message })
+    } finally {
+      setDownloading(false); setDlStatus(null)
+      if (!errored) {
+        await api.addToLibrary({ name }) // put the downloaded model in the list
+        setNotice({ kind: 'success', text: `Downloaded ${name}.` })
+        setDlName(''); setDlUrl(''); setDlProjUrl('')
         await load(); onChanged()
       }
     }
@@ -211,6 +242,26 @@ export function ModelsPage({ onChanged }: Props) {
               {importStatus
                 ? importStatus
                 : 'To fill a model already in your list, pick its exact name (e.g. qwen2.5-coder:7b) — otherwise you get a separate entry.'}
+            </p>
+          </div>
+
+          <div className="import-block">
+            <div className="import-title">Or download a .gguf from a URL</div>
+            <div className="import-row">
+              <input value={dlName} placeholder="Name it, or pick an existing model" list="lib-model-names"
+                onChange={(e) => setDlName(e.target.value)} />
+              <input value={dlUrl} placeholder="GGUF URL (e.g. https://huggingface.co/…/model.Q4_K_M.gguf)"
+                onChange={(e) => setDlUrl(e.target.value)} />
+              <input value={dlProjUrl} placeholder="Vision projector mmproj .gguf URL (optional)"
+                onChange={(e) => setDlProjUrl(e.target.value)} />
+              <button onClick={runDownload} disabled={downloading || !dlName.trim() || !dlUrl.trim()}>
+                {downloading ? 'Downloading…' : 'Download'}
+              </button>
+            </div>
+            <p className="pull-hint muted">
+              {dlStatus
+                ? dlStatus
+                : 'Fetched to the model-downloads folder, then imported. On HuggingFace use the “Copy download link” (a /resolve/ URL). Gated/private repos need auth.'}
             </p>
           </div>
         </div>
