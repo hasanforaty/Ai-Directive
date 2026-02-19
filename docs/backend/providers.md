@@ -1,0 +1,42 @@
+<!-- AI-DOC
+covers: backend/app/providers/*.py
+directive: If you add a provider or change how models are listed/pulled/imported
+           /discovered, update this file in the same change.
+last-verified: 2026-06-23
+-->
+
+# Providers
+
+Adapters to the outside model world. Cloud models go through LiteLLM directly
+(see `registry.py`); these modules cover local Ollama and model discovery.
+
+## ollama.py — the local daemon
+Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
+- `list_local_models()` / `installed()` — installed models + sizes; `is_reachable()`.
+- `pull(name)` — async-iterates pull progress (streamed to the UI as SSE).
+- `delete(name)`, `show(name)` — uninstall / fetch metadata (used to backfill
+  params/family after install).
+- `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into the
+  movable downloads folder, then register them (async progress).
+- `import_gguf(name, paths)` — hash a local `.gguf` (+ optional mmproj for vision)
+  into an Ollama blob and `create` the model — works even with a remote Ollama.
+
+## ollama_library.py — official library discovery
+Scrapes **ollama.com/library** (BeautifulSoup, defensive) because Ollama has no
+metadata API. `search(query)`, `popular()`, `fetch_model(name)` (per-model page
+enrichment). Parses both first-party (`/library/<name>`) and community
+(`/<user>/<model>`) entries. `infer_family` / `_caps_from_text` derive
+family/capability tags. This is the real source for models newer than the
+hardcoded `catalog.py`.
+
+## huggingface.py — GGUF discovery
+`search_gguf(query)` finds GGUF-bearing HF repos (most-downloaded first);
+`list_gguf_files(repo)` lists a repo's `.gguf` files with sizes, detected quant,
+mmproj flag, and a ready download URL each. Feeds the "import from URL" flow
+(`/api/models/download`). Surfaced via `/api/models/hf/*`.
+
+## Adding a provider
+Keep the same shape: an async module that returns plain dicts/lists; expose it
+through a `main.py` endpoint; never leak provider-specific kwargs outside
+`registry.resolve` (for chat) or the provider module (for management). Update
+this doc.

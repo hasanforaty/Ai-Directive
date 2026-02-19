@@ -1,0 +1,68 @@
+<!-- AI-DOC
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py
+directive: If you change the agent loop, the tool registry, or the sandbox,
+           update this file in the same change. Multi-agent work lands here.
+last-verified: 2026-06-23
+-->
+
+# Agent loop, tools, and sandbox (Phase 4)
+
+An autonomous agent that reasons, picks a tool, runs it, observes the result,
+and repeats until it finishes — reusing the same reliability + event plumbing as
+everything else.
+
+## The loop (`patterns/agent.py`)
+`AgentPattern` (id `agent`) is a normal `Pattern`. Each turn it calls
+`structured.complete_json` with a fixed `DECISION_SCHEMA`
+(`{thought, action, action_input}`), so the chosen `action` is always a known
+tool name or `finish` and the args are shaped right — reliable even on small
+local models. It emits `StreamEvent`s the existing SSE/UI render:
+- `status` phases: `thinking` → `action` → (`await_approval`) → `observation`,
+- `finish` → `token` (the answer) + `done`; failures → `error`.
+
+Guards: `MAX_STEPS` (12) and `MAX_SECONDS` (600) caps. Unknown tool / invalid
+args / rejected approval all become an `observation` fed back so the agent can
+adapt rather than crash.
+
+`req.options`: `goal`, `tools` (allowed names), `mode` (`auto`|`approve`),
+`workspace` (a `Path` or `None`), `approver` (async fn, set by the API),
+`max_steps`, `max_seconds`.
+
+## Tools (`tools.py`)
+One registry shared by the agent **and** the workflow `tool` step.
+```python
+@dataclass
+class Tool: name; description; input_schema; run; mutates=False
+@dataclass
+class ToolContext: data=None; workspace: Path|None=None
+```
+`run(params, ctx)` returns a JSON dict. `input_schema` describes the tool to the
+model and validates the agent's call. `mutates=True` marks write/exec tools
+(gated by approve mode). `_resolve_in(workspace, path)` confines file paths to
+the workspace (rejects `..`/absolute escapes) — the guard against agent code
+escaping. Built-ins: `read_file`, `list_dir`, `write_file` (mutates),
+`run_command` (mutates, sandbox-only).
+
+## Sandbox (`sandbox.py`)
+`run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a
+command in a throwaway container: `--network none`, `--read-only` root +
+`--tmpfs /tmp`, CPU/memory/pid caps, only the workspace mounted at `/work`.
+Returns `{exit_code, stdout, stderr, duration, timed_out}`; raises only if
+Docker is unavailable (`available()` caches the check). `run_python_step` wraps
+the workflow `code` step. **The backend's API keys are never passed in (no `-e`),
+so they're invisible to sandboxed code.**
+
+## Workspace + approval (wired in `main.py`)
+`POST /api/agent/run` with `workspace:true` makes a folder under
+`config.WORKSPACES_DIR/<session id>`, confines file tools to it, and enables
+`write_file`/`run_command`. In `approve` mode each mutating call emits
+`await_approval` and blocks on an `asyncio.Future` in `_agent_pending[sid]` until
+`POST /api/agent/{id}/approve` resolves it (reject → fed back as an observation).
+Sessions/steps persist in `agent_sessions` (see [DATA_MODEL.md](../DATA_MODEL.md)).
+
+## Extending
+- **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's
+  instantly available to both the agent and the workflow tool step.
+- **Multi-agent:** the planned `delegate` tool spawns another `AgentPattern` loop
+  in the *same* workspace; a `team` pattern coordinates roles. Keep depth caps to
+  avoid unbounded spawning. Update this doc when it lands.

@@ -1,0 +1,60 @@
+<!-- AI-DOC
+covers: backend/app/db.py
+directive: If you add/alter a table or a db.py helper, update this file in the
+           same change — keep the table list, columns, and notes accurate.
+last-verified: 2026-06-23
+-->
+
+# Data model
+
+One SQLite file at `backend/app/data/app.db` (`config.DB_PATH`). All access goes
+through `db.py` — a thin function-per-query layer, no ORM. `init_db()` runs every
+startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns are
+stored as `TEXT` and (de)serialized in the helpers.
+
+> **Migrations:** there is no migration tool. New columns are added by editing
+> the `CREATE TABLE` and relying on fresh installs, or by a manual `ALTER`.
+> Adding a brand-new table is safe (the `IF NOT EXISTS` create picks it up).
+
+## Tables
+
+### conversations
+A chat/council/group thread. `kind` (`chat` | `council` | `group`) keeps each
+page's history separate. `summary` + `summary_through` hold the rolling summary
+(see `context.py`): `summary_through` is the last message id already folded in.
+
+### messages
+One turn. `role` (user/assistant), `content`, `model_id` (which model produced
+it), and `meta` (JSON) — for council turns `meta` stores the full panel so the
+turn can be re-expanded later. Cascades on conversation delete.
+
+### settings
+Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and
+`library_seeded_names` (which catalog entries have been seeded — see
+`seed_library`, so user removals aren't resurrected on upgrade).
+
+### workflows / workflow_steps / workflow_runs
+A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map,
+`config` JSON, `output_schema` JSON) and a cron `schedule`. Each execution is a
+`workflow_runs` row; `log` is the JSON per-step record the UI polls
+(`{label,type,input,output,error,status,started_at,duration}`). Status:
+running | ok | error | cancelled.
+
+### schemas
+Reusable JSON schemas for workflow step output (the schema library). `schema` is
+the JSON-Schema text.
+
+### agent_sessions
+One agent run (Phase 4). Columns: `goal`, `model_id`, `mode` (auto|approve),
+`workspace` (build/run folder path, or NULL), `status`
+(running|await_approval|ok|error|cancelled), `steps` (JSON list of
+`{step,thought,action,action_input,observation,status}`), `answer`, `error`,
+timestamps. **Design note:** steps are one JSON column (mirroring
+`workflow_runs.log`), not a separate `agent_steps` table — simpler and the UI
+treats it the same way. If multi-agent needs parent/child links, add a
+`parent_id` column here.
+
+### library
+The persistent, user-editable model list for the "Add AI" page. Seeded once from
+`catalog.CATALOG`; `source` is `seed` | `user`. Columns mirror a catalog entry
+(name, label, params, size_gb, min_ram_gb, family, tags JSON, description).

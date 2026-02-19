@@ -1,0 +1,76 @@
+<!-- AI-DOC
+covers: backend/app/main.py (all @app routes)
+directive: If you add, remove, or change an endpoint (path, method, body, or
+           response shape), update this table in the same change.
+last-verified: 2026-06-23
+-->
+
+# HTTP / SSE API
+
+All routes are defined in `backend/app/main.py` and prefixed `/api`. Request
+bodies are Pydantic models in the same file. Two streaming styles:
+**SSE** (`text/event-stream`, frames are `data: {json}\n\n`) and **background +
+poll** (POST starts a task and returns a record; the client polls a GET).
+
+## Meta / models
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | liveness + ollama reachability |
+| GET | `/api/models` | local + cloud models with availability |
+| GET | `/api/patterns` | registered interaction patterns |
+| GET | `/api/settings` · PUT | view / set the Ollama host |
+
+## Model library ("Add AI" page)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/library` | the editable list + install state + fit verdict |
+| POST | `/api/library/add` · `/api/library/forget` | add (no download) / remove from list |
+| GET | `/api/library/search?q=` · `/api/library/popular` | scrape ollama.com/library |
+| GET | `/api/models/hf/search` · `/api/models/hf/files` | Hugging Face GGUF discovery |
+| POST | `/api/models/pull` | **SSE** Ollama pull progress |
+| POST | `/api/models/remove` | uninstall weights |
+| POST | `/api/models/import` | **SSE** import a local `.gguf` (+ optional mmproj) |
+| POST | `/api/models/download` | **SSE** download GGUF(s) from URL then import |
+
+## Filesystem picker
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/fs/roots` | browsable roots (`config.browse_roots`) |
+| GET | `/api/fs/list?path=&dirs_only=&ext=` | list a dir (confined to roots) |
+
+## Chat
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/conversations?kind=` · POST | list / create |
+| GET | `/api/conversations/{id}` · DELETE | fetch (with messages) / delete |
+| POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
+| POST | `/api/complete` | stateless completion for the CLI |
+
+`/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
+judge?, participants?}`. The event stream carries `{type, source, text, data}`
+per `StreamEvent`.
+
+## Workflows
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/api/workflows` | list / create |
+| GET/PUT/DELETE | `/api/workflows/{id}` | fetch / save / delete |
+| POST | `/api/workflows/{id}/run` | start a background run, returns the run record |
+| GET | `/api/workflows/{id}/runs` | run history |
+| GET/DELETE | `/api/runs/{run_id}` | poll a run / delete it |
+| POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run |
+| GET/POST | `/api/schemas` · DELETE `/{id}` | reusable schema library |
+
+## Agent (Phase 4)
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/agent/run` | start a background agent session, returns the record |
+| GET | `/api/agent/sessions` | session history |
+| GET | `/api/agent/{id}` | poll one session (status + steps + answer) |
+| GET | `/api/agent/{id}/files` | files the agent produced in its workspace |
+| POST | `/api/agent/{id}/approve` | `{approved}` — resume an approve-mode pause |
+| POST | `/api/agent/{id}/cancel` · DELETE | cancel / delete |
+
+`/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
+workspace=false}`. With `workspace:true` the agent gets a sandboxed folder plus
+`write_file`/`run_command`; otherwise read-only tools.

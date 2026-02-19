@@ -1,0 +1,63 @@
+<!-- AI-DOC
+covers: backend/app/patterns/*.py
+directive: If you add/change a pattern or the Pattern interface, update this file
+           in the same change (the contract, the pattern list, the "how to add
+           one" steps). Register new patterns in patterns/__init__.py.
+last-verified: 2026-06-23
+-->
+
+# Patterns
+
+A **pattern** is one interaction concept. It is the main extension seam: adding
+a concept is a new file here + one line in `__init__.py`, not a refactor.
+
+## The contract (`base.py`)
+```python
+@dataclass
+class ChatRequest:
+    messages: list[dict]   # [{role, content}] history
+    model_id: str          # primary model
+    options: dict          # pattern-specific extras
+
+@dataclass
+class StreamEvent:
+    type: Literal["token","done","error","status"]
+    source: str = "assistant"   # who produced it: model id / "judge" / "agent"
+    text: str = ""
+    data: dict = {}
+
+class Pattern(ABC):
+    id: str; name: str; description: str
+    def stream(self, req: ChatRequest) -> AsyncIterator[StreamEvent]: ...
+```
+`main.chat` accumulates `token` text per `source`; `status` signals structural
+changes (council phase, agent step); `done`/`error` end a source's turn. The
+frontend renders this event shape generically, so new patterns need no UI
+plumbing for the stream itself.
+
+## Registry (`__init__.py`)
+`PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
+GroupChatPattern(), AgentPattern()]}`. `get_pattern(id)` / `list_patterns()`.
+
+## The patterns
+- **single_chat.py** — stream one model's reply. The base everything reuses;
+  also sets `litellm.drop_params` / `suppress_debug_info`.
+- **council.py** — N members answer in parallel (streamed through an
+  `asyncio.Queue`, tagged by model id), then a judge model synthesizes the best
+  answer. Anti-hallucination via agreement. `options={members, judge}`.
+- **group_chat.py** — AIs take turns in one thread; each sees what others said
+  *this round* and is told to address them by name. `options={participants,
+  transcript}`.
+- **agent.py** — the ReAct loop (reason → act → observe). Big enough to have its
+  own doc: [agent.md](agent.md).
+
+## How to add a pattern
+1. New file `patterns/<id>.py` with a `Pattern` subclass; `stream()` yields
+   `StreamEvent`s.
+2. Reuse `registry.resolve` for model calls and `structured.complete_json` if it
+   must return structured data.
+3. Add it to `PATTERNS` in `__init__.py`.
+4. If it needs new request fields, extend `ChatBody` in `main.py` and pass them
+   via `options`; persist results in `main.chat` if it's a chat-style turn.
+5. Add a nav entry + rendering in the frontend (see [frontend.md](../frontend.md)).
+6. Update this doc.
