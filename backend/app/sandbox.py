@@ -24,6 +24,8 @@ from pathlib import Path
 from . import config
 
 _available: bool | None = None
+_default_image: str | None = None
+DATA_IMAGE = "aidir-sandbox"  # built from sandbox/Dockerfile: pandas/numpy/matplotlib/scipy
 
 
 def available() -> bool:
@@ -39,6 +41,32 @@ def available() -> bool:
     return _available
 
 
+def _image_exists(name: str) -> bool:
+    try:
+        return subprocess.run(["docker", "image", "inspect", name],
+                              capture_output=True, timeout=8).returncode == 0
+    except Exception:
+        return False
+
+
+def default_image() -> str:
+    """Which image to run when a caller doesn't specify one.
+
+    An explicit AIDIR_SANDBOX_IMAGE always wins. Otherwise, if the data-capable
+    `aidir-sandbox` image has been built (sandbox/build.sh) prefer it so data
+    analysis works out of the box; else fall back to the slim default.
+    """
+    global _default_image
+    if _default_image is None:
+        if config.SANDBOX_IMAGE != "python:3.11-slim":
+            _default_image = config.SANDBOX_IMAGE
+        elif _image_exists(DATA_IMAGE):
+            _default_image = DATA_IMAGE
+        else:
+            _default_image = config.SANDBOX_IMAGE
+    return _default_image
+
+
 def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None) -> list[str]:
     return [
         "docker", "run", "--rm", "--interactive",
@@ -50,7 +78,7 @@ def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None
         "--read-only", "--tmpfs", "/tmp",
         "--volume", f"{mount.resolve()}:/work:rw",
         "--workdir", "/work",
-        image or config.SANDBOX_IMAGE,
+        image or default_image(),
         *cmd,
     ]
 

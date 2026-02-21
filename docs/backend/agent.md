@@ -52,6 +52,12 @@ Docker is unavailable (`available()` caches the check). `run_python_step` wraps
 the workflow `code` step. **The backend's API keys are never passed in (no `-e`),
 so they're invisible to sandboxed code.**
 
+`default_image()` chooses the image when a caller passes none: an explicit
+`AIDIR_SANDBOX_IMAGE` wins; otherwise the data-capable `aidir-sandbox`
+(`DATA_IMAGE`, built from `sandbox/Dockerfile` = pandas/numpy/matplotlib/scipy)
+if it exists locally; else slim `python:3.11-slim`. Build it with
+`sandbox/build.sh` so the data-analysis agent has pandas offline.
+
 ## Workspace + approval (wired in `main.py`)
 `POST /api/agent/run` with `workspace:true` makes a folder under
 `config.WORKSPACES_DIR/<session id>`, confines file tools to it, and enables
