@@ -35,6 +35,31 @@ MAX_SECONDS = 600    # wall-clock cap across the whole run
 MAX_DEPTH = 2        # how deep delegation can nest (lead=0)
 
 
+async def run_and_collect(req: ChatRequest) -> dict:
+    """Run one agent loop to completion and collect {answer, steps}.
+
+    Shared by delegation (a lead's `delegate` step) and the team pattern (each
+    member's turn). Folds the loop's StreamEvents into a compact step list +
+    final answer — the same shape the API persists.
+    """
+    steps: list[dict] = []
+    answer_parts: list[str] = []
+    cur: dict | None = None
+    async for ev in AgentPattern().stream(req):
+        d = ev.data or {}
+        phase = d.get("phase")
+        if ev.type == "status" and phase == "action" and d.get("action") != "finish":
+            cur = {"action": d.get("action"), "action_input": d.get("action_input"),
+                   "thought": ev.text, "status": "running"}
+            steps.append(cur)
+        elif ev.type == "status" and phase == "observation" and cur is not None:
+            res = d.get("result") or {}
+            cur["status"] = "error" if isinstance(res, dict) and res.get("error") else "done"
+        elif ev.type == "token":
+            answer_parts.append(ev.text)
+    return {"answer": "".join(answer_parts).strip(), "steps": steps}
+
+
 DECISION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -207,19 +232,5 @@ class AgentPattern(base.Pattern):
             "approver": approver, "depth": depth, "max_depth": int(parent.options.get("max_depth", MAX_DEPTH)),
             "max_steps": max_steps, "max_seconds": max_seconds,
         })
-        steps: list[dict] = []
-        answer_parts: list[str] = []
-        cur: dict | None = None
-        async for ev in self.stream(sub_req):
-            d = ev.data or {}
-            phase = d.get("phase")
-            if ev.type == "status" and phase == "action" and d.get("action") != "finish":
-                cur = {"action": d.get("action"), "action_input": d.get("action_input"),
-                       "thought": ev.text, "status": "running"}
-                steps.append(cur)
-            elif ev.type == "status" and phase == "observation" and cur is not None:
-                res = d.get("result") or {}
-                cur["status"] = "error" if isinstance(res, dict) and res.get("error") else "done"
-            elif ev.type == "token":
-                answer_parts.append(ev.text)
-        return {"role": role.name, "answer": "".join(answer_parts).strip(), "steps": steps}
+        result = await run_and_collect(sub_req)
+        return {"role": role.name, **result}

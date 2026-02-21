@@ -37,7 +37,8 @@ plumbing for the stream itself.
 
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
-GroupChatPattern(), AgentPattern()]}`. `get_pattern(id)` / `list_patterns()`.
+GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
+`list_patterns()`.
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
@@ -50,6 +51,12 @@ GroupChatPattern(), AgentPattern()]}`. `get_pattern(id)` / `list_patterns()`.
   transcript}`.
 - **agent.py** — the ReAct loop (reason → act → observe). Big enough to have its
   own doc: [agent.md](agent.md).
+- **team.py** — multi-agent Phase B: a role pipeline (planner → coder ↔ reviewer
+  → tester) over one shared workspace. Each member is an `AgentPattern` sub-loop
+  via `agent.run_and_collect`; a `structured.complete_json` verdict drives the
+  bounded review loop. Emits the same event shape as a delegate step, so it
+  reuses `/api/agent/run` + the Agent UI (run with `team:true`). See
+  [agent.md](agent.md) for delegation (Phase A) and the shared collector.
 
 ## How to add a pattern
 1. New file `patterns/<id>.py` with a `Pattern` subclass; `stream()` yields

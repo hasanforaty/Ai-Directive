@@ -72,6 +72,8 @@ per `StreamEvent`.
 | POST | `/api/agent/{id}/cancel` · DELETE | cancel / delete |
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
-workspace=false}`. With `workspace:true` the agent gets a sandboxed folder plus
-`write_file`/`run_command`; otherwise read-only tools. Both default sets include
-`delegate` (multi-agent: spawn a role sub-agent — see docs/backend/agent.md).
+workspace=false, team=false}`. With `workspace:true` the agent gets a sandboxed
+folder plus `write_file`/`run_command`; otherwise read-only tools. Both default
+sets include `delegate` (spawn a role sub-agent). `team:true` runs the role
+pipeline (planner→coder→reviewer→tester) instead of a single agent and forces a
+workspace — see docs/backend/agent.md.

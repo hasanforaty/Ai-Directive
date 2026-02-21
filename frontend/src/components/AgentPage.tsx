@@ -11,8 +11,9 @@ interface SubResult { role?: string; answer?: string; steps?: { action: string; 
 function StepRow({ s }: { s: AgentStep }) {
   const obs = s.observation as Record<string, unknown> | undefined
   const isErr = s.status === 'error'
-  // A delegate step's observation nests a sub-agent's result — render it specially.
-  const sub = s.action === 'delegate' ? (obs as SubResult | undefined) : undefined
+  // A delegate step or a team member's step nests a sub-agent result
+  // ({role, answer, steps}) — render it specially.
+  const sub = obs && 'role' in obs && 'steps' in obs ? (obs as SubResult) : undefined
   return (
     <div className={`wf-run-step run-${s.status}`}>
       <div className="run-badge">
@@ -45,6 +46,7 @@ export function AgentPage() {
   const [goal, setGoal] = useState('')
   const [mode, setMode] = useState<'auto' | 'approve'>('auto')
   const [workspace, setWorkspace] = useState(false)
+  const [team, setTeam] = useState(false)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [current, setCurrent] = useState<AgentSession | null>(null)
   const [files, setFiles] = useState<{ path: string; size: number }[]>([])
@@ -73,7 +75,7 @@ export function AgentPage() {
     if (!goal.trim() || !modelId) return
     setBusy(true); setMsg(null); setCurrent(null)
     try {
-      let s = await api.runAgent({ goal, model_id: modelId, mode, workspace })
+      let s = await api.runAgent({ goal, model_id: modelId, mode, workspace: workspace || team, team })
       setCurrent(s)
       while (s.status === 'running' || s.status === 'await_approval') {
         await new Promise((r) => setTimeout(r, 1500))
@@ -144,19 +146,25 @@ export function AgentPage() {
               <option value="approve">Approve each action</option>
             </select>
             <label className="ag-ws-toggle">
-              <input type="checkbox" checked={workspace} onChange={(e) => setWorkspace(e.target.checked)} />
+              <input type="checkbox" checked={workspace} disabled={team} onChange={(e) => setWorkspace(e.target.checked)} />
               Build/run workspace
+            </label>
+            <label className="ag-ws-toggle">
+              <input type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} />
+              Team (plan→code→review→test)
             </label>
             {running
               ? <button className="primary" onClick={stop}>Stop</button>
               : <button className="primary" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
-                  Run agent
+                  {team ? 'Run team' : 'Run agent'}
                 </button>}
           </div>
           <p className="muted ag-toolnote">
-            {workspace
-              ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
-              : 'Tools: read_file, list_dir (read-only).'}
+            {team
+              ? 'Team: planner → coder → reviewer → tester, each a role agent sharing one sandboxed workspace.'
+              : workspace
+                ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
+                : 'Tools: read_file, list_dir (read-only). The agent can also delegate to a role.'}
           </p>
           {msg && <p className="wf-msg">{msg}</p>}
         </div>

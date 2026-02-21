@@ -72,7 +72,21 @@ mutations still pause for approval), and `depth+1`. It returns
 `{role, answer, steps}` as the delegate step's observation — sub-steps are nested
 in that observation, not the parent log. `MAX_DEPTH` (2) caps nesting. Delegation
 is enabled by including `delegate` in the agent's tool list (the API adds it by
-default). The structured team pipeline is Phase B (`patterns/team.py`).
+default).
+
+`run_and_collect(req)` (module function) runs one agent loop to completion and
+returns `{answer, steps}` — shared by `_run_subagent` (delegation) and the
+team pattern (each member's turn).
+
+## Multi-agent: team pipeline (Phase B)
+`patterns/team.py` (`TeamPattern`, id `team`) runs a fixed role pipeline —
+planner → (coder ↔ reviewer)×rounds → tester → summary — over one shared
+workspace, threading each member's answer into the next member's prompt. Each
+member is an `AgentPattern` sub-loop via `run_and_collect`; after each review a
+`structured.complete_json` verdict (`APPROVE_SCHEMA`) decides whether to loop
+(bounded by `max_rounds`). It emits the same `{role, answer, steps}` observation
+shape as a delegate step, so `/api/agent/run` (with `team:true`, which forces a
+workspace) and the Agent UI render it unchanged.
 
 ## Extending
 - **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's

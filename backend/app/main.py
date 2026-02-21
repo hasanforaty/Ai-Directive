@@ -132,6 +132,7 @@ class AgentRunBody(BaseModel):
     tools: list[str] | None = None           # allowed tool names (default depends on workspace)
     max_steps: int = 12
     workspace: bool = False                  # create a sandboxed build/run workspace
+    team: bool = False                       # run the role-pipeline team pattern instead of a single agent
 
 
 class ApprovalBody(BaseModel):
@@ -476,7 +477,10 @@ async def agent_run(body: AgentRunBody) -> dict:
     persisted step log the UI watches live. In approve mode each mutating tool
     call pauses (status 'await_approval') until POST /api/agent/{id}/approve.
     """
-    pattern = get_pattern("agent")
+    pattern = get_pattern("team" if body.team else "agent")
+    # A team always needs a shared workspace for its members to collaborate in.
+    if body.team:
+        body.workspace = True
 
     # A build/run workspace: a sandboxed folder the agent's file/command tools
     # are confined to. Without one, the agent gets read-only tools.
