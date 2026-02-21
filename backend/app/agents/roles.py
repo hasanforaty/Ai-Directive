@@ -54,6 +54,19 @@ ROLES: dict[str, Role] = {
         "Be specific and cite file names.",
         ["read_file", "list_dir"],
     ),
+    "data_analyst": Role(
+        "data_analyst",
+        "Analyze a data file (CSV) with pandas in the sandbox and chart results.",
+        "You are a data analyst. The workspace contains one or more data files. "
+        "Work iteratively: first list the files and peek at the data (e.g. write a "
+        "short Python script that prints df.head(), df.dtypes and df.shape, then run "
+        "it), then write and run pandas scripts to answer the task, reading the real "
+        "output and errors and revising until correct. pandas, numpy and matplotlib "
+        "are available; there is NO network. Save any chart as a .png file in the "
+        "workspace (matplotlib's Agg backend is set). Finish with the concrete answer "
+        "and the names of any files/charts you produced.",
+        ["read_file", "list_dir", "write_file", "run_command"],
+    ),
 }
 
 

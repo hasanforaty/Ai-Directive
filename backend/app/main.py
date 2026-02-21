@@ -15,6 +15,7 @@ Endpoints:
 
 import asyncio
 import json
+import shutil
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -133,6 +134,7 @@ class AgentRunBody(BaseModel):
     max_steps: int = 12
     workspace: bool = False                  # create a sandboxed build/run workspace
     team: bool = False                       # run the role-pipeline team pattern instead of a single agent
+    data_files: list[str] | None = None      # host paths (under browse roots) copied into the workspace
 
 
 class ApprovalBody(BaseModel):
@@ -478,8 +480,8 @@ async def agent_run(body: AgentRunBody) -> dict:
     call pauses (status 'await_approval') until POST /api/agent/{id}/approve.
     """
     pattern = get_pattern("team" if body.team else "agent")
-    # A team always needs a shared workspace for its members to collaborate in.
-    if body.team:
+    # A team — or any data-file attachment — needs a shared sandboxed workspace.
+    if body.team or body.data_files:
         body.workspace = True
 
     # A build/run workspace: a sandboxed folder the agent's file/command tools
@@ -493,6 +495,23 @@ async def agent_run(body: AgentRunBody) -> dict:
         db.update_agent_session(sid, status="running")
         db.set_agent_workspace(sid, str(workspace))
         default_tools = ["read_file", "list_dir", "write_file", "run_command", "delegate"]
+        # Copy attached data files into the workspace so the agent only ever sees
+        # them inside the sandbox. Only paths under the browse roots are allowed.
+        roots = config.browse_roots()
+        for raw in (body.data_files or []):
+            src = Path(raw).expanduser()
+            if not (src.is_file() and _within_roots(src, roots)):
+                raise HTTPException(400, f"data file not allowed or not found: {raw}")
+            shutil.copy2(src, workspace / src.name)
+
+    # When data files are attached, prime a single agent with the data_analyst
+    # role's guidance so it inspects + analyses with pandas (a team brings its
+    # own roles). The files are already in the workspace by name.
+    effective_goal = body.goal
+    if body.data_files and not body.team:
+        from .agents.roles import ROLES
+        names = ", ".join(Path(f).name for f in body.data_files)
+        effective_goal = f"{ROLES['data_analyst'].system}\n\nAttached data files: {names}\n\nTask:\n{body.goal}"
 
     async def approver(_decision: dict) -> bool:
         """Block until the user approves the pending action (resolved by the endpoint)."""
@@ -504,7 +523,7 @@ async def agent_run(body: AgentRunBody) -> dict:
             _agent_pending.pop(sid, None)
 
     req = ChatRequest(messages=[], model_id=body.model_id, options={
-        "goal": body.goal, "tools": body.tools or default_tools, "mode": body.mode,
+        "goal": effective_goal, "tools": body.tools or default_tools, "mode": body.mode,
         "max_steps": body.max_steps, "workspace": workspace, "approver": approver,
     })
 
@@ -593,6 +612,23 @@ def agent_files(sid: int) -> dict:
         if f.is_file():
             files.append({"path": str(f.relative_to(root)), "size": f.stat().st_size})
     return {"files": files}
+
+
+@app.get("/api/agent/{sid}/file")
+def agent_file(sid: int, path: str):
+    """Serve one file from an agent's workspace (e.g. a chart PNG for preview).
+
+    Confined to the session's workspace — the path can't escape it.
+    """
+    s = db.get_agent_session(sid)
+    if s is None or not s.get("workspace"):
+        raise HTTPException(404, "not found")
+    root = Path(s["workspace"]).resolve()
+    target = (root / path).resolve()
+    if target != root and root not in target.parents or not target.is_file():
+        raise HTTPException(404, "not found")
+    from fastapi.responses import FileResponse
+    return FileResponse(target)
 
 
 @app.post("/api/agent/{sid}/cancel")

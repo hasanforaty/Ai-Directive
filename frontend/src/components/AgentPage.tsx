@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { AgentSession, AgentStep, Model } from '../types'
+import { PathPicker } from './PathPicker'
 
 function short(model: string) {
   return model.split('/').pop()?.split(':')[0] ?? model
 }
+
+const isImage = (p: string) => /\.(png|jpe?g|gif|svg)$/i.test(p)
 
 interface SubResult { role?: string; answer?: string; steps?: { action: string; status: string }[] }
 
@@ -47,6 +50,8 @@ export function AgentPage() {
   const [mode, setMode] = useState<'auto' | 'approve'>('auto')
   const [workspace, setWorkspace] = useState(false)
   const [team, setTeam] = useState(false)
+  const [dataFiles, setDataFiles] = useState<string[]>([])
+  const [picking, setPicking] = useState(false)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [current, setCurrent] = useState<AgentSession | null>(null)
   const [files, setFiles] = useState<{ path: string; size: number }[]>([])
@@ -75,7 +80,11 @@ export function AgentPage() {
     if (!goal.trim() || !modelId) return
     setBusy(true); setMsg(null); setCurrent(null)
     try {
-      let s = await api.runAgent({ goal, model_id: modelId, mode, workspace: workspace || team, team })
+      let s = await api.runAgent({
+        goal, model_id: modelId, mode,
+        workspace: workspace || team || dataFiles.length > 0, team,
+        data_files: dataFiles.length ? dataFiles : undefined,
+      })
       setCurrent(s)
       while (s.status === 'running' || s.status === 'await_approval') {
         await new Promise((r) => setTimeout(r, 1500))
@@ -153,21 +162,40 @@ export function AgentPage() {
               <input type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} />
               Team (plan→code→review→test)
             </label>
+            <button className="ag-attach" onClick={() => setPicking(true)}>+ Attach data</button>
             {running
               ? <button className="primary" onClick={stop}>Stop</button>
               : <button className="primary" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
                   {team ? 'Run team' : 'Run agent'}
                 </button>}
           </div>
+          {dataFiles.length > 0 && (
+            <div className="ag-datafiles">
+              {dataFiles.map((f) => (
+                <span key={f} className="ag-chip">
+                  {f.split('/').pop()}
+                  <button onClick={() => setDataFiles(dataFiles.filter((x) => x !== f))} aria-label="remove">×</button>
+                </span>
+              ))}
+            </div>
+          )}
           <p className="muted ag-toolnote">
-            {team
-              ? 'Team: planner → coder → reviewer → tester, each a role agent sharing one sandboxed workspace.'
-              : workspace
-                ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
-                : 'Tools: read_file, list_dir (read-only). The agent can also delegate to a role.'}
+            {dataFiles.length > 0
+              ? 'Data analysis: the attached file(s) are copied into a sandboxed workspace; the agent uses pandas/matplotlib to analyze them.'
+              : team
+                ? 'Team: planner → coder → reviewer → tester, each a role agent sharing one sandboxed workspace.'
+                : workspace
+                  ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
+                  : 'Tools: read_file, list_dir (read-only). The agent can also delegate to a role.'}
           </p>
           {msg && <p className="wf-msg">{msg}</p>}
         </div>
+
+        {picking && (
+          <PathPicker mode="file" title="Attach a data file"
+            onPick={(p) => setDataFiles((d) => d.includes(p) ? d : [...d, p])}
+            onClose={() => setPicking(false)} />
+        )}
 
         {current && (
           <div className={`wf-run ${current.status}`}>
@@ -191,6 +219,14 @@ export function AgentPage() {
                     <li key={f.path}><span className="ag-file-path">{f.path}</span><span className="ag-file-size">{f.size} B</span></li>
                   ))}
                 </ul>
+                {files.filter((f) => isImage(f.path)).length > 0 && (
+                  <div className="ag-charts">
+                    {files.filter((f) => isImage(f.path)).map((f) => (
+                      <img key={f.path} className="ag-chart" alt={f.path}
+                        src={`/api/agent/${current.id}/file?path=${encodeURIComponent(f.path)}`} />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {current.answer && (

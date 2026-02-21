@@ -8,7 +8,7 @@ f=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 
 doc=""
 case "$f" in
-  */backend/app/patterns/agent.py|*/backend/app/tools.py|*/backend/app/sandbox.py) doc="docs/backend/agent.md" ;;
+  */backend/app/patterns/agent.py|*/backend/app/tools.py|*/backend/app/sandbox.py|*/backend/app/agents/*) doc="docs/backend/agent.md" ;;
   */backend/app/patterns/*.py)                                                      doc="docs/backend/patterns.md" ;;
   */backend/app/workflow.py|*/backend/app/scheduler.py)                             doc="docs/backend/workflow.md" ;;
   */backend/app/db.py)                                                              doc="docs/DATA_MODEL.md" ;;

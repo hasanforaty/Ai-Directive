@@ -68,12 +68,15 @@ per `StreamEvent`.
 | GET | `/api/agent/sessions` | session history |
 | GET | `/api/agent/{id}` | poll one session (status + steps + answer) |
 | GET | `/api/agent/{id}/files` | files the agent produced in its workspace |
+| GET | `/api/agent/{id}/file?path=` | serve one workspace file (e.g. a chart PNG), path-confined |
 | POST | `/api/agent/{id}/approve` | `{approved}` — resume an approve-mode pause |
 | POST | `/api/agent/{id}/cancel` · DELETE | cancel / delete |
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
-workspace=false, team=false}`. With `workspace:true` the agent gets a sandboxed
-folder plus `write_file`/`run_command`; otherwise read-only tools. Both default
-sets include `delegate` (spawn a role sub-agent). `team:true` runs the role
-pipeline (planner→coder→reviewer→tester) instead of a single agent and forces a
-workspace — see docs/backend/agent.md.
+workspace=false, team=false, data_files?}`. With `workspace:true` the agent gets
+a sandboxed folder plus `write_file`/`run_command`; otherwise read-only tools.
+Both default sets include `delegate` (spawn a role sub-agent). `team:true` runs
+the role pipeline (planner→coder→reviewer→tester) instead of a single agent.
+`data_files` (host paths under the browse roots) are copied into the workspace
+before the run and prime the agent with the `data_analyst` role (pandas analysis
++ charts). `team` or `data_files` both force a workspace. See docs/backend/agent.md.

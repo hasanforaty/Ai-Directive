@@ -135,6 +135,9 @@ class AgentPattern(base.Pattern):
                     req.model_id, instruction,
                     input_data={"history": scratchpad},
                     output_schema=DECISION_SCHEMA,
+                    # Writing code into action_input JSON trips small models on
+                    # escaping; give the decision a few extra repair attempts.
+                    max_retries=4,
                 )
             except Exception as exc:
                 yield StreamEvent("error", "agent", text=f"agent could not decide: {exc}")

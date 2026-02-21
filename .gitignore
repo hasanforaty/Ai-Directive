@@ -33,3 +33,4 @@ cli/dist/
 
 # Agent build/run workspaces (Phase 4)
 workspaces/
+backend/sample-data/

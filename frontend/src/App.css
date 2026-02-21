@@ -629,3 +629,12 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   font-family: ui-monospace, monospace; }
 .ag-sub-steps li.run-error { color: var(--error-text); }
 .ag-sub-answer { font-size: 13px; color: var(--text-dim); margin-top: 4px; }
+.ag-attach { background: transparent; color: var(--text-dim); border: 1px dashed var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font: inherit; }
+.ag-attach:hover { color: var(--text); border-color: var(--accent-dim); }
+.ag-datafiles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ag-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; background: var(--panel-2);
+  border-radius: 7px; padding: 3px 6px 3px 10px; font-family: ui-monospace, monospace; }
+.ag-chip button { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; }
+.ag-chip button:hover { color: var(--error-text); }
+.ag-charts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.ag-chart { max-width: 100%; width: 460px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }

@@ -94,6 +94,15 @@ member is an `AgentPattern` sub-loop via `run_and_collect`; after each review a
 shape as a delegate step, so `/api/agent/run` (with `team:true`, which forces a
 workspace) and the Agent UI render it unchanged.
 
+## Data-analysis agent
+Attaching `data_files` to `POST /api/agent/run` (host paths under the browse
+roots) copies them into the workspace and primes a single agent with the
+`data_analyst` role (in `agents/roles.py`): inspect the CSV with pandas, write +
+run analysis scripts in the sandbox, read real output/errors and iterate, and
+save charts as `.png` in the workspace. This is the build/run loop aimed at data
+— it needs the data-capable image (`default_image()` → `aidir-sandbox`). Charts
+are served by `GET /api/agent/{id}/file?path=` and previewed inline in the UI.
+
 ## Extending
 - **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's
   instantly available to both the agent and the workflow tool step.

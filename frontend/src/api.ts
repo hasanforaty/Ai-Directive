@@ -140,7 +140,7 @@ export const api = {
 
   // --- agent (Phase 4b) ---
   async runAgent(body: {
-    goal: string; model_id: string; mode?: string; tools?: string[]; max_steps?: number; workspace?: boolean; team?: boolean
+    goal: string; model_id: string; mode?: string; tools?: string[]; max_steps?: number; workspace?: boolean; team?: boolean; data_files?: string[]
   }): Promise<AgentSession> {
     return json<AgentSession>(await fetch('/api/agent/run', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
