@@ -16,8 +16,9 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
 - `pull(name)` — async-iterates pull progress (streamed to the UI as SSE).
 - `delete(name)`, `show(name)` — uninstall / fetch metadata (used to backfill
   params/family after install).
-- `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into the
-  movable downloads folder, then register them (async progress).
+- `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into a
+  per-model subfolder (`dest_dir/<model>/`, so a model + its mmproj live
+  together), then register them (async progress).
 - `import_gguf(name, paths)` — hash a local `.gguf` (+ optional mmproj for vision)
   into an Ollama blob and `create` the model — works even with a remote Ollama.
 

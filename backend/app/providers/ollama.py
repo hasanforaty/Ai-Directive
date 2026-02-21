@@ -8,6 +8,7 @@ delete) proxy Ollama's native API so the "Add AI" page can install/remove models
 import asyncio
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -149,15 +150,23 @@ def _gb(n: int) -> str:
     return f"{n / 1_000_000_000:.1f}GB"
 
 
+def _safe_dirname(name: str) -> str:
+    """A filesystem-safe folder name for a model (e.g. 'qwen2.5-coder:7b' ->
+    'qwen2.5-coder-7b'). Keeps one folder per model so its file(s) live together."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")
+    return safe or "model"
+
+
 async def download_models(name: str, urls: list[str], dest_dir: Path) -> AsyncIterator[dict]:
     """Download one or more GGUFs from URLs, then import them as a single model.
 
-    Each URL is streamed to `dest_dir` (resuming/skipping a file already fully
-    present), with byte progress yielded as {status, completed, total}. Once all
-    files are on disk we hand off to import_gguf — so a vision model's language
-    GGUF plus its mmproj projector GGUF (two URLs) imports as one working model.
-    Yields progress dicts ({status,...} or {error}).
+    Files are streamed into a per-model subfolder (`dest_dir/<model>/`), so a
+    model's language GGUF and its mmproj projector live together in one folder.
+    Each file resumes/skips if already fully present, with byte progress yielded
+    as {status, completed, total}. Once all files are on disk we hand off to
+    import_gguf. Yields progress dicts ({status,...} or {error}).
     """
+    dest_dir = dest_dir / _safe_dirname(name)
     dest_dir.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
     try:
