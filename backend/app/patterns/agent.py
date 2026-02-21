@@ -28,9 +28,11 @@ from jsonschema import ValidationError, validate
 from . import base
 from .base import ChatRequest, StreamEvent
 from .. import structured, tools
+from ..agents import roles as agent_roles
 
 MAX_STEPS = 12       # hard cap so a confused agent can't loop forever
 MAX_SECONDS = 600    # wall-clock cap across the whole run
+MAX_DEPTH = 2        # how deep delegation can nest (lead=0)
 
 
 DECISION_SCHEMA = {
@@ -50,7 +52,10 @@ def _tool_catalog(allowed: list[str]) -> str:
         t = tools.get(name)
         if not t:
             continue
-        lines.append(f"- {name}: {t.description}\n  input schema: {json.dumps(t.input_schema)}")
+        entry = f"- {name}: {t.description}\n  input schema: {json.dumps(t.input_schema)}"
+        if name == "delegate":
+            entry += "\n  roles:\n" + agent_roles.role_catalog()
+        lines.append(entry)
     lines.append('- finish: end the task. input: {"answer": "<your final answer to the user>"}')
     return "\n".join(lines)
 
@@ -81,6 +86,8 @@ class AgentPattern(base.Pattern):
         approver = opts.get("approver")
         max_steps = int(opts.get("max_steps", MAX_STEPS))
         max_seconds = float(opts.get("max_seconds", MAX_SECONDS))
+        depth = int(opts.get("depth", 0))
+        max_depth = int(opts.get("max_depth", MAX_DEPTH))
         started = time.monotonic()
 
         catalog = _tool_catalog(allowed)
@@ -139,6 +146,28 @@ class AgentPattern(base.Pattern):
                                                            "tool": action, "result": obs})
                 continue
 
+            # Delegation: spawn a sub-agent (a role) in the same workspace and
+            # use its answer as the observation. Handled here (not via tool.run)
+            # because it runs another async ReAct loop.
+            if action == "delegate":
+                if depth >= max_depth:
+                    obs = {"error": f"max delegation depth ({max_depth}) reached"}
+                else:
+                    role = agent_roles.ROLES.get(action_input.get("role", ""))
+                    if not role:
+                        obs = {"error": f"unknown role. Choose one of: {list(agent_roles.ROLES)}"}
+                    else:
+                        yield StreamEvent("status", "agent", data={
+                            "phase": "delegating", "step": step, "role": role.name,
+                            "goal": action_input.get("goal", ""), "depth": depth + 1})
+                        obs = await self._run_subagent(req, role, action_input.get("goal", ""),
+                                                       mode, workspace, approver, depth + 1,
+                                                       max_steps, max_seconds)
+                scratchpad.append({**decision, "observation": obs})
+                yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
+                                                           "tool": action, "result": obs})
+                continue
+
             # Human-in-the-loop: pause before a mutating call in approve mode.
             if tool.mutates and mode == "approve":
                 yield StreamEvent("status", "agent", data={"phase": "await_approval", "step": step,
@@ -162,3 +191,35 @@ class AgentPattern(base.Pattern):
                                                        "tool": action, "result": obs})
 
         yield StreamEvent("error", "agent", text=f"step limit reached ({max_steps}) without finishing")
+
+    async def _run_subagent(self, parent: ChatRequest, role, subgoal, mode, workspace,
+                            approver, depth, max_steps, max_seconds) -> dict:
+        """Run a role's sub-agent to completion; return {role, answer, steps}.
+
+        The sub-agent shares the workspace, mode, and approver (so its mutating
+        calls still pause for approval), but gets the role's system prompt +
+        tool set and a deeper depth. We collect its result rather than streaming
+        its steps into the parent's log; they live in this step's observation.
+        """
+        sub_goal = f"{role.system}\n\nTask: {subgoal}"
+        sub_req = ChatRequest(messages=[], model_id=parent.model_id, options={
+            "goal": sub_goal, "tools": list(role.tools), "mode": mode, "workspace": workspace,
+            "approver": approver, "depth": depth, "max_depth": int(parent.options.get("max_depth", MAX_DEPTH)),
+            "max_steps": max_steps, "max_seconds": max_seconds,
+        })
+        steps: list[dict] = []
+        answer_parts: list[str] = []
+        cur: dict | None = None
+        async for ev in self.stream(sub_req):
+            d = ev.data or {}
+            phase = d.get("phase")
+            if ev.type == "status" and phase == "action" and d.get("action") != "finish":
+                cur = {"action": d.get("action"), "action_input": d.get("action_input"),
+                       "thought": ev.text, "status": "running"}
+                steps.append(cur)
+            elif ev.type == "status" and phase == "observation" and cur is not None:
+                res = d.get("result") or {}
+                cur["status"] = "error" if isinstance(res, dict) and res.get("error") else "done"
+            elif ev.type == "token":
+                answer_parts.append(ev.text)
+        return {"role": role.name, "answer": "".join(answer_parts).strip(), "steps": steps}

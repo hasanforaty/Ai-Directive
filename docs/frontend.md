@@ -46,7 +46,7 @@ so the browser talks to one origin.
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
-| `AgentPage` | run an agent, live step timeline, approve/reject bar, workspace files, history replay |
+| `AgentPage` | run an agent, live step timeline, approve/reject bar, workspace files, history replay; renders a `delegate` step's sub-agent role + sub-steps inline |
 | `SettingsModal` | edit the Ollama host |
 
 ## Conventions

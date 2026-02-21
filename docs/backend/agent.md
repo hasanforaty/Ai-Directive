@@ -1,7 +1,7 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py
-directive: If you change the agent loop, the tool registry, or the sandbox,
-           update this file in the same change. Multi-agent work lands here.
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py
+directive: If you change the agent loop, the tool registry, the sandbox, or the
+           delegation roles, update this file in the same change.
 last-verified: 2026-06-23
 -->
 
@@ -60,9 +60,22 @@ so they're invisible to sandboxed code.**
 `POST /api/agent/{id}/approve` resolves it (reject → fed back as an observation).
 Sessions/steps persist in `agent_sessions` (see [DATA_MODEL.md](../DATA_MODEL.md)).
 
+## Multi-agent: delegation (Phase A)
+The agent can split work by delegating a sub-task to a focused **role**. Roles
+live in `agents/roles.py` (`ROLES`: name → system prompt + allowed tools:
+planner, coder, reviewer, tester, researcher). The `delegate` tool is registered
+in `tools.py` for discovery/schema (`{role, goal}`), but the agent loop
+**intercepts** `action == "delegate"` (it can't run via `tool.run` — it spawns
+another async loop): `_run_subagent` runs a fresh `AgentPattern` with the role's
+prompt + tools, the **same workspace**, the same `mode`/`approver` (so sub-agent
+mutations still pause for approval), and `depth+1`. It returns
+`{role, answer, steps}` as the delegate step's observation — sub-steps are nested
+in that observation, not the parent log. `MAX_DEPTH` (2) caps nesting. Delegation
+is enabled by including `delegate` in the agent's tool list (the API adds it by
+default). The structured team pipeline is Phase B (`patterns/team.py`).
+
 ## Extending
 - **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's
   instantly available to both the agent and the workflow tool step.
-- **Multi-agent:** the planned `delegate` tool spawns another `AgentPattern` loop
-  in the *same* workspace; a `team` pattern coordinates roles. Keep depth caps to
-  avoid unbounded spawning. Update this doc when it lands.
+- **New role:** add a `Role` to `agents/roles.ROLES`; it's immediately
+  delegatable (shown in the lead's `delegate` catalog). Update this doc.

@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import catalog, config, context, db, registry, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
-from .providers import ollama, ollama_library
+from .providers import huggingface, ollama, ollama_library
 
 
 def _host_ram_gb() -> float:
@@ -258,6 +258,18 @@ async def library_popular_endpoint() -> dict:
     return await ollama_library.popular()
 
 
+@app.get("/api/models/hf/search")
+async def hf_search_endpoint(q: str = "") -> dict:
+    """Search Hugging Face for repos that carry downloadable GGUF files."""
+    return await huggingface.search_gguf(q)
+
+
+@app.get("/api/models/hf/files")
+async def hf_files_endpoint(repo: str = "") -> dict:
+    """List a HF repo's .gguf files (sizes + ready download URLs)."""
+    return await huggingface.list_gguf_files(repo)
+
+
 # --- filesystem browser (for the in-app path picker) -----------------------
 
 def _within_roots(p: Path, roots: list[Path]) -> bool:
@@ -469,14 +481,14 @@ async def agent_run(body: AgentRunBody) -> dict:
     # A build/run workspace: a sandboxed folder the agent's file/command tools
     # are confined to. Without one, the agent gets read-only tools.
     workspace: Path | None = None
-    default_tools = ["read_file", "list_dir"]
+    default_tools = ["read_file", "list_dir", "delegate"]
     sid = db.start_agent_session(body.goal, body.model_id, body.mode)
     if body.workspace:
         workspace = config.WORKSPACES_DIR / str(sid)
         workspace.mkdir(parents=True, exist_ok=True)
         db.update_agent_session(sid, status="running")
         db.set_agent_workspace(sid, str(workspace))
-        default_tools = ["read_file", "list_dir", "write_file", "run_command"]
+        default_tools = ["read_file", "list_dir", "write_file", "run_command", "delegate"]
 
     async def approver(_decision: dict) -> bool:
         """Block until the user approves the pending action (resolved by the endpoint)."""

@@ -73,4 +73,5 @@ per `StreamEvent`.
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
 workspace=false}`. With `workspace:true` the agent gets a sandboxed folder plus
-`write_file`/`run_command`; otherwise read-only tools.
+`write_file`/`run_command`; otherwise read-only tools. Both default sets include
+`delegate` (multi-agent: spawn a role sub-agent — see docs/backend/agent.md).

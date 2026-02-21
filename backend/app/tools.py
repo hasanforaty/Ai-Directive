@@ -183,3 +183,26 @@ register(Tool(
     run=_run_command,
     mutates=True,
 ))
+
+
+def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
+    # delegate is control-flow: the agent loop intercepts it and spawns a
+    # sub-agent. It must never reach a worker context (e.g. a workflow step).
+    raise RuntimeError("delegate can only be used by the agent loop")
+
+
+register(Tool(
+    name="delegate",
+    description="Delegate a sub-task to a focused sub-agent (a role) working in the "
+                "same workspace; returns the sub-agent's answer. Use to split work.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "role": {"type": "string", "description": "which role to delegate to"},
+            "goal": {"type": "string", "description": "the sub-task for that role"},
+        },
+        "required": ["role", "goal"],
+    },
+    run=_delegate_unavailable,
+    mutates=True,
+))

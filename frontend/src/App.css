@@ -324,6 +324,20 @@
 .search-row button { background: var(--accent); color: white; border: none; border-radius: 8px; padding: 7px 14px; }
 .search-row button:disabled { background: var(--panel); color: var(--text-dim); }
 
+/* Hugging Face GGUF picker */
+.hf-repo { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; }
+.hf-repo .search-row { background: transparent; border: none; }
+.hf-files { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); }
+.hf-file-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
+.hf-file-row button { background: var(--accent); color: white; border: none; border-radius: 8px; padding: 6px 12px; }
+.hf-file-row button:disabled { background: var(--panel); color: var(--text-dim); }
+.hf-proj { font-size: 13px; color: var(--text-dim); display: block; padding: 6px 0; }
+.hf-proj select { margin-left: 4px; }
+.link-btn { background: none; border: none; color: var(--accent); cursor: pointer; padding: 8px 0 0; font-size: 13px; }
+.prov-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
+.prov-badge.official { background: #1f6f43; color: #d7ffe7; }
+.prov-badge.trusted { background: var(--panel); color: var(--text-dim); border: 1px solid var(--border); }
+
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
 .chip {
   background: var(--panel-2); color: var(--text-dim);
@@ -608,3 +622,10 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   border-radius: 6px; font-family: ui-monospace, monospace; }
 .ag-files li:nth-child(odd) { background: var(--panel-2); }
 .ag-file-size { color: var(--text-dim); }
+.ag-subagent { margin-top: 6px; border-left: 2px solid var(--accent-dim); padding: 4px 0 4px 10px; }
+.ag-sub-head { font-size: 12.5px; color: var(--accent); font-weight: 500; }
+.ag-sub-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 5px 0; padding: 0; }
+.ag-sub-steps li { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2);
+  font-family: ui-monospace, monospace; }
+.ag-sub-steps li.run-error { color: var(--error-text); }
+.ag-sub-answer { font-size: 13px; color: var(--text-dim); margin-top: 4px; }

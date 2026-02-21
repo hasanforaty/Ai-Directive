@@ -6,9 +6,13 @@ function short(model: string) {
   return model.split('/').pop()?.split(':')[0] ?? model
 }
 
+interface SubResult { role?: string; answer?: string; steps?: { action: string; status: string }[] }
+
 function StepRow({ s }: { s: AgentStep }) {
   const obs = s.observation as Record<string, unknown> | undefined
   const isErr = s.status === 'error'
+  // A delegate step's observation nests a sub-agent's result — render it specially.
+  const sub = s.action === 'delegate' ? (obs as SubResult | undefined) : undefined
   return (
     <div className={`wf-run-step run-${s.status}`}>
       <div className="run-badge">
@@ -16,8 +20,20 @@ function StepRow({ s }: { s: AgentStep }) {
         <span className="ag-args">{JSON.stringify(s.action_input)}</span>
       </div>
       {s.thought && <div className="ag-thought">{s.thought}</div>}
-      {obs !== undefined && (
-        <pre className={isErr ? 'ag-err' : ''}>{JSON.stringify(obs, null, 2).slice(0, 1200)}</pre>
+      {sub && !isErr ? (
+        <div className="ag-subagent">
+          <div className="ag-sub-head">→ {sub.role} sub-agent</div>
+          <ul className="ag-sub-steps">
+            {(sub.steps ?? []).map((ss, i) => (
+              <li key={i} className={`run-${ss.status}`}>{ss.action}</li>
+            ))}
+          </ul>
+          {sub.answer && <div className="ag-sub-answer">{sub.answer}</div>}
+        </div>
+      ) : (
+        obs !== undefined && (
+          <pre className={isErr ? 'ag-err' : ''}>{JSON.stringify(obs, null, 2).slice(0, 1200)}</pre>
+        )
       )}
     </div>
   )
