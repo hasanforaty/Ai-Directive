@@ -30,10 +30,14 @@ family/capability tags. This is the real source for models newer than the
 hardcoded `catalog.py`.
 
 ## huggingface.py — GGUF discovery
-`search_gguf(query)` finds GGUF-bearing HF repos (most-downloaded first);
-`list_gguf_files(repo)` lists a repo's `.gguf` files with sizes, detected quant,
-mmproj flag, and a ready download URL each. Feeds the "import from URL" flow
-(`/api/models/download`). Surfaced via `/api/models/hf/*`.
+`search_gguf(query)` finds GGUF-bearing HF repos and ranks them by **provenance
+then downloads**: each result carries `owner` + `publisher` (`'official'` for a
+model author's own org, `'trusted'` for a known community quanter, else `None`),
+so first-party/trusted repos sort above unknown forks. `list_gguf_files(repo)`
+lists a repo's `.gguf` files with sizes, detected quant, mmproj flag, and a ready
+download URL each. Feeds the "import from URL" flow (`/api/models/download`).
+Surfaced via `/api/models/hf/*`. (On HF every GGUF repo is just an `owner/name`,
+even the official one — the `publisher` flag is what marks it.)
 
 ## Adding a provider
 Keep the same shape: an async module that returns plain dicts/lists; expose it

@@ -1,4 +1,4 @@
-import type { AgentSession, Conversation, FsListing, FsRoot, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
+import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -211,6 +211,16 @@ export const api = {
    *  then import it. Streams download + import progress as SSE. */
   async streamDownload(name: string, url: string, projectorUrl: string | null, onEvent: (ev: PullEvent) => void): Promise<void> {
     await streamSSE('/api/models/download', { name, url, projector_url: projectorUrl || undefined }, onEvent)
+  },
+
+  /** GET /api/models/hf/search — find Hugging Face repos carrying GGUF files. */
+  async hfSearch(q: string): Promise<{ ok: boolean; results: HfRepo[]; error: string | null }> {
+    return json(await fetch(`/api/models/hf/search?q=${encodeURIComponent(q)}`))
+  },
+
+  /** GET /api/models/hf/files — list a repo's .gguf files (size + download URL). */
+  async hfFiles(repo: string): Promise<{ ok: boolean; repo: string; files: HfFile[]; error: string | null }> {
+    return json(await fetch(`/api/models/hf/files?repo=${encodeURIComponent(repo)}`))
   },
 
   async settings(): Promise<Settings> {

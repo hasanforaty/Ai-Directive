@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { downloads, useDownloads } from '../downloadStore'
 import { PathField } from './PathPicker'
-import type { Library, LibraryModel, SearchResult } from '../types'
+import type { HfFile, HfRepo, Library, LibraryModel, SearchResult } from '../types'
 
 const FIT_LABEL: Record<string, string> = {
   ok: 'fits well', tight: 'tight', over: "won't fit", unknown: 'size unknown',
@@ -37,6 +37,17 @@ export function ModelsPage({ onChanged }: Props) {
   const [dlProjUrl, setDlProjUrl] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [dlStatus, setDlStatus] = useState<string | null>(null)
+  const [dlActive, setDlActive] = useState<string | null>(null) // URL currently downloading
+  const [showRawUrl, setShowRawUrl] = useState(false)
+
+  // Hugging Face GGUF discovery
+  const [hfQuery, setHfQuery] = useState('')
+  const [hfResults, setHfResults] = useState<HfRepo[] | null>(null)
+  const [hfSearching, setHfSearching] = useState(false)
+  const [hfError, setHfError] = useState<string | null>(null)
+  const [hfFiles, setHfFiles] = useState<Record<string, HfFile[]>>({}) // repo -> files
+  const [hfOpen, setHfOpen] = useState<string | null>(null)            // expanded repo
+  const [hfProj, setHfProj] = useState<Record<string, string>>({})     // repo -> projector URL
 
   async function load() { setLib(await api.library()) }
   useEffect(() => { void load() }, [])
@@ -125,12 +136,11 @@ export function ModelsPage({ onChanged }: Props) {
     }
   }
 
-  async function runDownload() {
-    const name = dlName.trim()
-    const url = dlUrl.trim()
-    const projUrl = dlProjUrl.trim() || null
-    if (!name || !url) return
-    setDownloading(true); setDlStatus('starting…'); setNotice(null)
+  // Shared download engine: fetch a .gguf (+ optional projector) by URL, then
+  // register it. Used by both the HF picker and the advanced raw-URL form.
+  async function doDownload(name: string, url: string, projUrl: string | null): Promise<boolean> {
+    if (!name || !url || downloading) return false
+    setDownloading(true); setDlActive(url); setDlStatus('starting…'); setNotice(null)
     let errored = false
     try {
       await api.streamDownload(name, url, projUrl, (ev) => {
@@ -140,14 +150,56 @@ export function ModelsPage({ onChanged }: Props) {
     } catch (e) {
       errored = true; setNotice({ kind: 'error', text: (e as Error).message })
     } finally {
-      setDownloading(false); setDlStatus(null)
+      setDownloading(false); setDlActive(null); setDlStatus(null)
       if (!errored) {
         await api.addToLibrary({ name }) // put the downloaded model in the list
         setNotice({ kind: 'success', text: `Downloaded ${name}.` })
-        setDlName(''); setDlUrl(''); setDlProjUrl('')
         await load(); onChanged()
       }
     }
+    return !errored
+  }
+
+  async function runDownload() {
+    const ok = await doDownload(dlName.trim(), dlUrl.trim(), dlProjUrl.trim() || null)
+    if (ok) { setDlName(''); setDlUrl(''); setDlProjUrl('') }
+  }
+
+  async function runHfSearch() {
+    const q = hfQuery.trim()
+    if (!q) return
+    setHfSearching(true); setHfError(null); setHfOpen(null)
+    try {
+      const res = await api.hfSearch(q)
+      setHfResults(res.results)
+      if (!res.ok) setHfError('Hugging Face search is unavailable (offline).')
+    } catch {
+      setHfResults([]); setHfError('Hugging Face search failed.')
+    } finally {
+      setHfSearching(false)
+    }
+  }
+
+  async function toggleHfRepo(repo: string) {
+    if (hfOpen === repo) { setHfOpen(null); return }
+    setHfOpen(repo)
+    if (!hfFiles[repo]) {
+      const res = await api.hfFiles(repo)
+      setHfFiles((m) => ({ ...m, [repo]: res.files }))
+      const mm = res.files.filter((f) => f.is_mmproj) // auto-pick a lone projector
+      if (mm.length === 1) setHfProj((m) => ({ ...m, [repo]: mm[0].url }))
+    }
+  }
+
+  // Suggest a model name from the repo + quant, e.g. "phi-4:q4_k_m".
+  function suggestName(repo: string, f: HfFile): string {
+    const base = (repo.split('/').pop() ?? repo).replace(/[-_]?GGUF$/i, '').toLowerCase()
+    return `${base}:${(f.quant ?? 'gguf').toLowerCase()}`
+  }
+
+  async function downloadHfFile(repo: string, f: HfFile) {
+    const proj = hfProj[repo] && hfProj[repo] !== f.url ? hfProj[repo] : null
+    await doDownload(suggestName(repo, f), f.url, proj)
   }
 
   async function loadPopular() {
@@ -246,23 +298,99 @@ export function ModelsPage({ onChanged }: Props) {
           </div>
 
           <div className="import-block">
-            <div className="import-title">Or download a .gguf from a URL</div>
-            <div className="import-row">
-              <input value={dlName} placeholder="Name it, or pick an existing model" list="lib-model-names"
-                onChange={(e) => setDlName(e.target.value)} />
-              <input value={dlUrl} placeholder="GGUF URL (e.g. https://huggingface.co/…/model.Q4_K_M.gguf)"
-                onChange={(e) => setDlUrl(e.target.value)} />
-              <input value={dlProjUrl} placeholder="Vision projector mmproj .gguf URL (optional)"
-                onChange={(e) => setDlProjUrl(e.target.value)} />
-              <button onClick={runDownload} disabled={downloading || !dlName.trim() || !dlUrl.trim()}>
-                {downloading ? 'Downloading…' : 'Download'}
+            <div className="import-title">Or download a GGUF from Hugging Face</div>
+            <div className="custom-pull">
+              <input
+                value={hfQuery}
+                placeholder="Search Hugging Face for GGUF models, e.g. qwen2.5-coder, phi-4"
+                onChange={(e) => setHfQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && runHfSearch()}
+              />
+              <button onClick={runHfSearch} disabled={!hfQuery.trim() || hfSearching}>
+                {hfSearching ? 'Searching…' : 'Search'}
               </button>
             </div>
             <p className="pull-hint muted">
-              {dlStatus
-                ? dlStatus
-                : 'Fetched to the model-downloads folder, then imported. On HuggingFace use the “Copy download link” (a /resolve/ URL). Gated/private repos need auth.'}
+              {dlStatus ?? 'Pick a model, choose a quant (Q4_K_M is the recommended balance), and download — no URL needed. Vision models pair a projector automatically.'}
             </p>
+            {hfError && <p className="search-note muted">{hfError}</p>}
+
+            {hfResults && hfResults.length > 0 && (
+              <div className="search-results">
+                {hfResults.map((r) => {
+                  const files = hfFiles[r.repo]
+                  const projectors = files?.filter((f) => f.is_mmproj) ?? []
+                  return (
+                    <div key={r.repo} className="hf-repo">
+                      <div className="search-row">
+                        <div>
+                          <span className="sr-name">{r.label}</span> <code className="sr-id">{r.repo}</code>
+                          {r.publisher === 'official' && <span className="prov-badge official" title={`Published by ${r.owner} — the model's own org (first-party)`}>official</span>}
+                          {r.publisher === 'trusted' && <span className="prov-badge trusted" title={`${r.owner} — a well-known community GGUF publisher`}>trusted</span>}
+                          {r.gated && <span className="cloud-badge" title="Gated/private repo — needs Hugging Face auth to download">gated</span>}
+                          <div className="sr-desc muted">↓ {r.downloads.toLocaleString()} · ♥ {r.likes.toLocaleString()}</div>
+                        </div>
+                        <button className="ghost" onClick={() => toggleHfRepo(r.repo)}>
+                          {hfOpen === r.repo ? 'Hide files' : 'Show GGUF files'}
+                        </button>
+                      </div>
+
+                      {hfOpen === r.repo && (
+                        <div className="hf-files">
+                          {!files && <p className="search-note muted">Loading files…</p>}
+                          {files && files.length === 0 && <p className="search-note muted">No .gguf files in this repo.</p>}
+
+                          {projectors.length > 0 && (
+                            <label className="hf-proj">
+                              Vision projector (pairs with the model):{' '}
+                              <select value={hfProj[r.repo] ?? ''} onChange={(e) => setHfProj((m) => ({ ...m, [r.repo]: e.target.value }))}>
+                                <option value="">none</option>
+                                {projectors.map((p) => <option key={p.url} value={p.url}>{p.filename} ({p.size_gb}GB)</option>)}
+                              </select>
+                            </label>
+                          )}
+
+                          {files?.filter((f) => !f.is_mmproj).map((f) => (
+                            <div key={f.url} className="hf-file-row">
+                              <div>
+                                <code className="sr-id">{f.quant ?? 'GGUF'}</code> · {f.size_gb}GB
+                                {f.recommended && <span className="cloud-badge" title="Best size/quality balance for most machines">recommended</span>}
+                                <div className="sr-desc muted">{f.filename}</div>
+                              </div>
+                              <button
+                                onClick={() => downloadHfFile(r.repo, f)}
+                                disabled={downloading}
+                                title={`Saves as ${suggestName(r.repo, f)}`}
+                              >
+                                {downloading && dlActive === f.url ? 'Downloading…' : 'Download'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {hfResults && hfResults.length === 0 && !hfError && <p className="search-note muted">No GGUF repos found.</p>}
+
+            <button className="link-btn" onClick={() => setShowRawUrl((v) => !v)}>
+              {showRawUrl ? 'Hide direct-URL option' : 'Advanced: paste a direct .gguf URL'}
+            </button>
+            {showRawUrl && (
+              <div className="import-row">
+                <input value={dlName} placeholder="Name it, or pick an existing model" list="lib-model-names"
+                  onChange={(e) => setDlName(e.target.value)} />
+                <input value={dlUrl} placeholder="GGUF URL (e.g. https://huggingface.co/…/model.Q4_K_M.gguf)"
+                  onChange={(e) => setDlUrl(e.target.value)} />
+                <input value={dlProjUrl} placeholder="Vision projector mmproj .gguf URL (optional)"
+                  onChange={(e) => setDlProjUrl(e.target.value)} />
+                <button onClick={runDownload} disabled={downloading || !dlName.trim() || !dlUrl.trim()}>
+                  {downloading ? 'Downloading…' : 'Download'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

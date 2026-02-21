@@ -89,6 +89,27 @@ export interface SearchResult {
   cloud?: boolean // runs on Ollama Cloud — no local file to download
 }
 
+export interface HfRepo {
+  repo: string
+  label: string
+  owner: string
+  publisher: 'official' | 'trusted' | null // provenance: model author / known quanter / unknown
+  downloads: number
+  likes: number
+  gated: boolean // needs auth to download
+}
+
+export interface HfFile {
+  filename: string
+  path: string
+  size_bytes: number
+  size_gb: number
+  quant: string | null
+  is_mmproj: boolean // vision projector — pair it with a model file
+  recommended: boolean
+  url: string
+}
+
 export interface PullEvent {
   type: 'progress' | 'done' | 'error'
   status?: string
