@@ -21,9 +21,10 @@ so the browser talks to one origin.
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Models / Workflows / Agent pages directly, else the chat workspace.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
-  data, plus two SSE helpers: `streamChat` (chat turns) and `streamSSE`/
-  `streamPull` (model pulls). **All server calls go through here** — add a method
-  rather than fetching inline in a component.
+  data, plus two SSE helpers: `streamChat` (chat turns) and `streamSSE` (model
+  pulls, file imports, and URL/Hugging-Face GGUF downloads — `streamPull`/
+  `streamImport`/`streamDownload`). **All server calls go through here** — add a
+  method rather than fetching inline in a component.
 - **`types.ts`** — shared interfaces mirroring the backend payloads (`Model`,
   `Conversation`, `Message`, `StreamEvent`, `Workflow*`, `Agent*`, `Library*`,
   `Hf*`, …). Keep in sync with the backend response shapes.
