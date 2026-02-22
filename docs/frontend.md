@@ -12,6 +12,17 @@ React + Vite + TypeScript, no router — a single `App.tsx` with a left **NavRai
 that switches a `view`. The Vite dev server proxies `/api` to FastAPI (:8000),
 so the browser talks to one origin.
 
+## Styling: Tailwind v4 + shadcn/ui (sleek dark)
+Styling is **Tailwind CSS v4** (the `@tailwindcss/vite` plugin; no `tailwind.config.js`)
+plus **shadcn/ui** primitives (new-york style) in `src/components/ui/*`. The design
+is dark-only with the indigo accent (`#6d6af0`) as the primary color. `src/index.css`
+is the single source of truth for tokens: the raw palette vars (`--bg/--panel/
+--panel-2/--border/--text/--accent/...`) are mapped onto shadcn's semantic tokens
+(`--color-background`, `--color-primary`, …) via `@theme inline`. `cn()` in
+`src/lib/utils.ts` merges class names. Icons are `lucide-react`; toasts are `sonner`.
+The legacy hand-written `App.css` is being removed page-by-page as each page migrates
+to Tailwind/shadcn (a page keeps its old CSS only until its turn).
+
 ## Shape
 - **`main.tsx`** — mounts `<App/>`.
 - **`App.tsx`** — top-level state and orchestration: `models`, `conversations`,

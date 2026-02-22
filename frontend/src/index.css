@@ -1,4 +1,19 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Design tokens — ONE source of truth.
+   The raw vars below are the palette (the same ones the legacy App.css reads
+   while pages are mid-migration). shadcn's semantic tokens are mapped onto
+   them in @theme inline, so there's no second copy to keep in sync.
+   The app is dark-only; the indigo accent (#6d6af0) is the primary color.
+   ───────────────────────────────────────────────────────────────────────── */
 :root {
+  --radius: 0.625rem;
+
+  /* palette (raw) */
   --bg: #0f1115;
   --panel: #171a21;
   --panel-2: #1e222b;
@@ -10,8 +25,42 @@
   --user: #243042;
   --error: #3a1f22;
   --error-text: #ff9a9a;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* a few extra raw values for the design system */
+  --primary-foreground: #ffffff;
+  --destructive: #e5484d;
+  --ring: #6d6af0;
+
   color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* shadcn semantic tokens → palette (no duplicated values) */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--panel);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--panel);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--panel-2);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--panel-2);
+  --color-muted-foreground: var(--text-dim);
+  --color-accent: var(--panel-2);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 * { box-sizing: border-box; }
@@ -21,12 +70,8 @@ html, body, #root {
   margin: 0;
 }
 
-body {
-  background: var(--bg);
-  color: var(--text);
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
+@layer base {
+  body {
+    @apply bg-background text-foreground;
+  }
 }
