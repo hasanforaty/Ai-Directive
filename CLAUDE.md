@@ -61,10 +61,13 @@ cd frontend && npm run dev
 ```
 
 - **Frontend typecheck + build:** `cd frontend && npm run build` (runs `tsc -b`).
+- **Backend tests:** `cd backend && uv run pytest` — pure logic + mocked-model
+  agent control flow + a Docker sandbox smoke test (auto-skipped without Docker).
+  Add tests here when you change `tools`, `structured`, the agent loop, or the
+  sandbox.
 - **Backend import check:** `cd backend && uv run python -c "import app.main"`.
-- There is no automated test suite yet — verify changes by running the app and
-  exercising the affected endpoint/page. The dev servers are often already
-  running; restart and re-check health (`GET /api/health`) if unsure.
+- Also verify model-driven behavior by running the app against a real local
+  model. The dev servers are often already running; re-check `GET /api/health`.
 
 ## Conventions
 

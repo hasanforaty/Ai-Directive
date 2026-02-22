@@ -27,6 +27,10 @@ Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_CODE_STEP`, `WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
 `browse_roots()` (file-picker allow-roots) and `cloud_api_keys()`.
+`cloud_api_keys()` resolves each provider key as **env var → OS keychain → None**
+(keychain via `keyring`, service `ai-directive`; set one with
+`keyring set ai-directive OPENAI_API_KEY`). Keychain-sourced keys are exported to
+`os.environ` so LiteLLM sees them; missing `keyring` degrades to `.env` only.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.

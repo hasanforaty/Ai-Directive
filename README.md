@@ -161,8 +161,13 @@ Requires Docker for the build/run workspace. The sandbox image is
 
 ## Security note
 
-Cloud keys live in `backend/.env` (git-ignored) and are **not** passed into the
-sandbox. Before sharing this more widely, move keys to the OS keychain. Agent
-file/command tools are confined to the session workspace and run sandboxed;
-the read-only `code` workflow step still runs on the host unless you set
+Cloud keys are resolved as **env var → OS keychain → none** and are **not**
+passed into the sandbox. Prefer the keychain over plaintext `.env`:
+
+```bash
+keyring set ai-directive OPENAI_API_KEY      # (or ANTHROPIC_API_KEY / GEMINI_API_KEY)
+```
+
+Agent file/command tools are confined to the session workspace and run
+sandboxed; the `code` workflow step still runs on the host unless you set
 `AIDIR_SANDBOX_CODE_STEP=1`.

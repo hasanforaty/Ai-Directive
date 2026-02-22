@@ -79,10 +79,34 @@ def browse_roots() -> list[Path]:
     return roots
 
 
+KEYCHAIN_SERVICE = "ai-directive"
+_PROVIDER_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+
+
+def _from_keychain(env_name: str) -> str | None:
+    """Read a secret from the OS keychain, if `keyring` is available.
+
+    Preferred over plaintext .env. Degrades gracefully (returns None) when
+    keyring isn't installed or no backend is configured, so .env still works.
+    """
+    try:
+        import keyring
+        return keyring.get_password(KEYCHAIN_SERVICE, env_name) or None
+    except Exception:
+        return None
+
+
 def cloud_api_keys() -> dict[str, str | None]:
-    """The cloud keys we currently know about, by provider."""
-    return {
-        "openai": os.getenv("OPENAI_API_KEY") or None,
-        "anthropic": os.getenv("ANTHROPIC_API_KEY") or None,
-        "gemini": os.getenv("GEMINI_API_KEY") or None,
-    }
+    """The cloud keys we currently know about, by provider.
+
+    Resolution order: real env var (lets LiteLLM/CI override) → OS keychain →
+    None. Store a key once with:  keyring set ai-directive OPENAI_API_KEY
+    """
+    out: dict[str, str | None] = {}
+    for provider, env_name in _PROVIDER_ENV.items():
+        out[provider] = os.getenv(env_name) or _from_keychain(env_name)
+    # Make keychain-sourced keys visible to LiteLLM (which reads os.environ).
+    for provider, env_name in _PROVIDER_ENV.items():
+        if out[provider] and not os.getenv(env_name):
+            os.environ[env_name] = out[provider]
+    return out
