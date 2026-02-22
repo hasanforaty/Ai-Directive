@@ -638,3 +638,9 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 .ag-chip button:hover { color: var(--error-text); }
 .ag-charts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .ag-chart { max-width: 100%; width: 460px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.wf-ai-btn { background: transparent; color: var(--text-dim); border: 1px dashed var(--border); border-radius: 8px; padding: 7px 10px; cursor: pointer; font: inherit; width: 100%; }
+.wf-ai-btn:hover { color: var(--text); border-color: var(--accent-dim); }
+.wf-ai-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.wf-ai-panel textarea, .wf-ai-panel select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; font: inherit; }
+.wf-ai-panel .primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 7px 10px; cursor: pointer; }
+.wf-ai-panel .primary:disabled { background: var(--panel); color: var(--text-dim); cursor: not-allowed; }

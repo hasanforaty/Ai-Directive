@@ -1,4 +1,4 @@
-import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun } from './types'
+import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -121,6 +121,11 @@ export const api = {
   },
   async deleteWorkflow(id: number): Promise<void> {
     await fetch(`/api/workflows/${id}`, { method: 'DELETE' })
+  },
+  async planWorkflow(goal: string, model_id: string): Promise<{ name: string; steps: WorkflowStep[] }> {
+    return json(await fetch('/api/workflows/plan', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal, model_id }),
+    }))
   },
   async runWorkflow(id: number): Promise<WorkflowRun> {
     return json<WorkflowRun>(await fetch(`/api/workflows/${id}/run`, { method: 'POST' }))

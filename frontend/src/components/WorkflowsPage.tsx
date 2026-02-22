@@ -60,6 +60,9 @@ export function WorkflowsPage() {
   const [builder, setBuilder] = useState<BuilderField[]>([])
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
+  const [showPlan, setShowPlan] = useState(false)
+  const [planGoal, setPlanGoal] = useState('')
+  const [planModel, setPlanModel] = useState('')
 
   useEffect(() => {
     void api.workflows().then(setList)
@@ -101,6 +104,23 @@ export function WorkflowsPage() {
     const wf = await api.createWorkflow({ name: 'New workflow', steps: [] })
     setList(await api.workflows())
     void open(wf.id)
+  }
+
+  async function buildWithAI() {
+    const goal = planGoal.trim()
+    const model = planModel || models[0]?.id
+    if (!goal || !model) return
+    setBusy('plan'); setMsg(null)
+    try {
+      const draft = await api.planWorkflow(goal, model)
+      const wf = await api.createWorkflow({ name: draft.name, steps: draft.steps })
+      setList(await api.workflows())
+      await open(wf.id)
+      setShowPlan(false); setPlanGoal('')
+      setMsg('Drafted by AI — review each step, then Run.')
+    } catch (e) {
+      setMsg(`⚠ ${(e as Error).message}`)
+    } finally { setBusy('') }
   }
 
   async function removeWorkflow(id: number) {
@@ -216,6 +236,19 @@ export function WorkflowsPage() {
     <div className="wf-page">
       <aside className="wf-list">
         <button className="new-chat" onClick={newWorkflow}>+ New workflow</button>
+        <button className="wf-ai-btn" onClick={() => setShowPlan((v) => !v)}>✨ Build with AI</button>
+        {showPlan && (
+          <div className="wf-ai-panel">
+            <textarea rows={3} placeholder="Describe the workflow, e.g. 'Read a CSV, summarize trends with AI, write a report.'"
+              value={planGoal} onChange={(e) => setPlanGoal(e.target.value)} />
+            <select value={planModel || models[0]?.id || ''} onChange={(e) => setPlanModel(e.target.value)}>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <button className="primary" disabled={busy === 'plan' || !planGoal.trim()} onClick={() => void buildWithAI()}>
+              {busy === 'plan' ? 'Drafting…' : 'Generate workflow'}
+            </button>
+          </div>
+        )}
         {list.length === 0 && <p className="empty-hint">No workflows yet.</p>}
         {list.map((w) => (
           <div key={w.id} className={`conv-item ${sel?.id === w.id ? 'active' : ''}`} onClick={() => open(w.id)}>

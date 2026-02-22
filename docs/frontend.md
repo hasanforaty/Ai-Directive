@@ -43,7 +43,7 @@ so the browser talks to one origin.
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |
 | `ModelsPage` | the "Add AI" page — library, install/uninstall, search (Ollama + HF), import/download |
-| `WorkflowsPage` | workflow builder (card canvas), run viewer, history; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
+| `WorkflowsPage` | workflow builder (card canvas), run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
