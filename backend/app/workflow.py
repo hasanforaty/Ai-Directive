@@ -135,6 +135,62 @@ async def _run_ai_text(cfg: dict, data, images) -> dict:
     return {"text": (resp.choices[0].message.content or "").strip()}
 
 
+_VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "approved": {"type": "boolean", "description": "true if the draft meets the criteria"},
+        "score": {"type": "number", "description": "quality 0-10"},
+        "feedback": {"type": "string", "description": "what to improve (empty if approved)"},
+    },
+    "required": ["approved", "feedback"],
+}
+
+
+async def _run_loop(cfg: dict, data, schema: dict | None) -> dict:
+    """Evaluator-optimizer: generate -> judge -> revise until good or max rounds.
+
+    config: {instruction, model_id, judge?, criteria, max_rounds?, content_schema?}.
+    The draft is structured (content_schema) or plain text; a judge model scores
+    it against `criteria` and either approves or feeds back improvements. Returns
+    {result, approved, rounds, feedback} — `result` pipes onward like any step.
+    """
+    model = cfg["model_id"]
+    judge = cfg.get("judge") or model
+    instruction = cfg.get("instruction", "")
+    criteria = cfg.get("criteria", "the task is fully and correctly addressed")
+    max_rounds = max(1, int(cfg.get("max_rounds", 3)))
+    content_schema = cfg.get("content_schema")
+
+    async def generate(feedback: str | None):
+        instr = instruction
+        if feedback:
+            instr += f"\n\nA reviewer asked you to improve your previous answer:\n{feedback}\n\nProduce a better answer."
+        if content_schema:
+            return await structured.complete_json(model, instr, data, content_schema)
+        resp = await litellm.acompletion(
+            messages=[{"role": "user", "content": instr + (f"\n\nInput:\n{json.dumps(data, default=str)}" if data is not None else "")}],
+            stream=False, timeout=180, **registry.resolve(model),
+        )
+        return {"text": (resp.choices[0].message.content or "").strip()}
+
+    async def judge_draft(draft):
+        ji = (f"Task:\n{instruction}\n\nQuality criteria:\n{criteria}\n\n"
+              f"Draft to evaluate:\n{json.dumps(draft, default=str)}\n\n"
+              "Approve only if the draft meets the criteria; otherwise give specific feedback.")
+        return await structured.complete_json(judge, ji, None, _VERDICT_SCHEMA)
+
+    draft = await generate(None)
+    rounds = 1
+    verdict = await judge_draft(draft)
+    while not verdict.get("approved") and rounds < max_rounds:
+        draft = await generate(verdict.get("feedback"))
+        rounds += 1
+        verdict = await judge_draft(draft)
+
+    return {"result": draft, "approved": bool(verdict.get("approved")),
+            "rounds": rounds, "feedback": verdict.get("feedback", "")}
+
+
 async def _run_map(cfg: dict, data) -> dict:
     """Run a sub-step once per item of a list, collecting the outputs."""
     over = cfg.get("over")
@@ -176,6 +232,9 @@ async def run_step(step: dict, data) -> dict:
 
     if stype == "council":
         return await _run_council(cfg, data, schema)
+
+    if stype == "loop":
+        return await _run_loop(cfg, data, schema)
 
     if stype == "tool":
         tool = tools.get(cfg.get("tool"))

@@ -20,6 +20,7 @@ decides its own — see [agent.md](agent.md)).
 | `tool` | a built-in tool from `tools.REGISTRY` (read_file/write_file/list_dir/…) | `{tool, params}` |
 | `code` | user Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else subprocess (`_run_code` → `sandbox.run_python_step` or `_run_code_subprocess`) | `{source}` |
 | `map` | run a sub-step once per item of a list, merging each source item into its result (`_run_map`) | `{over, step}` |
+| `loop` | evaluator-optimizer: generate → judge → revise until approved or `max_rounds` (`_run_loop`); a `structured.complete_json` verdict (`_VERDICT_SCHEMA`) decides. Returns `{result, approved, rounds, feedback}` | `{model_id, instruction, criteria, judge?, max_rounds?, content_schema?}` |
 
 Images: `images_from` is a dot-path into the step input resolved by
 `_collect_images` → base64 data-URIs for vision models.

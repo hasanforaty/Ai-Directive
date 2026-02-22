@@ -18,7 +18,7 @@ function fieldsToSchema(fields: BuilderField[]): Record<string, unknown> {
   return { type: 'object', properties, ...(required.length ? { required } : {}) }
 }
 
-type StepType = 'ai' | 'council' | 'code' | 'tool' | 'map'
+type StepType = 'ai' | 'council' | 'code' | 'tool' | 'map' | 'loop'
 type EditStep = {
   type: StepType
   label: string
@@ -32,6 +32,7 @@ const BLANK: Record<string, EditStep> = {
   code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
   tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
   map: { type: 'map', label: 'for each', config: { over: 'files', step: { type: 'ai', config: { model_id: '', instruction: '' }, schemaText: '' } }, schemaText: '' },
+  loop: { type: 'loop', label: 'refine', config: { model_id: '', instruction: '', judge: '', criteria: '', max_rounds: 3 }, schemaText: '' },
 }
 
 const shortModel = (id: string) => (id || '').split('/').pop()?.split(':')[0] || ''
@@ -41,6 +42,7 @@ function stepSummary(s: EditStep): string {
   if (s.type === 'code') return 'Python function'
   if (s.type === 'tool') return `${s.config.tool || 'tool'} ${((s.config.params?.path || '').split('/').pop()) || ''}`
   if (s.type === 'map') return `for each ${s.config.over || '?'} → ${s.config.step?.type || '?'}`
+  if (s.type === 'loop') return `refine ≤${s.config.max_rounds || 3}× · judge ${shortModel(s.config.judge || s.config.model_id)}`
   return ''
 }
 
@@ -265,6 +267,7 @@ export function WorkflowsPage() {
                   <button onClick={() => addAndSelect('code')}>+ Code</button>
                   <button onClick={() => addAndSelect('tool')}>+ Tool</button>
                   <button onClick={() => addAndSelect('map')}>+ Map</button>
+                  <button onClick={() => addAndSelect('loop')}>+ Loop</button>
                 </div>
               </div>
             </div>
@@ -277,7 +280,7 @@ export function WorkflowsPage() {
                   <div className="wf-step-head">
                     <span className="wf-step-no">{i + 1}</span>
                     <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])))}>
-                      <option value="ai">AI</option><option value="council">Council</option><option value="code">Code</option><option value="tool">Tool</option>
+                      <option value="ai">AI</option><option value="council">Council</option><option value="code">Code</option><option value="tool">Tool</option><option value="map">Map</option><option value="loop">Loop</option>
                     </select>
                     <input className="wf-step-label" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
                     <span className="wf-step-actions">
@@ -323,6 +326,24 @@ export function WorkflowsPage() {
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
                       <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
                         onChange={(e) => patchConfig(i, { images_from: e.target.value })} />
+                    </>
+                  )}
+                  {s.type === 'loop' && (
+                    <>
+                      <select value={s.config.model_id || ''} onChange={(e) => patchConfig(i, { model_id: e.target.value })}>
+                        <option value="">generator model…</option>
+                        {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                      </select>
+                      <textarea rows={3} placeholder="instruction (what to produce)" value={s.config.instruction || ''}
+                        onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
+                      <textarea rows={2} placeholder="quality criteria the judge checks" value={s.config.criteria || ''}
+                        onChange={(e) => patchConfig(i, { criteria: e.target.value })} />
+                      <select value={s.config.judge || ''} onChange={(e) => patchConfig(i, { judge: e.target.value })}>
+                        <option value="">judge model (default: generator)…</option>
+                        {models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
+                      </select>
+                      <input type="number" min={1} max={6} placeholder="max rounds" value={s.config.max_rounds ?? 3}
+                        onChange={(e) => patchConfig(i, { max_rounds: Number(e.target.value) })} />
                     </>
                   )}
                   {s.type === 'code' && (
