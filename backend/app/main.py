@@ -351,6 +351,27 @@ def create_workflow(body: WorkflowBody) -> dict:
     return _save_workflow(wf, body)
 
 
+class PlanBody(BaseModel):
+    goal: str
+    model_id: str
+
+
+@app.post("/api/workflows/plan")
+async def plan_workflow_ep(body: PlanBody) -> dict:
+    """Draft a workflow from a goal (the agent plans; the user reviews & runs).
+
+    Returns a validated {name, steps} draft — it is NOT saved or executed.
+    """
+    from . import planner
+    ids = [m["id"] for m in await registry.list_models() if m.get("available")]
+    if not ids:
+        raise HTTPException(400, "no models available to plan with")
+    try:
+        return await planner.plan_workflow(body.goal, body.model_id, ids)
+    except Exception as exc:
+        raise HTTPException(422, f"could not plan a workflow: {exc}")
+
+
 @app.get("/api/workflows/{wid}")
 def one_workflow(wid: int) -> dict:
     wf = db.get_workflow(wid)

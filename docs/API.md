@@ -54,6 +54,7 @@ per `StreamEvent`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET/POST | `/api/workflows` | list / create |
+| POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run) |
 | GET/PUT/DELETE | `/api/workflows/{id}` | fetch / save / delete |
 | POST | `/api/workflows/{id}/run` | start a background run, returns the run record |
 | GET | `/api/workflows/{id}/runs` | run history |

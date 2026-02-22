@@ -38,6 +38,16 @@ APScheduler `AsyncIOScheduler`. `start()` registers a cron job per workflow that
 has a `schedule`; `reschedule(wid)` keeps a single workflow's job in sync and is
 called on create/edit/delete. Invalid cron strings are left manual-only.
 
+## Planner (`planner.py`) — the agent builds workflows
+`plan_workflow(goal, model_id, model_ids)` turns a plain-English goal into a
+runnable workflow draft (`{name, steps}`) via `structured.complete_json` against
+`WORKFLOW_SCHEMA`, then `_normalize` makes it safe to run: snaps model ids to
+ones that actually exist, drops unknown step types / tools, fills labels +
+council judge, and repairs (re-prompts) if no usable steps come back. Exposed at
+`POST /api/workflows/plan` — it returns the draft only; the user reviews it in
+the editor and runs it with the normal engine (we never auto-execute a generated
+plan). "Plan with the agent, run with the engine."
+
 ## Adding a step type
 1. Add a branch in `run_step` (and a helper if non-trivial).
 2. If it produces side effects that belong in the shared action space, add it to
