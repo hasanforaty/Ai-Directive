@@ -16,6 +16,12 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
 - `pull(name)` — async-iterates pull progress (streamed to the UI as SSE).
 - `delete(name)`, `show(name)` — uninstall / fetch metadata (used to backfill
   params/family after install).
+- `loaded()` — models resident in memory via `/api/ps`: name, `size_gb`,
+  `size_vram_gb`, computed `placement` (gpu/cpu/partial), `expires_at`. `[]` if down.
+- `load(name, keep_alive="-1")` — warm a model with an empty-prompt
+  `/api/generate` (no output); `keep_alive` `-1`=resident, or e.g. `"30m"`.
+- `unload(name)` — evict now via `/api/generate` `keep_alive: 0`. (Warming removes
+  load time, not weight — an over-budget model still offloads/swaps.)
 - `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into a
   per-model subfolder (`dest_dir/<model>/`, so a model + its mmproj live
   together), then register them (async progress).

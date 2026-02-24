@@ -120,6 +120,68 @@ async def show(name: str) -> dict | None:
         return None
 
 
+async def loaded() -> list[dict]:
+    """Models currently resident in memory (Ollama /api/ps), [] if unreachable.
+
+    Per model: name, size_gb (bytes resident), size_vram_gb (bytes on GPU), a
+    computed `placement` ('gpu'|'cpu'|'partial'), and `expires_at` (when Ollama
+    will auto-unload it). Warming removes load time, not weight — a model bigger
+    than memory still offloads/swaps and stays slow.
+    """
+    host = ollama_host()
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            resp = await client.get(f"{host}/api/ps")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        return []
+
+    out: list[dict] = []
+    for m in data.get("models", []):
+        name = m.get("name")
+        if not name:
+            continue
+        size = m.get("size", 0) or 0
+        vram = m.get("size_vram", 0) or 0
+        placement = "gpu" if vram and vram >= size else "cpu" if vram == 0 else "partial"
+        out.append({
+            "name": name,
+            "size_gb": round(size / 1_000_000_000, 1),
+            "size_vram_gb": round(vram / 1_000_000_000, 1),
+            "placement": placement,
+            "expires_at": m.get("expires_at"),
+        })
+    return out
+
+
+async def load(name: str, keep_alive: str | int = "-1") -> None:
+    """Warm a model into memory without generating (empty prompt).
+
+    keep_alive: -1 holds it resident until explicitly unloaded; a duration like
+    "30m" keeps it for that long. Routed through ollama_host so it works against
+    a remote daemon too.
+    """
+    host = ollama_host()
+    async with httpx.AsyncClient(timeout=None) as client:
+        resp = await client.post(
+            f"{host}/api/generate",
+            json={"model": name, "prompt": "", "keep_alive": keep_alive, "stream": False},
+        )
+        resp.raise_for_status()
+
+
+async def unload(name: str) -> None:
+    """Evict a model from memory now (keep_alive: 0)."""
+    host = ollama_host()
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.post(
+            f"{host}/api/generate",
+            json={"model": name, "keep_alive": 0, "stream": False},
+        )
+        resp.raise_for_status()
+
+
 def _sha256_file(path: str, chunk: int = 1 << 20) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:

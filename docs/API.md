@@ -31,6 +31,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/models/remove` | uninstall weights |
 | POST | `/api/models/import` | **SSE** import a local `.gguf` (+ optional mmproj) |
 | POST | `/api/models/download` | **SSE** download GGUF(s) from URL then import |
+| GET | `/api/models/loaded` | models resident in memory (Ollama `/api/ps`): name, size_gb, size_vram_gb, placement (gpu/cpu/partial), expires_at |
+| POST | `/api/models/load` | `{name, keep_alive?}` warm a model into memory (no generation); keep_alive `-1`=resident, e.g. `"30m"` |
+| POST | `/api/models/unload` | `{name}` evict a model from memory now |
 
 ## Filesystem picker
 | Method | Path | Purpose |

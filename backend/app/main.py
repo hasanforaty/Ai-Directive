@@ -710,6 +710,37 @@ async def remove_model(body: ModelName) -> dict:
     return {"ok": True}
 
 
+class WarmBody(BaseModel):
+    name: str
+    keep_alive: str | int = "-1"   # -1 = resident until unloaded; or e.g. "30m"
+
+
+@app.get("/api/models/loaded")
+async def loaded_models() -> dict:
+    """Models currently resident in memory (warm), from Ollama's /api/ps."""
+    return {"models": await ollama.loaded()}
+
+
+@app.post("/api/models/load")
+async def load_model(body: WarmBody) -> dict:
+    """Warm a model into memory (no generation) so the next call skips cold-load."""
+    try:
+        await ollama.load(body.name, body.keep_alive)
+    except Exception as exc:
+        raise HTTPException(502, f"could not load model: {exc}")
+    return {"ok": True}
+
+
+@app.post("/api/models/unload")
+async def unload_model(body: ModelName) -> dict:
+    """Evict a model from memory now, freeing it for others."""
+    try:
+        await ollama.unload(body.name)
+    except Exception as exc:
+        raise HTTPException(502, f"could not unload model: {exc}")
+    return {"ok": True}
+
+
 @app.post("/api/models/import")
 async def import_model(body: ImportBody) -> StreamingResponse:
     """Register a local .gguf file as a model (instead of downloading)."""
