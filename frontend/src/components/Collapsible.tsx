@@ -18,12 +18,20 @@ export function Collapsible({
   const collapsed = longish && !active && !expanded
   return (
     <>
-      <div className={`collapsible ${collapsed ? 'collapsed' : ''}`}
-        style={collapsed ? { maxHeight: `${collapsedEm}em` } : undefined}>
+      <div
+        className="relative overflow-hidden"
+        style={collapsed ? { maxHeight: `${collapsedEm}em` } : undefined}
+      >
         <Markdown text={text} />
+        {collapsed && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" />
+        )}
       </div>
       {longish && !active && (
-        <button className="cm-toggle" onClick={() => setExpanded((e) => !e)}>
+        <button
+          className="mt-1 rounded text-xs font-medium text-primary outline-none transition-colors hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setExpanded((e) => !e)}
+        >
           {expanded ? 'Show less' : 'Show more'}
         </button>
       )}

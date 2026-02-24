@@ -13,6 +13,9 @@ import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
 import { Toaster } from '@/components/ui/sonner'
+import {
+  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
@@ -188,7 +191,7 @@ export default function App() {
       ) : view === 'agent' ? (
         <AgentPage />
       ) : (
-        <div className="workspace">
+        <div className="flex h-full min-w-0 flex-1">
           <ConversationList
             conversations={conversations}
             activeId={active?.id ?? null}
@@ -196,26 +199,35 @@ export default function App() {
             onNew={newChat}
             onDelete={deleteChat}
           />
-          <main className="page">
-            <header className="topbar">
+          <main className="flex min-w-0 flex-1 flex-col">
+            <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
               {view === 'chat' ? (
                 <>
-                  <select className="model-picker" value={modelId} onChange={(e) => pickModel(e.target.value)}>
-                    <optgroup label="Local (Ollama)">
-                      {models.filter((m) => m.type === 'local').map((m) => (
-                        <option key={m.id} value={m.id}>{m.label}</option>
-                      ))}
-                      {models.every((m) => m.type !== 'local') && <option disabled>no local models — start Ollama</option>}
-                    </optgroup>
-                    <optgroup label="Cloud">
-                      {models.filter((m) => m.type === 'cloud').map((m) => (
-                        <option key={m.id} value={m.id} disabled={!m.available}>
-                          {m.label}{m.available ? '' : ' — add API key'}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                  <span className="model-tag">
+                  <Select value={modelId || undefined} onValueChange={pickModel}>
+                    <SelectTrigger className="w-[260px]">
+                      <SelectValue placeholder="Select a model" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectLabel>Local (Ollama)</SelectLabel>
+                        {models.filter((m) => m.type === 'local').map((m) => (
+                          <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                        ))}
+                        {models.every((m) => m.type !== 'local') && (
+                          <div className="px-2 py-1.5 text-sm text-muted-foreground">no local models — start Ollama</div>
+                        )}
+                      </SelectGroup>
+                      <SelectGroup>
+                        <SelectLabel>Cloud</SelectLabel>
+                        {models.filter((m) => m.type === 'cloud').map((m) => (
+                          <SelectItem key={m.id} value={m.id} disabled={!m.available}>
+                            {m.label}{m.available ? '' : ' — add API key'}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
                 </>

@@ -1,3 +1,7 @@
+import { Plus, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import type { Conversation } from '../types'
 
 interface Props {
@@ -8,30 +12,44 @@ interface Props {
   onDelete: (id: number) => void
 }
 
-// The per-page conversation panel (used by Chat and Council pages).
+// The per-page conversation panel (used by Chat, Council and Group pages).
 export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete }: Props) {
   return (
-    <aside className="conv-panel">
-      <button className="new-chat" onClick={onNew}>+ New conversation</button>
-      <nav className="conv-list">
-        {conversations.length === 0 && <p className="empty-hint">No conversations yet.</p>}
-        {conversations.map((c) => (
-          <div
-            key={c.id}
-            className={`conv-item ${c.id === activeId ? 'active' : ''}`}
-            onClick={() => onSelect(c.id)}
-          >
-            <span className="conv-title">{c.title || 'Untitled'}</span>
-            <button
-              className="conv-del"
-              title="Delete"
-              onClick={(e) => { e.stopPropagation(); onDelete(c.id) }}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </nav>
+    <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3">
+      <Button onClick={onNew} className="w-full justify-start gap-2">
+        <Plus className="size-4" />
+        New conversation
+      </Button>
+
+      <ScrollArea className="-mx-1 flex-1">
+        <nav className="flex flex-col gap-0.5 px-1">
+          {conversations.length === 0 && (
+            <p className="px-2 py-4 text-sm text-muted-foreground">No conversations yet.</p>
+          )}
+          {conversations.map((c) => {
+            const active = c.id === activeId
+            return (
+              <div
+                key={c.id}
+                onClick={() => onSelect(c.id)}
+                className={cn(
+                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
+                  active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+              >
+                <span className="truncate">{c.title || 'Untitled'}</span>
+                <button
+                  aria-label="Delete conversation"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-red-400 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  onClick={(e) => { e.stopPropagation(); onDelete(c.id) }}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )
+          })}
+        </nav>
+      </ScrollArea>
     </aside>
   )
 }

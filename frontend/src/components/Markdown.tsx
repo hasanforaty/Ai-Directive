@@ -20,8 +20,13 @@ function Pre({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <div className="md-codewrap">
-      <button className="md-copy" onClick={copy}>{copied ? 'copied' : 'copy'}</button>
+    <div className="md-codewrap group">
+      <button
+        onClick={copy}
+        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-secondary/80 px-2 py-0.5 text-[11px] text-muted-foreground opacity-0 backdrop-blur transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {copied ? 'copied' : 'copy'}
+      </button>
       <pre ref={ref}>{children}</pre>
     </div>
   )

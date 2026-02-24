@@ -1,21 +1,4 @@
-/* --- workspace (conversation panel + page) --- */
-.workspace {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  min-width: 0;
-  height: 100%;
-}
-.conv-panel {
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  min-height: 0;
-}
-.page { display: flex; flex-direction: column; height: 100%; min-width: 0; }
-
+/* Shared list-row classes — still used by WorkflowsPage until it migrates. */
 .new-chat {
   background: var(--accent);
   color: white;
@@ -25,7 +8,6 @@
   font-weight: 500;
 }
 .new-chat:hover { background: var(--accent-dim); }
-.conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .empty-hint { color: var(--text-dim); font-size: 13px; }
 .conv-item {
   display: flex;
@@ -38,36 +20,6 @@
 }
 .conv-item:hover { background: var(--panel-2); color: var(--text); }
 .conv-item.active { background: var(--panel-2); color: var(--text); }
-.conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-del { background: none; border: none; color: var(--text-dim); font-size: 18px; line-height: 1; opacity: 0; }
-.conv-item:hover .conv-del { opacity: 1; }
-
-/* --- main --- */
-.main { display: flex; flex-direction: column; height: 100%; min-width: 0; }
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
-}
-.model-picker {
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  min-width: 240px;
-}
-.model-tag { color: var(--text-dim); font-size: 13px; }
-.pattern-picker {
-  background: var(--accent-dim);
-  color: white;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 7px 10px;
-  font-weight: 500;
-}
 
 /* --- council controls (topbar) --- */
 .council-controls { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
@@ -116,45 +68,6 @@
 .cj-wait { color: var(--text-dim); font-weight: 400; }
 .cj-body { white-space: pre-wrap; line-height: 1.6; }
 .muted { color: var(--text-dim); }
-
-/* --- chat --- */
-.chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.messages { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 18px; }
-.welcome { margin: auto; text-align: center; color: var(--text-dim); max-width: 420px; }
-.welcome h1 { color: var(--text); font-weight: 600; }
-
-.msg { max-width: 760px; width: 100%; margin: 0 auto; }
-.msg-role { font-size: 12px; color: var(--text-dim); margin-bottom: 4px; text-transform: lowercase; }
-.msg-body { white-space: pre-wrap; line-height: 1.6; padding: 12px 14px; border-radius: 10px; }
-.msg.user .msg-body { background: var(--user); }
-.msg.assistant .msg-body { background: var(--panel); border: 1px solid var(--border); }
-.msg.error .msg-body { background: var(--error); color: var(--error-text); border-color: #5a2a2e; }
-.cursor { animation: blink 1s steps(2, start) infinite; color: var(--accent); }
-@keyframes blink { to { visibility: hidden; } }
-
-/* --- composer --- */
-.composer { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--border); align-items: flex-end; }
-.composer textarea {
-  flex: 1;
-  resize: none;
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 11px 13px;
-  font: inherit;
-  line-height: 1.5;
-}
-.composer textarea:focus { outline: 1px solid var(--accent); }
-.composer button {
-  background: var(--accent);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  padding: 11px 20px;
-  font-weight: 500;
-}
-.composer button:disabled { background: var(--panel-2); color: var(--text-dim); cursor: not-allowed; }
 
 /* --- settings modal --- */
 .modal-backdrop {
@@ -333,36 +246,7 @@
 .import-row button:disabled { background: var(--panel); color: var(--text-dim); }
 
 /* --- markdown rendering --- */
-.md { white-space: normal; line-height: 1.6; }
-.md > :first-child { margin-top: 0; }
-.md > :last-child { margin-bottom: 0; }
-.md p { margin: 0 0 0.7em; }
-.md ul, .md ol { margin: 0 0 0.7em; padding-left: 1.4em; }
-.md li { margin: 0.2em 0; }
-.md h1, .md h2, .md h3, .md h4 { margin: 0.8em 0 0.4em; font-weight: 600; line-height: 1.3; }
-.md h1 { font-size: 1.4em; } .md h2 { font-size: 1.25em; } .md h3 { font-size: 1.1em; }
-.md a { color: var(--accent); }
-.md blockquote { margin: 0 0 0.7em; padding-left: 0.9em; border-left: 3px solid var(--border); color: var(--text-dim); }
-.md table { border-collapse: collapse; margin: 0 0 0.7em; display: block; overflow-x: auto; }
-.md th, .md td { border: 1px solid var(--border); padding: 5px 9px; text-align: left; }
-.md hr { border: none; border-top: 1px solid var(--border); margin: 1em 0; }
-.md :not(pre) > code {
-  background: var(--panel-2); padding: 1px 5px; border-radius: 4px;
-  font-size: 0.9em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.md-codewrap { position: relative; margin: 0 0 0.7em; }
-.md-codewrap pre { margin: 0; border-radius: 8px; overflow: hidden; }
-.md-codewrap code.hljs {
-  display: block; overflow-x: auto; padding: 12px 14px;
-  font-size: 13px; line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.md-copy {
-  position: absolute; top: 8px; right: 8px;
-  background: rgba(255, 255, 255, 0.08); color: var(--text-dim);
-  border: 1px solid var(--border); border-radius: 6px; font-size: 11px; padding: 2px 8px; opacity: 0;
-}
-.md-codewrap:hover .md-copy { opacity: 1; }
+/* markdown styling moved to index.css (shared, permanent) */
 
 /* --- download controls (pause/resume/cancel) --- */
 .mc-progress-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -393,18 +277,6 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
   -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
 }
-.cm-toggle {
-  margin-top: 6px;
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 0;
-  cursor: pointer;
-}
-.cm-toggle:hover { text-decoration: underline; }
-
 /* --- council panel show/hide toggle --- */
 .panel-toggle {
   background: none; border: none; color: var(--text-dim);
@@ -412,12 +284,6 @@ button.mini.danger { background: transparent; color: var(--error-text); border-c
 }
 .panel-toggle:hover { color: var(--text); }
 
-/* --- collapsible long answers (chat, judge, members) --- */
-.collapsible.collapsed {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
-}
 
 /* --- workflows page --- */
 .wf-page { display: grid; grid-template-columns: 240px 1fr; min-width: 0; height: 100%; }
