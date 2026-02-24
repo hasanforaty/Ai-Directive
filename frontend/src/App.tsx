@@ -12,6 +12,7 @@ import { GroupControls } from './components/GroupControls'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
+import { Toaster } from '@/components/ui/sonner'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
@@ -171,7 +172,7 @@ export default function App() {
   const selectedModel = models.find((m) => m.id === modelId)
 
   return (
-    <div className="app">
+    <div className="flex h-full w-full overflow-hidden">
       <NavRail
         view={view}
         onNavigate={navigate}
@@ -179,6 +180,7 @@ export default function App() {
         downloadCount={Object.keys(dl.active).length}
       />
 
+      <div className="flex h-full min-w-0 flex-1">
       {view === 'models' ? (
         <ModelsPage onChanged={() => { void refreshModels() }} />
       ) : view === 'workflows' ? (
@@ -234,10 +236,12 @@ export default function App() {
           </main>
         </div>
       )}
+      </div>
 
       {showSettings && (
         <SettingsModal onClose={() => setShowSettings(false)} onSaved={() => { void refreshModels() }} />
       )}
+      <Toaster />
     </div>
   )
 }

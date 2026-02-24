@@ -1,38 +1,3 @@
-.app {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  height: 100%;
-}
-
-/* --- nav rail (app pages) --- */
-.nav-rail {
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  gap: 14px;
-}
-.brand { font-weight: 600; font-size: 18px; letter-spacing: 0.3px; }
-.rail-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
-.rail-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  text-align: left;
-  background: transparent;
-  color: var(--text-dim);
-  border: none;
-  border-left: 2px solid transparent;
-  border-radius: 6px;
-  padding: 9px 11px;
-}
-.rail-btn:hover { background: var(--panel-2); }
-.rail-btn.active { background: var(--panel-2); color: var(--text); border-left-color: var(--accent); }
-.rail-label { font-size: 14px; font-weight: 500; }
-.rail-hint { font-size: 11px; color: var(--text-dim); }
-
 /* --- workspace (conversation panel + page) --- */
 .workspace {
   display: grid;
@@ -76,7 +41,6 @@
 .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-del { background: none; border: none; color: var(--text-dim); font-size: 18px; line-height: 1; opacity: 0; }
 .conv-item:hover .conv-del { opacity: 1; }
-.settings-btn { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px; }
 
 /* --- main --- */
 .main { display: flex; flex-direction: column; height: 100%; min-width: 0; }
@@ -415,13 +379,6 @@ button.mini.primary { background: var(--accent); color: white; border-color: var
 button.mini.danger { background: transparent; color: var(--error-text); border-color: #5a2a2e; }
 
 /* --- nav rail download badge --- */
-.rail-badge {
-  display: inline-block; margin-left: 6px;
-  background: var(--accent); color: white;
-  font-size: 11px; font-weight: 500;
-  min-width: 16px; text-align: center;
-  padding: 0 5px; border-radius: 999px;
-}
 
 /* --- cloud-only model marker (search results) --- */
 .cloud-badge {

@@ -1,12 +1,16 @@
+import { Bot, Boxes, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
 export type View = 'chat' | 'council' | 'group' | 'agent' | 'workflows' | 'models'
 
-const PAGES: { id: View; label: string; hint: string }[] = [
-  { id: 'chat', label: 'Chat', hint: 'Talk to one model' },
-  { id: 'council', label: 'Council', hint: 'Many models, one judge' },
-  { id: 'group', label: 'Group', hint: 'AIs discuss together' },
-  { id: 'agent', label: 'Agent', hint: 'Reasons & uses tools' },
-  { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps' },
-  { id: 'models', label: 'Models', hint: 'Install & manage models' },
+const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
+  { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
+  { id: 'council', label: 'Council', hint: 'Many models, one judge', icon: Scale },
+  { id: 'group', label: 'Group', hint: 'AIs discuss together', icon: Users },
+  { id: 'agent', label: 'Agent', hint: 'Reasons & uses tools', icon: Bot },
+  { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps', icon: Workflow },
+  { id: 'models', label: 'Models', hint: 'Install & manage models', icon: Boxes },
 ]
 
 interface Props {
@@ -18,26 +22,66 @@ interface Props {
 
 export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }: Props) {
   return (
-    <aside className="nav-rail">
-      <div className="brand">AI Directive</div>
-      <nav className="rail-nav">
-        {PAGES.map((p) => (
-          <button
-            key={p.id}
-            className={`rail-btn ${view === p.id ? 'active' : ''}`}
-            onClick={() => onNavigate(p.id)}
-          >
-            <span className="rail-label">
-              {p.label}
-              {p.id === 'models' && downloadCount > 0 && (
-                <span className="rail-badge" title={`${downloadCount} downloading`}>{downloadCount}</span>
+    <aside className="flex w-[220px] shrink-0 flex-col gap-4 border-r border-border bg-card p-3">
+      <div className="flex items-center gap-2 px-1.5 pt-1.5">
+        <span className="flex size-7 items-center justify-center rounded-md bg-primary/15 text-primary">
+          <Sparkles className="size-4" />
+        </span>
+        <span className="text-[15px] font-semibold tracking-tight">AI Directive</span>
+      </div>
+
+      <nav className="flex flex-1 flex-col gap-0.5">
+        {PAGES.map((p) => {
+          const active = view === p.id
+          const Icon = p.icon
+          return (
+            <button
+              key={p.id}
+              onClick={() => onNavigate(p.id)}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'group relative flex items-center gap-3 rounded-md px-2.5 py-2 text-left',
+                'outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
               )}
-            </span>
-            <span className="rail-hint">{p.hint}</span>
-          </button>
-        ))}
+            >
+              <span
+                className={cn(
+                  'absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary transition-opacity',
+                  active ? 'opacity-100' : 'opacity-0',
+                )}
+              />
+              <Icon className={cn('size-[18px] shrink-0', active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')} />
+              <span className="flex flex-col">
+                <span className="flex items-center gap-2 text-sm font-medium leading-tight">
+                  {p.label}
+                  {p.id === 'models' && downloadCount > 0 && (
+                    <span
+                      className="inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground"
+                      title={`${downloadCount} downloading`}
+                    >
+                      {downloadCount}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11px] leading-tight text-muted-foreground">{p.hint}</span>
+              </span>
+            </button>
+          )
+        })}
       </nav>
-      <button className="settings-btn" onClick={onOpenSettings}>⚙ Settings</button>
+
+      <button
+        onClick={onOpenSettings}
+        className={cn(
+          'flex items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 py-2',
+          'text-sm text-muted-foreground outline-none transition-colors',
+          'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+        )}
+      >
+        <Settings className="size-4" />
+        Settings
+      </button>
     </aside>
   )
 }
