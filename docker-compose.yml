@@ -41,6 +41,14 @@ services:
 
   ollama:
     image: ollama/ollama:latest
+    environment:
+      # Memory/speed tuning for the Ollama daemon (NOT our backend — these belong
+      # to the ollama process). Flash attention cuts KV-cache VRAM 30-50% with no
+      # quality loss; q8_0 KV cache roughly halves context memory at a tiny
+      # precision cost. Helps bigger models / longer context fit. To disable KV
+      # quantization, remove the second line (or set f16).
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
     volumes:
       # Downloaded models live in ./models on the host — a plain folder you can
       # move, back up, or copy to another machine.

@@ -90,6 +90,26 @@ To use your **RTX 4060 PC** from another machine: run Ollama on the PC, then in
 the app's **Settings**, set the Ollama host to `http://<pc-ip>:11434`. The local
 model list refreshes automatically when the daemon is reachable.
 
+### Tuning Ollama's memory use (native daemon)
+
+These are environment variables for the **Ollama process itself** (not this
+app's backend), so set them where you start `ollama serve`. They let bigger
+models / longer context fit in tight VRAM/RAM:
+
+- `OLLAMA_FLASH_ATTENTION=1` — cuts KV-cache memory 30–50%, faster, no quality loss.
+- `OLLAMA_KV_CACHE_TYPE=q8_0` — ~halves context memory at a tiny precision cost
+  (requires flash attention).
+
+```bash
+OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve
+# persist for `brew services` on macOS:
+launchctl setenv OLLAMA_FLASH_ATTENTION 1
+launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0
+brew services restart ollama
+```
+
+The bundled Docker `ollama` service already sets both (see `docker-compose.yml`).
+
 ### Where downloaded models live (movable folder)
 
 - **Docker:** models are stored in the project's `./models/` folder (bind-mounted
