@@ -1,11 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { api } from '../api'
 import { downloads, useDownloads } from '../downloadStore'
 import { PathField } from './PathPicker'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 import type { HfFile, HfRepo, Library, LibraryModel, SearchResult } from '../types'
 
 const FIT_LABEL: Record<string, string> = {
   ok: 'fits well', tight: 'tight', over: "won't fit", unknown: 'size unknown',
+}
+const FIT_CLASS: Record<string, string> = {
+  ok: 'bg-emerald-500/15 text-emerald-400',
+  tight: 'bg-amber-500/15 text-amber-400',
+  over: 'bg-red-500/15 text-red-400',
+  unknown: 'bg-secondary text-muted-foreground',
+}
+
+// A small pill (tags, provenance, cloud markers).
+function Pill({ className, title, children }: { className?: string; title?: string; children: React.ReactNode }) {
+  return (
+    <span title={title} className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', className)}>
+      {children}
+    </span>
+  )
 }
 
 interface Props {
@@ -215,70 +237,72 @@ export function ModelsPage({ onChanged }: Props) {
     }
   }
 
-  if (!lib) return <div className="models-page"><p className="muted">Loading library…</p></div>
+  if (!lib) return <div className="h-full overflow-y-auto p-7"><p className="text-muted-foreground">Loading library…</p></div>
+
+  const inputCls = 'h-9 min-w-[240px] flex-1'
 
   return (
-    <div className="models-page">
-      <div className="models-head">
+    <div className="h-full overflow-y-auto px-7 py-6">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-5">
         <div>
-          <h1>Models</h1>
-          <p className="muted">
-            Your model list. <b>{lib.host_ram_gb}GB RAM</b>
-            {!lib.ollama_reachable && <span className="bad"> · Ollama not reachable — start it to download</span>}
+          <h1 className="text-xl font-semibold">Models</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Your model list. <b className="text-foreground">{lib.host_ram_gb}GB RAM</b>
+            {!lib.ollama_reachable && <span className="text-red-400"> · Ollama not reachable — start it to download</span>}
           </p>
         </div>
-        <button className="add-toggle" onClick={() => setShowAdd((v) => !v)}>
+        <Button variant={showAdd ? 'secondary' : 'default'} onClick={() => setShowAdd((v) => !v)}>
           {showAdd ? 'Close' : '+ Add models'}
-        </button>
+        </Button>
       </div>
 
       {showAdd && (
-        <div className="add-panel">
-          <div className="custom-pull">
-            <input
+        <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex flex-wrap gap-2">
+            <Input
               value={query}
               placeholder="Search the Ollama library, or type an exact name to add"
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && runSearch()}
+              className={inputCls}
             />
-            <button onClick={runSearch} disabled={!query.trim() || searching}>{searching ? 'Searching…' : 'Search'}</button>
-            <button className="ghost" onClick={loadPopular} disabled={searching}>Popular</button>
-            <button className="ghost" onClick={() => addByName(query)} disabled={!query.trim()}>Add by name</button>
+            <Button onClick={runSearch} disabled={!query.trim() || searching}>{searching ? 'Searching…' : 'Search'}</Button>
+            <Button variant="secondary" onClick={loadPopular} disabled={searching}>Popular</Button>
+            <Button variant="secondary" onClick={() => addByName(query)} disabled={!query.trim()}>Add by name</Button>
           </div>
-          <p className="pull-hint muted">
-            Live from <a href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a> (the official source).
+          <p className="text-xs text-muted-foreground">
+            Live from <a className="text-primary underline" href="https://ollama.com/library" target="_blank" rel="noreferrer">ollama.com/library</a> (the official source).
             Try <b>Popular</b> for the latest, or search e.g. <code>qwen3</code>, <code>glm</code>.
           </p>
-          {searchError && <p className="search-note muted">{searchError}</p>}
+          {searchError && <p className="text-xs text-muted-foreground">{searchError}</p>}
           {results && results.length > 0 && (
-            <div className="search-results">
+            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
               {results.map((r) => (
-                <div key={r.name} className="search-row">
-                  <div>
-                    <span className="sr-name">{r.label}</span> <code className="sr-id">{r.name}</code>
-                    {r.cloud && (
-                      <span className="cloud-badge" title="Runs on Ollama Cloud — there is no local file to download">cloud only</span>
-                    )}
-                    {r.description && <div className="sr-desc muted">{r.description}</div>}
+                <div key={r.name} className="flex items-center justify-between gap-3 bg-secondary/40 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <span className="text-sm font-medium">{r.label}</span>{' '}
+                    <code className="text-xs text-muted-foreground">{r.name}</code>
+                    {r.cloud && <Pill className="ml-1.5 bg-amber-500/15 text-amber-400" title="Runs on Ollama Cloud — there is no local file to download">cloud only</Pill>}
+                    {r.description && <div className="truncate text-xs text-muted-foreground">{r.description}</div>}
                   </div>
                   {r.cloud ? (
-                    <span className="cloud-note" title="Cloud models run on Ollama's servers and can't be downloaded locally.">can’t download</span>
+                    <span className="shrink-0 text-xs text-muted-foreground" title="Cloud models run on Ollama's servers and can't be downloaded locally.">can’t download</span>
                   ) : (
-                    <button onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
+                    <Button size="sm" variant="secondary" onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
                       {listNames.has(r.name) ? 'In list' : 'Add'}
-                    </button>
+                    </Button>
                   )}
                 </div>
               ))}
             </div>
           )}
-          {results && results.length === 0 && !searchError && <p className="search-note muted">No matches.</p>}
+          {results && results.length === 0 && !searchError && <p className="text-xs text-muted-foreground">No matches.</p>}
 
-          <div className="import-block">
-            <div className="import-title">Or import a model file (.gguf)</div>
-            <div className="import-row">
-              <input value={importName} placeholder="Name it, or pick an existing model" list="lib-model-names"
-                onChange={(e) => setImportName(e.target.value)} />
+          <div className="rounded-lg border border-border p-3.5">
+            <div className="mb-2 text-sm font-medium">Or import a model file (.gguf)</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input value={importName} placeholder="Name it, or pick an existing model" list="lib-model-names"
+                onChange={(e) => setImportName(e.target.value)} className={inputCls} />
               <datalist id="lib-model-names">
                 {lib.models.filter((m) => !m.installed).map((m) => <option key={m.name} value={m.name} />)}
               </datalist>
@@ -286,84 +310,86 @@ export function ModelsPage({ onChanged }: Props) {
                 placeholder="Path to .gguf (Docker: /imports/model.gguf)" title="Choose a .gguf model file" />
               <PathField value={importProjector} onChange={setImportProjector} mode="file" ext={['.gguf']}
                 placeholder="Vision projector mmproj .gguf (optional)" title="Choose the mmproj projector file" />
-              <button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
+              <Button onClick={runImport} disabled={importing || !importName.trim() || !importPath.trim()}>
                 {importing ? 'Importing…' : 'Import file'}
-              </button>
+              </Button>
             </div>
-            <p className="pull-hint muted">
+            <p className="mt-2 text-xs text-muted-foreground">
               {importStatus
                 ? importStatus
                 : 'To fill a model already in your list, pick its exact name (e.g. qwen2.5-coder:7b) — otherwise you get a separate entry.'}
             </p>
           </div>
 
-          <div className="import-block">
-            <div className="import-title">Or download a GGUF from Hugging Face</div>
-            <div className="custom-pull">
-              <input
+          <div className="rounded-lg border border-border p-3.5">
+            <div className="mb-2 text-sm font-medium">Or download a GGUF from Hugging Face</div>
+            <div className="flex flex-wrap gap-2">
+              <Input
                 value={hfQuery}
                 placeholder="Search Hugging Face for GGUF models, e.g. qwen2.5-coder, phi-4"
                 onChange={(e) => setHfQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && runHfSearch()}
+                className={inputCls}
               />
-              <button onClick={runHfSearch} disabled={!hfQuery.trim() || hfSearching}>
+              <Button onClick={runHfSearch} disabled={!hfQuery.trim() || hfSearching}>
                 {hfSearching ? 'Searching…' : 'Search'}
-              </button>
+              </Button>
             </div>
-            <p className="pull-hint muted">
+            <p className="mt-2 text-xs text-muted-foreground">
               {dlStatus ?? 'Pick a model, choose a quant (Q4_K_M is the recommended balance), and download — no URL needed. Vision models pair a projector automatically.'}
             </p>
-            {hfError && <p className="search-note muted">{hfError}</p>}
+            {hfError && <p className="text-xs text-muted-foreground">{hfError}</p>}
 
             {hfResults && hfResults.length > 0 && (
-              <div className="search-results">
+              <div className="mt-2 space-y-2">
                 {hfResults.map((r) => {
                   const files = hfFiles[r.repo]
                   const projectors = files?.filter((f) => f.is_mmproj) ?? []
+                  const open = hfOpen === r.repo
                   return (
-                    <div key={r.repo} className="hf-repo">
-                      <div className="search-row">
-                        <div>
-                          <span className="sr-name">{r.label}</span> <code className="sr-id">{r.repo}</code>
-                          {r.publisher === 'official' && <span className="prov-badge official" title={`Published by ${r.owner} — the model's own org (first-party)`}>official</span>}
-                          {r.publisher === 'trusted' && <span className="prov-badge trusted" title={`${r.owner} — a well-known community GGUF publisher`}>trusted</span>}
-                          {r.gated && <span className="cloud-badge" title="Gated/private repo — needs Hugging Face auth to download">gated</span>}
-                          <div className="sr-desc muted">↓ {r.downloads.toLocaleString()} · ♥ {r.likes.toLocaleString()}</div>
+                    <div key={r.repo} className="overflow-hidden rounded-lg border border-border">
+                      <div className="flex items-center justify-between gap-3 bg-secondary/40 px-3 py-2.5">
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium">{r.label}</span>{' '}
+                          <code className="text-xs text-muted-foreground">{r.repo}</code>
+                          {r.publisher === 'official' && <Pill className="ml-1.5 bg-emerald-500/15 text-emerald-400" title={`Published by ${r.owner} — the model's own org (first-party)`}>official</Pill>}
+                          {r.publisher === 'trusted' && <Pill className="ml-1.5 bg-primary/15 text-primary" title={`${r.owner} — a well-known community GGUF publisher`}>trusted</Pill>}
+                          {r.gated && <Pill className="ml-1.5 bg-amber-500/15 text-amber-400" title="Gated/private repo — needs Hugging Face auth to download">gated</Pill>}
+                          <div className="text-xs text-muted-foreground">↓ {r.downloads.toLocaleString()} · ♥ {r.likes.toLocaleString()}</div>
                         </div>
-                        <button className="ghost" onClick={() => toggleHfRepo(r.repo)}>
-                          {hfOpen === r.repo ? 'Hide files' : 'Show GGUF files'}
-                        </button>
+                        <Button size="sm" variant="secondary" className="shrink-0 gap-1" onClick={() => toggleHfRepo(r.repo)}>
+                          {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                          {open ? 'Hide files' : 'Show GGUF files'}
+                        </Button>
                       </div>
 
-                      {hfOpen === r.repo && (
-                        <div className="hf-files">
-                          {!files && <p className="search-note muted">Loading files…</p>}
-                          {files && files.length === 0 && <p className="search-note muted">No .gguf files in this repo.</p>}
+                      {open && (
+                        <div className="space-y-2 border-t border-border p-3">
+                          {!files && <p className="text-xs text-muted-foreground">Loading files…</p>}
+                          {files && files.length === 0 && <p className="text-xs text-muted-foreground">No .gguf files in this repo.</p>}
 
                           {projectors.length > 0 && (
-                            <label className="hf-proj">
-                              Vision projector (pairs with the model):{' '}
-                              <select value={hfProj[r.repo] ?? ''} onChange={(e) => setHfProj((m) => ({ ...m, [r.repo]: e.target.value }))}>
-                                <option value="">none</option>
-                                {projectors.map((p) => <option key={p.url} value={p.url}>{p.filename} ({p.size_gb}GB)</option>)}
-                              </select>
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                              Vision projector (pairs with the model):
+                              <Select value={hfProj[r.repo] || undefined} onValueChange={(v) => setHfProj((m) => ({ ...m, [r.repo]: v }))}>
+                                <SelectTrigger className="h-8 w-[260px]"><SelectValue placeholder="none" /></SelectTrigger>
+                                <SelectContent>
+                                  {projectors.map((p) => <SelectItem key={p.url} value={p.url}>{p.filename} ({p.size_gb}GB)</SelectItem>)}
+                                </SelectContent>
+                              </Select>
                             </label>
                           )}
 
                           {files?.filter((f) => !f.is_mmproj).map((f) => (
-                            <div key={f.url} className="hf-file-row">
-                              <div>
-                                <code className="sr-id">{f.quant ?? 'GGUF'}</code> · {f.size_gb}GB
-                                {f.recommended && <span className="cloud-badge" title="Best size/quality balance for most machines">recommended</span>}
-                                <div className="sr-desc muted">{f.filename}</div>
+                            <div key={f.url} className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <code className="text-xs text-muted-foreground">{f.quant ?? 'GGUF'}</code> · {f.size_gb}GB
+                                {f.recommended && <Pill className="ml-1.5 bg-primary/15 text-primary" title="Best size/quality balance for most machines">recommended</Pill>}
+                                <div className="truncate text-xs text-muted-foreground">{f.filename}</div>
                               </div>
-                              <button
-                                onClick={() => downloadHfFile(r.repo, f)}
-                                disabled={downloading}
-                                title={`Saves as ${suggestName(r.repo, f)}`}
-                              >
+                              <Button size="sm" className="shrink-0" onClick={() => downloadHfFile(r.repo, f)} disabled={downloading} title={`Saves as ${suggestName(r.repo, f)}`}>
                                 {downloading && dlActive === f.url ? 'Downloading…' : 'Download'}
-                              </button>
+                              </Button>
                             </div>
                           ))}
                         </div>
@@ -373,48 +399,56 @@ export function ModelsPage({ onChanged }: Props) {
                 })}
               </div>
             )}
-            {hfResults && hfResults.length === 0 && !hfError && <p className="search-note muted">No GGUF repos found.</p>}
+            {hfResults && hfResults.length === 0 && !hfError && <p className="text-xs text-muted-foreground">No GGUF repos found.</p>}
 
-            <button className="link-btn" onClick={() => setShowRawUrl((v) => !v)}>
+            <button className="mt-2 text-xs font-medium text-primary hover:underline" onClick={() => setShowRawUrl((v) => !v)}>
               {showRawUrl ? 'Hide direct-URL option' : 'Advanced: paste a direct .gguf URL'}
             </button>
             {showRawUrl && (
-              <div className="import-row">
-                <input value={dlName} placeholder="Name it, or pick an existing model" list="lib-model-names"
-                  onChange={(e) => setDlName(e.target.value)} />
-                <input value={dlUrl} placeholder="GGUF URL (e.g. https://huggingface.co/…/model.Q4_K_M.gguf)"
-                  onChange={(e) => setDlUrl(e.target.value)} />
-                <input value={dlProjUrl} placeholder="Vision projector mmproj .gguf URL (optional)"
-                  onChange={(e) => setDlProjUrl(e.target.value)} />
-                <button onClick={runDownload} disabled={downloading || !dlName.trim() || !dlUrl.trim()}>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Input value={dlName} placeholder="Name it, or pick an existing model" list="lib-model-names"
+                  onChange={(e) => setDlName(e.target.value)} className={inputCls} />
+                <Input value={dlUrl} placeholder="GGUF URL (e.g. https://huggingface.co/…/model.Q4_K_M.gguf)"
+                  onChange={(e) => setDlUrl(e.target.value)} className={inputCls} />
+                <Input value={dlProjUrl} placeholder="Vision projector mmproj .gguf URL (optional)"
+                  onChange={(e) => setDlProjUrl(e.target.value)} className={inputCls} />
+                <Button onClick={runDownload} disabled={downloading || !dlName.trim() || !dlUrl.trim()}>
                   {downloading ? 'Downloading…' : 'Download'}
-                </button>
+                </Button>
               </div>
             )}
           </div>
         </div>
       )}
 
-      <div className="filters">
-        <button className={`chip ${!purpose ? 'on' : ''}`} onClick={() => setPurpose(null)}>All purposes</button>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <FilterChip on={!purpose} onClick={() => setPurpose(null)}>All purposes</FilterChip>
         {lib.tags.map((t) => (
-          <button key={t} className={`chip ${purpose === t ? 'on' : ''}`} onClick={() => setPurpose(t)}>{t}</button>
+          <FilterChip key={t} on={purpose === t} onClick={() => setPurpose(t)}>{t}</FilterChip>
         ))}
-        <select className="family-filter" value={family ?? ''} onChange={(e) => setFamily(e.target.value || null)}>
-          <option value="">All families</option>
-          {lib.families.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
-        <span className="muted filter-count">{filtered.length} of {lib.models.length}</span>
+        <Select value={family || undefined} onValueChange={(v) => setFamily(v === '__all__' ? null : v)}>
+          <SelectTrigger className="h-8 w-[160px]"><SelectValue placeholder="All families" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All families</SelectItem>
+            {lib.families.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <span className="text-sm text-muted-foreground">{filtered.length} of {lib.models.length}</span>
       </div>
 
       {notice && (
-        <div className={`pull-notice ${notice.kind}`}>
+        <div className={cn(
+          'mb-4 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm',
+          notice.kind === 'error' ? 'border-red-900/60 bg-red-950/40 text-red-300' : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300',
+        )}>
           <span>{notice.text}</span>
-          <button onClick={() => { setNotice(null); downloads.clearResult() }} aria-label="Dismiss">×</button>
+          <button onClick={() => { setNotice(null); downloads.clearResult() }} aria-label="Dismiss" className="rounded p-0.5 hover:opacity-70">
+            <X className="size-4" />
+          </button>
         </div>
       )}
 
-      <div className="model-grid">
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
         {filtered.map((m) => (
           <ModelCard
             key={m.name} m={m}
@@ -424,21 +458,21 @@ export function ModelsPage({ onChanged }: Props) {
           />
         ))}
       </div>
-      {filtered.length === 0 && <p className="muted">No models match this filter.</p>}
+      {filtered.length === 0 && <p className="text-muted-foreground">No models match this filter.</p>}
 
       {lib.extra_installed.length > 0 && (
         <>
-          <h2 className="extra-head">Installed but not in your list</h2>
-          <div className="model-grid">
+          <h2 className="mb-3 mt-7 font-medium text-muted-foreground">Installed but not in your list</h2>
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
             {lib.extra_installed.map((m) => (
-              <div key={m.name} className="model-card">
-                <div className="mc-top"><span className="mc-title">{m.name}</span></div>
-                <div className="mc-desc muted">Pulled outside the app.</div>
-                <div className="mc-foot">
-                  <span className="mc-size">{m.installed_size_gb}GB on disk</span>
-                  <div className="mc-actions">
-                    <button onClick={() => addByName(m.name)}>Add to list</button>
-                    <button className="danger" onClick={() => uninstall(m.name)}>Uninstall</button>
+              <div key={m.name} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5">
+                <span className="font-medium">{m.name}</span>
+                <div className="text-sm text-muted-foreground">Pulled outside the app.</div>
+                <div className="mt-auto flex items-center justify-between pt-1">
+                  <span className="text-xs text-muted-foreground">{m.installed_size_gb}GB on disk</span>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => addByName(m.name)}>Add to list</Button>
+                    <Button size="sm" variant="destructive" onClick={() => uninstall(m.name)}>Uninstall</Button>
                   </div>
                 </div>
               </div>
@@ -446,6 +480,32 @@ export function ModelsPage({ onChanged }: Props) {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        'rounded-full border px-3 py-1 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        on ? 'border-primary bg-primary/15 text-foreground' : 'border-border bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function ProgressBar({ percent, paused }: { percent: number; paused?: boolean }) {
+  return (
+    <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
+      <div
+        className={cn('h-full rounded-full transition-all', paused ? 'bg-amber-400' : 'bg-primary')}
+        style={{ width: `${percent < 0 ? 8 : percent}%` }}
+      />
     </div>
   )
 }
@@ -467,53 +527,55 @@ function ModelCard({
   const progress = active?.percent
   const status = active?.status
   return (
-    <div className={`model-card ${m.installed ? 'installed' : ''}`}>
-      <div className="mc-top">
-        <span className="mc-title">{m.label}</span>
-        <div className="mc-top-right">
-          <span className={`fit-badge fit-${m.fit}`}>{FIT_LABEL[m.fit]}</span>
-          <button className="forget-x" title="Remove from list" onClick={onForget} aria-label="Remove from list">×</button>
+    <div className={cn('group flex flex-col gap-2 rounded-xl border bg-card p-3.5', m.installed ? 'border-primary/40' : 'border-border')}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="font-medium leading-tight">{m.label}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Pill className={FIT_CLASS[m.fit]}>{FIT_LABEL[m.fit]}</Pill>
+          <button className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100" title="Remove from list" onClick={onForget} aria-label="Remove from list">
+            <X className="size-3.5" />
+          </button>
         </div>
       </div>
-      <div className="mc-tags">
-        {m.tags.map((t) => <span key={t} className="tag">{t}</span>)}
-        {m.family && <span className="tag ghost">{m.family}</span>}
+      <div className="flex flex-wrap gap-1.5">
+        {m.tags.map((t) => <Pill key={t} className="bg-secondary text-muted-foreground">{t}</Pill>)}
+        {m.family && <Pill className="border border-border text-muted-foreground">{m.family}</Pill>}
       </div>
-      <div className="mc-desc">{m.description || <span className="muted">No description — fills in after download.</span>}</div>
+      <div className="text-sm text-muted-foreground">{m.description || <span className="text-muted-foreground/70">No description — fills in after download.</span>}</div>
 
       {isPulling ? (
-        <div className="mc-progress">
-          <div className="bar"><div className="bar-fill" style={{ width: `${progress! < 0 ? 8 : progress}%` }} /></div>
-          <div className="mc-progress-foot">
-            <span className="mc-status muted">{status}{progress! >= 0 ? ` · ${progress}%` : ''}</span>
-            <div className="mc-actions">
-              <button className="mini" onClick={onPause}>Pause</button>
-              <button className="mini danger" onClick={onCancel}>Cancel</button>
+        <div className="mt-auto space-y-1.5 pt-1">
+          <ProgressBar percent={progress!} />
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">{status}{progress! >= 0 ? ` · ${progress}%` : ''}</span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={onPause}>Pause</Button>
+              <Button size="sm" variant="destructive" onClick={onCancel}>Cancel</Button>
             </div>
           </div>
         </div>
       ) : isPaused ? (
-        <div className="mc-progress">
-          <div className="bar paused"><div className="bar-fill" style={{ width: `${paused!.percent < 0 ? 8 : paused!.percent}%` }} /></div>
-          <div className="mc-progress-foot">
-            <span className="mc-status muted">paused{paused!.percent >= 0 ? ` at ${paused!.percent}%` : ''}</span>
-            <div className="mc-actions">
-              <button className="mini primary" onClick={onDownload}>Resume</button>
-              <button className="mini danger" onClick={onCancel}>Cancel</button>
+        <div className="mt-auto space-y-1.5 pt-1">
+          <ProgressBar percent={paused!.percent} paused />
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">paused{paused!.percent >= 0 ? ` at ${paused!.percent}%` : ''}</span>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={onDownload}>Resume</Button>
+              <Button size="sm" variant="destructive" onClick={onCancel}>Cancel</Button>
             </div>
           </div>
         </div>
       ) : (
-        <div className="mc-foot">
-          <span className="mc-size">
+        <div className="mt-auto flex items-center justify-between pt-1">
+          <span className="text-xs text-muted-foreground">
             {m.installed
               ? `${m.installed_size_gb ?? m.size_gb ?? '?'}GB on disk`
               : `${m.size_gb ? `${m.size_gb}GB` : 'size unknown'}${m.min_ram_gb ? ` · needs ${m.min_ram_gb}GB` : ''}`}
           </span>
           {m.installed ? (
-            <button className="danger" onClick={onUninstall}>Uninstall</button>
+            <Button size="sm" variant="destructive" onClick={onUninstall}>Uninstall</Button>
           ) : (
-            <button className="primary" disabled={m.fit === 'over'} onClick={onDownload}>Download</button>
+            <Button size="sm" disabled={m.fit === 'over'} onClick={onDownload}>Download</Button>
           )}
         </div>
       )}
