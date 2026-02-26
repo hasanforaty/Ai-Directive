@@ -40,7 +40,7 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
                 <span className="truncate">{c.title || 'Untitled'}</span>
                 <button
                   aria-label="Delete conversation"
-                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-red-400 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
                   onClick={(e) => { e.stopPropagation(); onDelete(c.id) }}
                 >
                   <X className="size-3.5" />

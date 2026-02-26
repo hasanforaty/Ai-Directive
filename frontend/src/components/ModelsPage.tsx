@@ -243,7 +243,7 @@ export function ModelsPage({ onChanged }: Props) {
   const inputCls = 'h-9 min-w-[240px] flex-1'
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6">
+    <div className="h-full overflow-y-auto px-7 py-6 [scrollbar-gutter:stable]">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-5">
         <div>
           <h1 className="text-xl font-semibold">Models</h1>
@@ -458,7 +458,7 @@ export function ModelsPage({ onChanged }: Props) {
         </div>
       )}
 
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
         {filtered.map((m) => (
           <ModelCard
             key={m.name} m={m}
@@ -473,7 +473,7 @@ export function ModelsPage({ onChanged }: Props) {
       {lib.extra_installed.length > 0 && (
         <>
           <h2 className="mb-3 mt-7 font-medium text-muted-foreground">Installed but not in your list</h2>
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
             {lib.extra_installed.map((m) => (
               <div key={m.name} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5">
                 <span className="font-medium">{m.name}</span>

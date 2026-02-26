@@ -83,6 +83,7 @@ export default function App() {
   }
 
   async function deleteChat(id: number) {
+    if (!confirm('Delete this conversation?')) return
     await api.deleteConversation(id)
     if (active?.id === id) setActive(null)
     await refreshConversations()
