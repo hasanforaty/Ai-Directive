@@ -1,4 +1,4 @@
-import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -72,6 +72,23 @@ export const api = {
     await fetch('/api/models/remove', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+  },
+
+  // --- model memory manager (warm/unload) ---
+  async loadedModels(): Promise<LoadedModel[]> {
+    return (await json<{ models: LoadedModel[] }>(await fetch('/api/models/loaded'))).models
+  },
+  async warmModel(name: string, keep_alive: string | number): Promise<void> {
+    await fetch('/api/models/load', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, keep_alive }),
+    })
+  },
+  async unloadModel(name: string): Promise<void> {
+    await fetch('/api/models/unload', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name }),
     })
   },

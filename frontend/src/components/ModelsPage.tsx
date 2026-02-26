@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { api } from '../api'
 import { downloads, useDownloads } from '../downloadStore'
 import { PathField } from './PathPicker'
+import { MemoryPanel } from './MemoryPanel'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -255,6 +256,15 @@ export function ModelsPage({ onChanged }: Props) {
           {showAdd ? 'Close' : '+ Add models'}
         </Button>
       </div>
+
+      <MemoryPanel
+        installed={[
+          ...lib.models.filter((m) => m.installed).map((m) => ({ name: m.name, label: m.label })),
+          ...lib.extra_installed.map((m) => ({ name: m.name, label: m.name })),
+        ]}
+        hostRamGb={lib.host_ram_gb}
+        onChanged={onChanged}
+      />
 
       {showAdd && (
         <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4">

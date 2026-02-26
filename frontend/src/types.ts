@@ -79,6 +79,14 @@ export interface Library {
   tags: string[]
 }
 
+export interface LoadedModel {
+  name: string
+  size_gb: number
+  size_vram_gb: number
+  placement: 'gpu' | 'cpu' | 'partial'
+  expires_at: string | null
+}
+
 export interface SearchResult {
   name: string
   label: string
