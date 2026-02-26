@@ -7,8 +7,8 @@ import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsModal } from './components/SettingsModal'
-import { CouncilControls } from './components/CouncilControls'
-import { GroupControls } from './components/GroupControls'
+import { ParticipantPicker } from './components/ParticipantPicker'
+import { Button } from '@/components/ui/button'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
@@ -31,6 +31,7 @@ export default function App() {
   const [participants, setParticipants] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [showParticipants, setShowParticipants] = useState(false)
   const [view, setView] = useState<View>('chat')
   const dl = useDownloads()
 
@@ -235,15 +236,28 @@ export default function App() {
                   </span>
                 </>
               ) : view === 'group' ? (
-                <GroupControls models={availableModels} participants={participants} onToggle={toggleParticipant} />
+                <>
+                  <Button variant="outline" onClick={() => setShowParticipants(true)}>
+                    In the room ({participants.length})
+                  </Button>
+                  <ParticipantPicker
+                    open={showParticipants} onOpenChange={setShowParticipants}
+                    title="Group room" models={availableModels}
+                    selected={participants} onToggle={toggleParticipant}
+                  />
+                </>
               ) : (
-                <CouncilControls
-                  models={availableModels}
-                  members={members}
-                  judge={judge}
-                  onToggleMember={toggleMember}
-                  onJudge={setJudge}
-                />
+                <>
+                  <Button variant="outline" onClick={() => setShowParticipants(true)}>
+                    Members ({members.length}) · judge {judge.split('/').pop()?.split(':')[0] || '—'}
+                  </Button>
+                  <ParticipantPicker
+                    open={showParticipants} onOpenChange={setShowParticipants}
+                    title="Council panel" models={availableModels}
+                    selected={members} onToggle={toggleMember}
+                    judge={judge} onJudge={setJudge}
+                  />
+                </>
               )}
             </header>
 
