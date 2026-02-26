@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import {
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Play, Plus, Sparkles, Square, X,
+} from 'lucide-react'
 import { api } from '../api'
+import { cn } from '@/lib/utils'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { PathField } from './PathPicker'
+import { ModelChip } from './ParticipantPicker'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -13,6 +18,18 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
+
+const STEP_TYPES: { v: string; label: string }[] = [
+  { v: 'ai', label: 'AI' }, { v: 'council', label: 'Council' }, { v: 'code', label: 'Code' },
+  { v: 'tool', label: 'Tool' }, { v: 'map', label: 'Map' }, { v: 'loop', label: 'Loop' },
+]
+
+function RunStatusIcon({ status }: { status: string }) {
+  if (status === 'done' || status === 'ok') return <CheckCircle2 className="size-3.5 text-emerald-400" />
+  if (status === 'error') return <AlertTriangle className="size-3.5 text-red-400" />
+  if (status === 'running') return <Loader2 className="size-3.5 animate-spin text-primary" />
+  return <span className="size-2 rounded-full bg-muted-foreground/50" />
+}
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -242,10 +259,14 @@ export function WorkflowsPage() {
   }
 
   return (
-    <div className="wf-page">
-      <aside className="wf-list">
-        <button className="new-chat" onClick={newWorkflow}>+ New workflow</button>
-        <button className="wf-ai-btn" onClick={() => setShowPlan(true)}>✨ Build with AI</button>
+    <div className="flex h-full min-w-0">
+      <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3">
+        <Button onClick={newWorkflow} className="w-full justify-start gap-2">
+          <Plus className="size-4" /> New workflow
+        </Button>
+        <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2">
+          <Sparkles className="size-4 text-primary" /> Build with AI
+        </Button>
         <Dialog open={showPlan} onOpenChange={setShowPlan}>
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
@@ -274,58 +295,87 @@ export function WorkflowsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-        {list.length === 0 && <p className="empty-hint">No workflows yet.</p>}
-        {list.map((w) => (
-          <div key={w.id} className={`conv-item ${sel?.id === w.id ? 'active' : ''}`} onClick={() => open(w.id)}>
-            <span className="conv-title">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
-            <button className="conv-del" onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}>×</button>
-          </div>
-        ))}
+        <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No workflows yet.</p>}
+          {list.map((w) => (
+            <div
+              key={w.id}
+              onClick={() => open(w.id)}
+              className={cn(
+                'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
+                sel?.id === w.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+              )}
+            >
+              <span className="truncate">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
+              <button
+                aria-label="Delete workflow"
+                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
       </aside>
 
-      <main className="wf-editor">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
         {!sel ? (
-          <div className="welcome"><h1>Workflows</h1><p>Chain AI, code, and file steps with typed JSON between them. Create one to start.</p></div>
+          <div className="m-auto max-w-md text-center text-muted-foreground">
+            <h1 className="mb-2 text-2xl font-semibold text-foreground">Workflows</h1>
+            <p className="text-sm leading-relaxed">Chain AI, code, and file steps with typed JSON between them. Create one to start.</p>
+          </div>
         ) : (
           <>
-            <div className="wf-head">
-              <input className="wf-name" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
-              <button className="ghost wf-sched-btn" onClick={() => setShowSchedule(true)} title="Schedule">⏱ {describeCron(sel.schedule)}</button>
-              <button className="ghost" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <Input className="h-9 max-w-xs font-medium" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} />
+              <Button variant="secondary" className="gap-1.5" onClick={() => setShowSchedule(true)} title="Schedule">
+                <Clock className="size-4" /> {describeCron(sel.schedule)}
+              </Button>
+              <Button variant="secondary" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</Button>
               {busy === 'run'
-                ? <button className="danger" onClick={stop}>■ Stop</button>
-                : <button className="primary" onClick={run} disabled={busy !== ''}>▶ Run now</button>}
+                ? <Button variant="destructive" className="gap-1.5" onClick={stop}><Square className="size-4" /> Stop</Button>
+                : <Button className="gap-1.5" onClick={run} disabled={busy !== ''}><Play className="size-4" /> Run now</Button>}
             </div>
-            {msg && <div className={`wf-msg ${msg.startsWith('⚠') ? 'bad' : 'ok'}`}>{msg}</div>}
+            {msg && (
+              <div className={cn('mb-4 rounded-lg border px-3 py-2 text-sm',
+                msg.startsWith('⚠') ? 'border-red-900/60 bg-red-950/40 text-red-300' : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300')}>
+                {msg}
+              </div>
+            )}
 
-            <div className="wf-canvas">
+            <div className="flex items-stretch gap-1 overflow-x-auto pb-3">
               {steps.map((s, i) => {
                 const rstate = (lastRun?.log ?? [])[i]?.status ?? ''
                 return (
-                  <div key={i} className="wf-card-wrap">
-                    {i > 0 && <span className="wf-arrow">→</span>}
-                    <button className={`wf-card ${selectedStep === i ? 'sel' : ''} ${rstate ? 'run-' + rstate : ''}`}
-                      onClick={() => setSelectedStep(i)}>
-                      <div className="wf-card-top">
-                        <span className="wf-step-no">{i + 1}</span>
-                        <span className="wf-card-type">{s.type}</span>
-                        {rstate && <span className="wf-card-status">{rstate === 'running' ? '◌' : rstate === 'done' ? '✓' : '⚠'}</span>}
+                  <div key={i} className="flex items-center gap-1">
+                    {i > 0 && <span className="text-muted-foreground">→</span>}
+                    <button
+                      onClick={() => setSelectedStep(i)}
+                      className={cn(
+                        'flex w-44 shrink-0 flex-col gap-1 rounded-lg border p-3 text-left transition-colors',
+                        selectedStep === i ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-accent/60',
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="flex size-5 items-center justify-center rounded-full bg-secondary text-xs">{i + 1}</span>
+                        <span className="text-xs uppercase tracking-wide text-muted-foreground">{s.type}</span>
+                        {rstate && <span className="ml-auto"><RunStatusIcon status={rstate} /></span>}
                       </div>
-                      <div className="wf-card-label">{s.label || s.type}</div>
-                      <div className="wf-card-sum">{stepSummary(s)}</div>
+                      <div className="truncate text-sm font-medium">{s.label || s.type}</div>
+                      <div className="truncate text-xs text-muted-foreground">{stepSummary(s)}</div>
                     </button>
                   </div>
                 )
               })}
-              <div className="wf-add-card">
-                <span className="muted">add step</span>
-                <div className="wf-add-btns">
-                  <button onClick={() => addAndSelect('ai')}>+ AI</button>
-                  <button onClick={() => addAndSelect('council')}>+ Council</button>
-                  <button onClick={() => addAndSelect('code')}>+ Code</button>
-                  <button onClick={() => addAndSelect('tool')}>+ Tool</button>
-                  <button onClick={() => addAndSelect('map')}>+ Map</button>
-                  <button onClick={() => addAndSelect('loop')}>+ Loop</button>
+              <div className="ml-1 flex w-44 shrink-0 flex-col gap-2 rounded-lg border border-dashed border-border p-3">
+                <span className="text-xs text-muted-foreground">add step</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {STEP_TYPES.map((t) => (
+                    <Button key={t.v} size="sm" variant="secondary" className="h-7 px-2 text-xs" onClick={() => addAndSelect(t.v as StepType)}>
+                      + {t.label}
+                    </Button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -334,135 +384,133 @@ export function WorkflowsPage() {
               const i = selectedStep
               const s = steps[i]
               return (
-                <div className="wf-detail">
-                  <div className="wf-step-head">
-                    <span className="wf-step-no">{i + 1}</span>
-                    <select value={s.type} onChange={(e) => patchStep(i, JSON.parse(JSON.stringify(BLANK[e.target.value])))}>
-                      <option value="ai">AI</option><option value="council">Council</option><option value="code">Code</option><option value="tool">Tool</option><option value="map">Map</option><option value="loop">Loop</option>
-                    </select>
-                    <input className="wf-step-label" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
-                    <span className="wf-step-actions">
-                      <button onClick={() => { moveStep(i, -1); if (i > 0) setSelectedStep(i - 1) }} title="move left">←</button>
-                      <button onClick={() => { moveStep(i, 1); if (i < steps.length - 1) setSelectedStep(i + 1) }} title="move right">→</button>
-                      <button className="danger" onClick={() => { removeStep(i); setSelectedStep(null) }} title="remove">×</button>
-                    </span>
+                <div className="mt-4 flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+                  <div className="flex items-center gap-2">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs">{i + 1}</span>
+                    <Select value={s.type} onValueChange={(v) => patchStep(i, JSON.parse(JSON.stringify(BLANK[v])))}>
+                      <SelectTrigger className="h-9 w-[130px]"><SelectValue /></SelectTrigger>
+                      <SelectContent>{STEP_TYPES.map((t) => <SelectItem key={t.v} value={t.v}>{t.label}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <Input className="h-9 flex-1" value={s.label} placeholder="label" onChange={(e) => patchStep(i, { label: e.target.value })} />
+                    <Button variant="ghost" size="icon" className="size-8" title="move left" onClick={() => { moveStep(i, -1); if (i > 0) setSelectedStep(i - 1) }}><ArrowLeft className="size-4" /></Button>
+                    <Button variant="ghost" size="icon" className="size-8" title="move right" onClick={() => { moveStep(i, 1); if (i < steps.length - 1) setSelectedStep(i + 1) }}><ArrowRight className="size-4" /></Button>
+                    <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-red-400" title="remove" onClick={() => { removeStep(i); setSelectedStep(null) }}><X className="size-4" /></Button>
                   </div>
 
                   {s.type === 'ai' && (
                     <>
-                      <select value={s.config.model_id || ''} onChange={(e) => patchConfig(i, { model_id: e.target.value })}>
-                        <option value="">pick a model…</option>
-                        {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                      </select>
-                      <textarea rows={3} placeholder="instruction for the AI" value={s.config.instruction || ''}
+                      <Select value={s.config.model_id || undefined} onValueChange={(v) => patchConfig(i, { model_id: v })}>
+                        <SelectTrigger><SelectValue placeholder="pick a model…" /></SelectTrigger>
+                        <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Textarea rows={3} placeholder="instruction for the AI" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
-                      <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
+                      <Input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
                         onChange={(e) => patchConfig(i, { images_from: e.target.value })} />
                     </>
                   )}
                   {s.type === 'council' && (
                     <>
-                      <div className="cc-members">
+                      <div className="flex flex-wrap gap-1.5">
                         {models.map((m) => {
                           const on = (s.config.members || []).includes(m.id)
-                          return (
-                            <label key={m.id} className={`cc-chip ${on ? 'on' : ''}`}>
-                              <input type="checkbox" checked={on} onChange={() => {
-                                const cur: string[] = s.config.members || []
-                                patchConfig(i, { members: on ? cur.filter((x) => x !== m.id) : [...cur, m.id] })
-                              }} />
-                              {m.label}
-                            </label>
-                          )
+                          return <ModelChip key={m.id} label={m.label} on={on} onClick={() => {
+                            const cur: string[] = s.config.members || []
+                            patchConfig(i, { members: on ? cur.filter((x) => x !== m.id) : [...cur, m.id] })
+                          }} />
                         })}
                       </div>
-                      <select value={s.config.judge || ''} onChange={(e) => patchConfig(i, { judge: e.target.value })}>
-                        <option value="">judge model…</option>
-                        {models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
-                      </select>
-                      <textarea rows={3} placeholder="instruction for the panel" value={s.config.instruction || ''}
+                      <Select value={s.config.judge || undefined} onValueChange={(v) => patchConfig(i, { judge: v })}>
+                        <SelectTrigger><SelectValue placeholder="judge model…" /></SelectTrigger>
+                        <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>judge: {m.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Textarea rows={3} placeholder="instruction for the panel" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
-                      <input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
+                      <Input placeholder="attach image(s) from field (vision, optional) e.g. path" value={s.config.images_from || ''}
                         onChange={(e) => patchConfig(i, { images_from: e.target.value })} />
                     </>
                   )}
                   {s.type === 'loop' && (
                     <>
-                      <select value={s.config.model_id || ''} onChange={(e) => patchConfig(i, { model_id: e.target.value })}>
-                        <option value="">generator model…</option>
-                        {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                      </select>
-                      <textarea rows={3} placeholder="instruction (what to produce)" value={s.config.instruction || ''}
+                      <Select value={s.config.model_id || undefined} onValueChange={(v) => patchConfig(i, { model_id: v })}>
+                        <SelectTrigger><SelectValue placeholder="generator model…" /></SelectTrigger>
+                        <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Textarea rows={3} placeholder="instruction (what to produce)" value={s.config.instruction || ''}
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
-                      <textarea rows={2} placeholder="quality criteria the judge checks" value={s.config.criteria || ''}
+                      <Textarea rows={2} placeholder="quality criteria the judge checks" value={s.config.criteria || ''}
                         onChange={(e) => patchConfig(i, { criteria: e.target.value })} />
-                      <select value={s.config.judge || ''} onChange={(e) => patchConfig(i, { judge: e.target.value })}>
-                        <option value="">judge model (default: generator)…</option>
-                        {models.map((m) => <option key={m.id} value={m.id}>judge: {m.label}</option>)}
-                      </select>
-                      <input type="number" min={1} max={6} placeholder="max rounds" value={s.config.max_rounds ?? 3}
+                      <Select value={s.config.judge || undefined} onValueChange={(v) => patchConfig(i, { judge: v })}>
+                        <SelectTrigger><SelectValue placeholder="judge model (default: generator)…" /></SelectTrigger>
+                        <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>judge: {m.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Input type="number" min={1} max={6} placeholder="max rounds" value={s.config.max_rounds ?? 3} className="w-32"
                         onChange={(e) => patchConfig(i, { max_rounds: Number(e.target.value) })} />
                     </>
                   )}
                   {s.type === 'code' && (
-                    <textarea rows={6} className="wf-code" value={s.config.source || ''}
+                    <Textarea rows={6} className="font-mono text-xs" value={s.config.source || ''}
                       onChange={(e) => patchConfig(i, { source: e.target.value })} />
                   )}
                   {s.type === 'tool' && (
-                    <div className="wf-tool">
-                      <select value={s.config.tool || 'read_file'} onChange={(e) => patchConfig(i, { tool: e.target.value })}>
-                        <option value="read_file">read_file</option><option value="write_file">write_file</option><option value="list_dir">list_dir</option>
-                      </select>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select value={s.config.tool || 'read_file'} onValueChange={(v) => patchConfig(i, { tool: v })}>
+                        <SelectTrigger className="h-9 w-[140px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="read_file">read_file</SelectItem><SelectItem value="write_file">write_file</SelectItem><SelectItem value="list_dir">list_dir</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <PathField value={s.config.params?.path || ''} mode={s.config.tool === 'list_dir' ? 'dir' : 'file'}
                         placeholder={s.config.tool === 'list_dir' ? '/path/to/folder' : '/path/to/file'}
                         onChange={(v) => patchConfig(i, { params: { ...s.config.params, path: v } })} />
                       {s.config.tool === 'list_dir' && (
-                        <input placeholder="glob filter (optional, e.g. *.jpg)" value={s.config.params?.pattern || ''}
+                        <Input placeholder="glob filter (optional, e.g. *.jpg)" value={s.config.params?.pattern || ''} className="h-9"
                           onChange={(e) => patchConfig(i, { params: { ...s.config.params, pattern: e.target.value } })} />
                       )}
                     </div>
                   )}
                   {s.type === 'map' && (
-                    <div className="wf-map">
-                      <label className="wf-map-over">for each item in
-                        <input placeholder="field (e.g. files)" value={s.config.over || ''}
+                    <div className="flex flex-col gap-2">
+                      <label className="flex items-center gap-2 text-sm text-muted-foreground">for each item in
+                        <Input placeholder="field (e.g. files)" value={s.config.over || ''} className="h-9 w-48"
                           onChange={(e) => patchConfig(i, { over: e.target.value })} />
                       </label>
-                      <span className="muted">run this on every item:</span>
+                      <span className="text-sm text-muted-foreground">run this on every item:</span>
                       <SubStepEditor step={s.config.step} models={models}
                         onChange={(ns) => patchConfig(i, { step: ns })} />
                     </div>
                   )}
 
-                  <details className="wf-schema">
-                    <summary>output schema (optional, recommended)</summary>
-                    <div className="wf-schema-tools">
-                      <select value="" onChange={(e) => { loadSchema(e.target.value); e.currentTarget.value = '' }}>
-                        <option value="">load saved schema…</option>
-                        {savedSchemas.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
-                      </select>
-                      <button type="button" onClick={saveSchemaAs}>Save as…</button>
+                  <details className="mt-1 rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                    <summary className="cursor-pointer select-none">output schema (optional, recommended)</summary>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Select value="" onValueChange={(v) => loadSchema(v)}>
+                        <SelectTrigger className="h-8 w-[200px]"><SelectValue placeholder="load saved schema…" /></SelectTrigger>
+                        <SelectContent>{savedSchemas.map((sc) => <SelectItem key={sc.id} value={String(sc.id)}>{sc.name}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Button type="button" size="sm" variant="secondary" onClick={saveSchemaAs}>Save as…</Button>
                     </div>
-                    <div className="wf-builder">
-                      <span className="muted">build fields:</span>
+                    <div className="mt-3 flex flex-col gap-2">
+                      <span className="text-xs">build fields:</span>
                       {builder.map((f, k) => (
-                        <div key={k} className="wf-builder-row">
-                          <input placeholder="field name" value={f.name}
+                        <div key={k} className="flex items-center gap-2">
+                          <Input placeholder="field name" value={f.name} className="h-8 flex-1"
                             onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, name: e.target.value } : x)))} />
-                          <select value={f.type} onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, type: e.target.value } : x)))}>
-                            {['string', 'number', 'boolean', 'array', 'object'].map((t) => <option key={t} value={t}>{t}</option>)}
-                          </select>
-                          <label className="wf-req"><input type="checkbox" checked={f.required}
+                          <Select value={f.type} onValueChange={(v) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, type: v } : x)))}>
+                            <SelectTrigger className="h-8 w-[110px]"><SelectValue /></SelectTrigger>
+                            <SelectContent>{['string', 'number', 'boolean', 'array', 'object'].map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+                          </Select>
+                          <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="accent-[var(--primary)]" checked={f.required}
                             onChange={(e) => setBuilder((b) => b.map((x, j) => (j === k ? { ...x, required: e.target.checked } : x)))} /> req</label>
-                          <button type="button" onClick={() => setBuilder((b) => b.filter((_, j) => j !== k))}>×</button>
+                          <Button type="button" size="icon" variant="ghost" className="size-8" onClick={() => setBuilder((b) => b.filter((_, j) => j !== k))}><X className="size-4" /></Button>
                         </div>
                       ))}
-                      <div className="wf-builder-actions">
-                        <button type="button" onClick={() => setBuilder((b) => [...b, { name: '', type: 'string', required: true }])}>+ field</button>
-                        <button type="button" onClick={applyBuilder} disabled={!builder.length}>build schema ↓</button>
+                      <div className="flex gap-2">
+                        <Button type="button" size="sm" variant="secondary" onClick={() => setBuilder((b) => [...b, { name: '', type: 'string', required: true }])}>+ field</Button>
+                        <Button type="button" size="sm" onClick={applyBuilder} disabled={!builder.length}>build schema ↓</Button>
                       </div>
                     </div>
-                    <textarea rows={4} placeholder='{"type":"object","properties":{...},"required":[...]}'
+                    <Textarea rows={4} className="mt-2 font-mono text-xs" placeholder='{"type":"object","properties":{...},"required":[...]}'
                       value={s.schemaText} onChange={(e) => patchStep(i, { schemaText: e.target.value })} />
                   </details>
                 </div>
@@ -470,8 +518,11 @@ export function WorkflowsPage() {
             })()}
 
             {(lastRun || busy === 'run') && (
-              <div className={`wf-run ${lastRun?.status ?? 'running'}`}>
-                <h3>
+              <div className={cn('mt-4 rounded-xl border p-4',
+                lastRun?.status === 'ok' ? 'border-emerald-900/50'
+                  : lastRun?.status === 'error' ? 'border-red-900/50'
+                  : lastRun?.status === 'cancelled' ? 'border-amber-900/50' : 'border-border')}>
+                <h3 className="mb-3 text-sm font-medium">
                   {lastRun?.id ? `Run #${lastRun.id}` : 'Run'} · {lastRun?.status ?? 'starting…'}
                   {lastRun?.started_at ? ` · ${new Date(lastRun.started_at * 1000).toLocaleString()}` : ''}
                   {lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}
@@ -483,15 +534,19 @@ export function WorkflowsPage() {
                     ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
                     : entry.duration != null ? `${entry.duration}s` : ''
                   return (
-                    <div key={i} className={`wf-run-step run-${state}`}>
-                      <b>{i + 1}. {s.label || s.type}</b>{' '}
-                      <span className="run-badge">
-                        {state === 'running' ? `◌ running · ${timing}`
-                          : state === 'pending' ? 'pending'
-                          : `${state}${timing ? ` · ${timing}` : ''}`}
-                      </span>
-                      {entry && (entry.error || entry.output !== undefined) &&
-                        <pre>{entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}</pre>}
+                    <div key={i} className="mb-2 border-l-2 border-border pl-3 text-sm">
+                      <div className="flex items-center gap-2">
+                        <RunStatusIcon status={state} />
+                        <b>{i + 1}. {s.label || s.type}</b>
+                        <span className="text-xs text-muted-foreground">
+                          {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
+                        </span>
+                      </div>
+                      {entry && (entry.error || entry.output !== undefined) && (
+                        <pre className={cn('mt-1 max-h-60 overflow-auto rounded-md bg-secondary p-2 text-xs', entry.error && 'text-red-300')}>
+                          {entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}
+                        </pre>
+                      )}
                     </div>
                   )
                 })}
@@ -499,37 +554,44 @@ export function WorkflowsPage() {
             )}
 
             {runs.length > 0 && (
-              <div className="wf-history">
-                <h4>Recent runs <span className="muted">(click to inspect)</span></h4>
+              <div className="mt-4">
+                <h4 className="mb-2 text-sm font-medium text-muted-foreground">Recent runs <span className="font-normal">(click to inspect)</span></h4>
                 {runs.map((r) => (
-                  <div key={r.id} className={`wf-history-row ${lastRun?.id === r.id ? 'viewing' : ''}`}>
-                    <button className="wf-history-open" onClick={() => openRun(r.id)}>
-                      <span className={`fit-badge fit-${r.status === 'ok' ? 'ok' : r.status === 'running' ? 'tight' : 'over'}`}>{r.status}</span>
-                      <span className="muted">
+                  <div key={r.id} className={cn('group flex items-center gap-1 rounded-md', lastRun?.id === r.id && 'bg-accent')}>
+                    <button className="flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent/60" onClick={() => openRun(r.id)}>
+                      <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium',
+                        r.status === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : r.status === 'running' ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400')}>
+                        {r.status}
+                      </span>
+                      <span className="text-muted-foreground">
                         run #{r.id}
                         {r.started_at ? ` · ${new Date(r.started_at * 1000).toLocaleTimeString()}` : ''}
                         {r.finished_at && r.started_at ? ` · ${Math.round(r.finished_at - r.started_at)}s` : ''}
                         {r.error ? ` · ${r.error}` : ''}
                       </span>
                     </button>
-                    <button className="wf-history-del" title="Delete run" onClick={() => deleteRunRow(r.id)}>×</button>
+                    <button aria-label="Delete run" className="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 group-hover:opacity-100" onClick={() => deleteRunRow(r.id)}>
+                      <X className="size-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>
             )}
 
-            {showSchedule && (
-              <div className="modal-backdrop" onClick={() => setShowSchedule(false)}>
-                <div className="modal" onClick={(e) => e.stopPropagation()}>
-                  <h2>Schedule</h2>
-                  <p className="muted">When should this workflow run automatically? (Remember to Save after.)</p>
+            <Dialog open={showSchedule} onOpenChange={setShowSchedule}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Schedule</DialogTitle>
+                  <DialogDescription>When should this workflow run automatically? (Remember to Save after.)</DialogDescription>
+                </DialogHeader>
+                <div className="py-1">
                   <ScheduleBuilder key={sel.id} value={sel.schedule} onChange={(c) => setSel({ ...sel, schedule: c })} />
-                  <div className="modal-actions">
-                    <button onClick={() => setShowSchedule(false)}>Done</button>
-                  </div>
                 </div>
-              </div>
-            )}
+                <DialogFooter>
+                  <Button onClick={() => setShowSchedule(false)}>Done</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </>
         )}
       </main>

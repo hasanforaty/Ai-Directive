@@ -1,4 +1,15 @@
 import { useEffect, useState } from 'react'
+import { ArrowUp, File, Folder } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 import { api } from '../api'
 import type { FsEntry, FsRoot } from '../types'
 
@@ -64,46 +75,55 @@ export function PathPicker({ mode, ext, title, onPick, onClose }: {
   const confirm = () => { if (result) { onPick(result); onClose() } }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal fs-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>{title || (mode === 'dir' ? 'Choose a folder' : 'Choose a file')}</h2>
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{title || (mode === 'dir' ? 'Choose a folder' : 'Choose a file')}</DialogTitle>
+        </DialogHeader>
 
-        <div className="fs-bar">
-          <select value="" onChange={(e) => { if (e.target.value) open(e.target.value) }}>
-            <option value="">jump to…</option>
-            {roots.map((r) => <option key={r.path} value={r.path}>{r.label}</option>)}
-          </select>
-          <button className="ghost" disabled={!parent} onClick={() => parent && open(parent)}>↑ Up</button>
-          <code className="fs-cwd" title={cwd}>{cwd || '—'}</code>
+        <div className="flex items-center gap-2">
+          <Select value="" onValueChange={(v) => v && open(v)}>
+            <SelectTrigger className="h-8 w-[140px] shrink-0"><SelectValue placeholder="jump to…" /></SelectTrigger>
+            <SelectContent>
+              {roots.map((r) => <SelectItem key={r.path} value={r.path}>{r.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button variant="secondary" size="sm" className="shrink-0 gap-1" disabled={!parent} onClick={() => parent && open(parent)}>
+            <ArrowUp className="size-3.5" /> Up
+          </Button>
+          <code className="min-w-0 flex-1 truncate rounded bg-secondary px-2 py-1.5 text-xs text-muted-foreground" title={cwd}>{cwd || '—'}</code>
         </div>
 
-        {error && <p className="fs-error">{error}</p>}
+        {error && <p className="text-sm text-red-400">{error}</p>}
 
-        <div className="fs-list">
-          {loading && <div className="fs-empty muted">loading…</div>}
-          {!loading && entries.length === 0 && <div className="fs-empty muted">empty folder</div>}
+        <ScrollArea className="h-80 rounded-lg border border-border bg-secondary/40">
+          {loading && <div className="p-4 text-center text-sm text-muted-foreground">loading…</div>}
+          {!loading && entries.length === 0 && <div className="p-4 text-center text-sm text-muted-foreground">empty folder</div>}
           {!loading && entries.map((e) => (
             <div
               key={e.path}
-              className={`fs-row ${e.is_dir ? 'dir' : 'file'} ${selected === e.path ? 'sel' : ''}`}
+              className={cn(
+                'flex cursor-pointer items-center gap-2.5 border-b border-border px-3 py-1.5 text-sm transition-colors hover:bg-accent',
+                selected === e.path && 'bg-primary/15',
+              )}
               onClick={() => choose(e)}
               onDoubleClick={() => { if (e.is_dir) open(e.path); else { onPick(e.path); onClose() } }}
             >
-              <span className="fs-icon">{e.is_dir ? '📁' : '📄'}</span>
-              <span className="fs-name">{e.name}</span>
-              <span className="fs-size muted">{human(e.size)}</span>
+              {e.is_dir ? <Folder className="size-4 shrink-0 text-primary" /> : <File className="size-4 shrink-0 text-muted-foreground" />}
+              <span className={cn('min-w-0 flex-1 truncate', e.is_dir && 'font-medium')}>{e.name}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{human(e.size)}</span>
             </div>
           ))}
-        </div>
+        </ScrollArea>
 
-        <div className="modal-actions">
-          <button className="ghost" onClick={onClose}>Cancel</button>
-          <button disabled={!result} onClick={confirm}>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button disabled={!result} onClick={confirm}>
             {mode === 'dir' ? `Use ${selected ? 'folder' : 'this folder'}` : 'Choose file'}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -119,9 +139,9 @@ export function PathField({ value, onChange, mode = 'file', ext, placeholder, ti
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="path-field">
-      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" className="ghost" onClick={() => setOpen(true)}>Browse…</button>
+    <div className="flex flex-1 gap-2">
+      <Input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="h-9 flex-1" />
+      <Button type="button" variant="secondary" className="shrink-0" onClick={() => setOpen(true)}>Browse…</Button>
       {open && (
         <PathPicker mode={mode} ext={ext} title={title}
           onPick={onChange} onClose={() => setOpen(false)} />

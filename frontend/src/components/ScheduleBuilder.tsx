@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import { Input } from '@/components/ui/input'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 
 // A friendly schedule picker that emits a cron string — so users never have to
 // know cron syntax. Mount with key={workflowId} so it resets per workflow.
@@ -64,43 +68,46 @@ export function ScheduleBuilder({ value, onChange }: { value: string; onChange: 
   }
 
   return (
-    <div className="sched">
-      <select value={p.freq} onChange={(e) => {
-        const freq = e.target.value
-        update({ freq, ...(freq === 'custom' && !p.raw ? { raw: value || '0 8 * * *' } : {}) })
-      }}>
-        <option value="manual">Manual only</option>
-        <option value="hourly">Hourly</option>
-        <option value="daily">Daily</option>
-        <option value="weekly">Weekly</option>
-        <option value="monthly">Monthly</option>
-        <option value="custom">Custom cron</option>
-      </select>
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        value={p.freq}
+        onValueChange={(freq) => update({ freq, ...(freq === 'custom' && !p.raw ? { raw: value || '0 8 * * *' } : {}) })}
+      >
+        <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="manual">Manual only</SelectItem>
+          <SelectItem value="hourly">Hourly</SelectItem>
+          <SelectItem value="daily">Daily</SelectItem>
+          <SelectItem value="weekly">Weekly</SelectItem>
+          <SelectItem value="monthly">Monthly</SelectItem>
+          <SelectItem value="custom">Custom cron</SelectItem>
+        </SelectContent>
+      </Select>
 
       {p.freq === 'hourly' && (
-        <label className="sched-inline">at minute
-          <input type="number" min={0} max={59} value={p.minute} onChange={(e) => update({ minute: +e.target.value })} />
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">at minute
+          <Input type="number" min={0} max={59} value={p.minute} onChange={(e) => update({ minute: +e.target.value })} className="h-9 w-20" />
         </label>
       )}
       {(p.freq === 'daily' || p.freq === 'weekly' || p.freq === 'monthly') && (
-        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="h-9 w-[130px]" />
       )}
       {p.freq === 'weekly' && (
-        <select value={p.dow} onChange={(e) => update({ dow: +e.target.value })}>
-          {DAYS.map((d, k) => <option key={k} value={k}>{d}</option>)}
-        </select>
+        <Select value={String(p.dow)} onValueChange={(v) => update({ dow: +v })}>
+          <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+          <SelectContent>{DAYS.map((d, k) => <SelectItem key={k} value={String(k)}>{d}</SelectItem>)}</SelectContent>
+        </Select>
       )}
       {p.freq === 'monthly' && (
-        <label className="sched-inline">day
-          <input type="number" min={1} max={31} value={p.dom} onChange={(e) => update({ dom: +e.target.value })} />
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">day
+          <Input type="number" min={1} max={31} value={p.dom} onChange={(e) => update({ dom: +e.target.value })} className="h-9 w-20" />
         </label>
       )}
       {p.freq === 'custom' && (
-        <input className="sched-raw" placeholder="m h dom mon dow" value={p.raw}
-          onChange={(e) => update({ raw: e.target.value })} />
+        <Input placeholder="m h dom mon dow" value={p.raw} onChange={(e) => update({ raw: e.target.value })} className="h-9 w-[180px] font-mono" />
       )}
 
-      <span className="sched-desc muted">{describe(p)}</span>
+      <span className="text-sm text-muted-foreground">{describe(p)}</span>
     </div>
   )
 }
