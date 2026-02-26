@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 import { api } from '../api'
 import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { PathField } from './PathPicker'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
 
 type BuilderField = { name: string; type: string; required: boolean }
 
@@ -236,19 +245,35 @@ export function WorkflowsPage() {
     <div className="wf-page">
       <aside className="wf-list">
         <button className="new-chat" onClick={newWorkflow}>+ New workflow</button>
-        <button className="wf-ai-btn" onClick={() => setShowPlan((v) => !v)}>✨ Build with AI</button>
-        {showPlan && (
-          <div className="wf-ai-panel">
-            <textarea rows={3} placeholder="Describe the workflow, e.g. 'Read a CSV, summarize trends with AI, write a report.'"
-              value={planGoal} onChange={(e) => setPlanGoal(e.target.value)} />
-            <select value={planModel || models[0]?.id || ''} onChange={(e) => setPlanModel(e.target.value)}>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-            <button className="primary" disabled={busy === 'plan' || !planGoal.trim()} onClick={() => void buildWithAI()}>
-              {busy === 'plan' ? 'Drafting…' : 'Generate workflow'}
-            </button>
-          </div>
-        )}
+        <button className="wf-ai-btn" onClick={() => setShowPlan(true)}>✨ Build with AI</button>
+        <Dialog open={showPlan} onOpenChange={setShowPlan}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Build a workflow with AI</DialogTitle>
+              <DialogDescription>Describe the task — a model drafts the steps for you to review and run.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-1">
+              <Textarea
+                rows={4}
+                placeholder="Describe the workflow, e.g. 'Read a CSV, summarize trends with AI, write a report.'"
+                value={planGoal}
+                onChange={(e) => setPlanGoal(e.target.value)}
+              />
+              <Select value={planModel || models[0]?.id || undefined} onValueChange={setPlanModel}>
+                <SelectTrigger><SelectValue placeholder="Pick a model" /></SelectTrigger>
+                <SelectContent>
+                  {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setShowPlan(false)}>Cancel</Button>
+              <Button disabled={busy === 'plan' || !planGoal.trim()} onClick={() => void buildWithAI()}>
+                {busy === 'plan' ? 'Drafting…' : 'Generate workflow'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         {list.length === 0 && <p className="empty-hint">No workflows yet.</p>}
         {list.map((w) => (
           <div key={w.id} className={`conv-item ${sel?.id === w.id ? 'active' : ''}`} onClick={() => open(w.id)}>
