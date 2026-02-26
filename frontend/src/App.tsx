@@ -13,6 +13,7 @@ import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
 import { Toaster } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -176,6 +177,7 @@ export default function App() {
   const selectedModel = models.find((m) => m.id === modelId)
 
   return (
+    <TooltipProvider delayDuration={300}>
     <div className="flex h-full w-full overflow-hidden">
       <NavRail
         view={view}
@@ -256,6 +258,7 @@ export default function App() {
       )}
       <Toaster />
     </div>
+    </TooltipProvider>
   )
 }
 

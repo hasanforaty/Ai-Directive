@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '../api'
 import type { AgentSession, AgentStep, Model } from '../types'
 import { PathPicker } from './PathPicker'
@@ -115,6 +120,7 @@ export function AgentPage() {
   }
 
   async function deleteSession(id: number) {
+    if (!confirm('Delete this run?')) return
     await api.deleteAgent(id)
     if (current?.id === id) setCurrent(null)
     await refreshSessions()
@@ -122,23 +128,50 @@ export function AgentPage() {
 
   const running = busy && (current?.status === 'running' || current?.status === 'await_approval')
 
-  return (
-    <div className="wf-page">
-      <div className="wf-list">
-        <h4>History</h4>
-        {sessions.length === 0 && <p className="muted">No runs yet.</p>}
-        {sessions.map((s) => (
-          <div key={s.id} className={`wf-history-row ${current?.id === s.id ? 'viewing' : ''}`}>
-            <button className="wf-history-open" onClick={() => void openSession(s.id)}>
-              <span className={`ag-dot status-${s.status}`} />
-              <span className="ag-goal-mini">{s.goal.slice(0, 40) || '(no goal)'}</span>
-            </button>
-            <button className="wf-history-del" title="Delete" onClick={() => void deleteSession(s.id)}>×</button>
-          </div>
-        ))}
-      </div>
+  const dotCls = (s: string) =>
+    s === 'ok' ? 'bg-emerald-400' : s === 'error' ? 'bg-red-400' : s === 'cancelled' ? 'bg-amber-400' : 'bg-primary'
 
-      <main className="ag-main">
+  return (
+    <div className="flex h-full min-w-0">
+      <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3">
+        <Button onClick={() => setCurrent(null)} className="w-full justify-start gap-2">
+          <Plus className="size-4" />
+          New run
+        </Button>
+        <ScrollArea className="-mx-1 flex-1">
+          <nav className="flex flex-col gap-0.5 px-1">
+            {sessions.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No runs yet.</p>}
+            {sessions.map((s) => (
+              <div
+                key={s.id}
+                className={cn(
+                  'group flex items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
+                  current?.id === s.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+              >
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none" onClick={() => void openSession(s.id)}>
+                      <span className={cn('size-2 shrink-0 rounded-full', dotCls(s.status))} />
+                      <span className="truncate">{s.goal || '(no goal)'}</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-xs">{s.goal || '(no goal)'}</TooltipContent>
+                </Tooltip>
+                <button
+                  aria-label="Delete run"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  onClick={() => void deleteSession(s.id)}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </nav>
+        </ScrollArea>
+      </aside>
+
+      <main className="ag-main flex-1">
         <div className="ag-compose">
           <textarea
             className="ag-goal"
