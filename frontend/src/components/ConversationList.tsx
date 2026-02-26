@@ -37,7 +37,7 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
                   active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
               >
-                <span className="truncate">{c.title || 'Untitled'}</span>
+                <span className="min-w-0 flex-1 truncate" title={c.title || 'Untitled'}>{c.title || 'Untitled'}</span>
                 <button
                   aria-label="Delete conversation"
                   className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
