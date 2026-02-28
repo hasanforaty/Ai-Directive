@@ -2,7 +2,7 @@
 covers: backend/app/workflow.py, scheduler.py
 directive: If you add a step type, change the run log shape, or alter the
            scheduler, update this file in the same change.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Workflow engine
@@ -36,7 +36,11 @@ polling UI, and supports cancel via the `_run_tasks` task dict.
 ## Scheduling (`scheduler.py`)
 APScheduler `AsyncIOScheduler`. `start()` registers a cron job per workflow that
 has a `schedule`; `reschedule(wid)` keeps a single workflow's job in sync and is
-called on create/edit/delete. Invalid cron strings are left manual-only.
+called on create/edit/delete. Invalid cron strings are left manual-only. Jobs
+are **rebuilt from the workflows table on every `start()`**, so no persistent
+jobstore is needed; instead `job_defaults` make firing robust — `coalesce`
+(collapse runs missed while the app was down into one), `max_instances=1` (a long
+workflow won't double-fire), `misfire_grace_time=3600`.
 
 ## Planner (`planner.py`) — the agent builds workflows
 `plan_workflow(goal, model_id, model_ids)` turns a plain-English goal into a

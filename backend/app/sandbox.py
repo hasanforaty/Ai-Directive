@@ -68,19 +68,28 @@ def default_image() -> str:
 
 
 def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None) -> list[str]:
-    return [
+    argv = [
         "docker", "run", "--rm", "--interactive",
         "--network", "bridge" if network else "none",
         "--cpus", config.SANDBOX_CPUS,
         "--memory", config.SANDBOX_MEMORY,
         "--pids-limit", config.SANDBOX_PIDS,
-        # Drop privileges and lock the root fs; only the mounted /work is writable.
+        # Drop ALL Linux capabilities and block privilege escalation (setuid). Code
+        # we run is just Python; it needs no caps. Defense-in-depth on top of the
+        # network/fs/pid limits below.
+        "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges",
+        # Lock the root fs; only the mounted /work (and a tmpfs /tmp) is writable.
         "--read-only", "--tmpfs", "/tmp",
         "--volume", f"{mount.resolve()}:/work:rw",
         "--workdir", "/work",
-        image or default_image(),
-        *cmd,
     ]
+    # Optional non-root user (e.g. "1000:1000"). Off by default: forcing a uid can
+    # break writes to the bind-mounted /work on Linux when the host owner differs.
+    if config.SANDBOX_USER:
+        argv += ["--user", config.SANDBOX_USER]
+    argv += [image or default_image(), *cmd]
+    return argv
 
 
 def run_in_sandbox(mount: Path, cmd: list[str], *, stdin: str | None = None,

@@ -21,7 +21,7 @@ from typing import AsyncIterator
 
 import httpx
 import psutil
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -858,7 +858,7 @@ def _sse(event: dict) -> str:
 
 
 @app.post("/api/chat")
-async def chat(body: ChatBody) -> StreamingResponse:
+async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     conv = db.get_conversation(body.conversation_id)
     if conv is None:
         raise HTTPException(404, "conversation not found")
@@ -908,6 +908,12 @@ async def chat(body: ChatBody) -> StreamingResponse:
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+            # If the client closed the tab, stop pulling the pattern — this halts
+            # the next turn of sequential patterns (group/single) instead of
+            # running (and billing) models nobody is watching. Skip persisting a
+            # partial answer for the abandoned run.
+            if await request.is_disconnected():
+                return
 
         # Group chat: persist each AI's turn as its own message, in order.
         if body.pattern_id == "group_chat" and body.participants:

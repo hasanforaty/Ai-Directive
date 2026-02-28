@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Data model
@@ -11,6 +11,12 @@ One SQLite file at `backend/app/data/app.db` (`config.DB_PATH`). All access goes
 through `db.py` — a thin function-per-query layer, no ORM. `init_db()` runs every
 startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns are
 stored as `TEXT` and (de)serialized in the helpers.
+
+`_connect()` opens each connection with `foreign_keys=ON` and concurrency
+PRAGMAs — `journal_mode=WAL`, `busy_timeout=5000`, `synchronous=NORMAL` — so the
+several SSE patterns and the scheduler can read/write at once without hitting
+"database is locked". WAL adds `app.db-wal` / `app.db-shm` sidecar files next to
+the DB (both under the gitignored `data/` dir).
 
 > **Migrations:** there is no migration tool. New columns are added by editing
 > the `CREATE TABLE` and relying on fresh installs, or by a manual `ALTER`.

@@ -16,6 +16,10 @@ the Pydantic request bodies, the `_sse` helper, and the startup hook
 frontend in Docker/prod (the `./static` dir) so API + UI share one origin.
 Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 `_agent_tasks`, `_agent_pending`) keyed by id, used for cancel + approval.
+`/api/chat` takes the `Request` and checks `await request.is_disconnected()`
+after each streamed event: if the client closed the tab it stops pulling the
+pattern (halting further model calls for sequential patterns) and skips
+persisting the partial answer.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
@@ -26,7 +30,8 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 `DB_PATH`, `DEFAULT_OLLAMA_HOST`, `OLLAMA_NUM_CTX` (8192 — set explicitly so
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
-`SANDBOX_CODE_STEP`, `WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
+`SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
+`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
 `browse_roots()` (file-picker allow-roots) and `cloud_api_keys()`.
 `cloud_api_keys()` resolves each provider key as **env var → OS keychain → None**
 (keychain via `keyring`, service `ai-directive`; set one with

@@ -40,6 +40,10 @@ SANDBOX_CPUS = os.getenv("AIDIR_SANDBOX_CPUS", "1")
 SANDBOX_MEMORY = os.getenv("AIDIR_SANDBOX_MEMORY", "1g")
 SANDBOX_PIDS = os.getenv("AIDIR_SANDBOX_PIDS", "256")
 SANDBOX_TIMEOUT = int(os.getenv("AIDIR_SANDBOX_TIMEOUT", "60"))
+# Optional non-root user for sandbox containers, e.g. "1000:1000". Empty = unset
+# (image default). Off by default because a forced uid can break writes to the
+# bind-mounted /work on Linux when the host folder's owner differs.
+SANDBOX_USER = os.getenv("AIDIR_SANDBOX_USER", "")
 # Route the workflow `code` step through the sandbox when Docker is available.
 # Off by default so local dev keeps working without Docker; on in the container.
 SANDBOX_CODE_STEP = os.getenv("AIDIR_SANDBOX_CODE_STEP", "0") == "1"

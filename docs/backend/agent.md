@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py
 directive: If you change the agent loop, the tool registry, the sandbox, or the
            delegation roles, update this file in the same change.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -46,11 +46,15 @@ escaping. Built-ins: `read_file`, `list_dir`, `write_file` (mutates),
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a
 command in a throwaway container: `--network none`, `--read-only` root +
-`--tmpfs /tmp`, CPU/memory/pid caps, only the workspace mounted at `/work`.
-Returns `{exit_code, stdout, stderr, duration, timed_out}`; raises only if
-Docker is unavailable (`available()` caches the check). `run_python_step` wraps
-the workflow `code` step. **The backend's API keys are never passed in (no `-e`),
-so they're invisible to sandboxed code.**
+`--tmpfs /tmp`, CPU/memory/pid caps, **`--cap-drop ALL`** and
+**`--security-opt no-new-privileges`** (defense-in-depth — the code is just
+Python and needs no capabilities), only the workspace mounted at `/work`.
+Optionally runs as a non-root `--user` when `AIDIR_SANDBOX_USER` is set (off by
+default — a forced uid can break `/work` writes on Linux). Returns
+`{exit_code, stdout, stderr, duration, timed_out}`; raises only if Docker is
+unavailable (`available()` caches the check). `run_python_step` wraps the
+workflow `code` step. **The backend's API keys are never passed in (no `-e`), so
+they're invisible to sandboxed code.**
 
 `default_image()` chooses the image when a caller passes none: an explicit
 `AIDIR_SANDBOX_IMAGE` wins; otherwise the data-capable `aidir-sandbox`

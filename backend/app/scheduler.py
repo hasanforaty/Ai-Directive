@@ -28,7 +28,17 @@ def start() -> None:
     global _sched
     if _sched is not None:
         return
-    _sched = AsyncIOScheduler()
+    # Jobs are rebuilt from the workflows table on every start (below), so no
+    # persistent jobstore is needed. These defaults make firing robust:
+    #   coalesce          — collapse multiple missed runs (app was down) into one
+    #   max_instances=1   — a long workflow won't double-fire if the next tick
+    #                       arrives before it finishes
+    #   misfire_grace_time— still run a run that was due in the last hour
+    _sched = AsyncIOScheduler(job_defaults={
+        "coalesce": True,
+        "max_instances": 1,
+        "misfire_grace_time": 3600,
+    })
     _sched.start()
     for wf in db.list_workflows():
         reschedule(wf["id"])

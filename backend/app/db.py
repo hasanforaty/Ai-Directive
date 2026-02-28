@@ -21,6 +21,13 @@ def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # Concurrency hardening: several SSE patterns + the scheduler write at once.
+    # WAL lets readers and a writer coexist; busy_timeout makes a contending
+    # connection wait briefly instead of failing with "database is locked";
+    # synchronous=NORMAL is the safe, faster pairing with WAL.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA synchronous = NORMAL")
     return conn
 
 
