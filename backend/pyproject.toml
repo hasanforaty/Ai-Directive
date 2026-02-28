@@ -14,6 +14,7 @@ dependencies = [
     "jsonschema>=4.20",
     "apscheduler>=3.10",
     "keyring>=24",
+    "langfuse>=2.60,<3",
 ]
 
 [dependency-groups]

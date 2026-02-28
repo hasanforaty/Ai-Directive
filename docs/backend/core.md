@@ -1,9 +1,9 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Backend core modules
@@ -11,7 +11,8 @@ last-verified: 2026-06-23
 ## main.py — the FastAPI app
 Wires everything together: defines all `/api` routes (see [API.md](../API.md)),
 the Pydantic request bodies, the `_sse` helper, and the startup hook
-(`init_db` + `seed_library` + `scheduler.start`). Also mounts the built
+(`init_db` + `seed_library` + `observability.init_observability` +
+`scheduler.start`). Also mounts the built
 frontend in Docker/prod (the `./static` dir) so API + UI share one origin.
 Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 `_agent_tasks`, `_agent_pending`) keyed by id, used for cancel + approval.
@@ -31,6 +32,9 @@ the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 (keychain via `keyring`, service `ai-directive`; set one with
 `keyring set ai-directive OPENAI_API_KEY`). Keychain-sourced keys are exported to
 `os.environ` so LiteLLM sees them; missing `keyring` degrades to `.env` only.
+`langfuse_settings()` / `observability_enabled()` resolve the optional Langfuse
+keys the same way (env → keychain → None) plus `LANGFUSE_HOST` (default
+`http://localhost:3000`); enabled only when both keys are present.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
@@ -67,3 +71,14 @@ min_ram, family, tags, blurb) — Ollama has no metadata API, so this seeds the
 "Add AI" page. `fit(min_ram_gb, host_ram_gb)` → ok|tight|over|unknown badge.
 The list goes stale (training-cutoff); the app's live "Popular"/search
 (providers/ollama_library) is the real source for newest models.
+
+## observability.py — optional Langfuse tracing
+`init_observability()` (called once at startup) registers `"langfuse"` as a
+LiteLLM `success_callback`/`failure_callback` **iff** `config.observability_enabled()`
+(both Langfuse keys present). Because every model call in the app goes through
+`litellm.acompletion`, this one global hook traces them all — chat, council,
+group, workflow steps, agent tool selection — with no per-call-site changes. It
+is idempotent (won't double-register) and **non-fatal**: any error enabling or
+flushing telemetry is swallowed so a chat never breaks. Off by default →
+local-first stays zero-config. Set `LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY`
+(env or keychain) and self-host Langfuse (or use cloud via `LANGFUSE_HOST`).

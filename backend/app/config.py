@@ -110,3 +110,26 @@ def cloud_api_keys() -> dict[str, str | None]:
         if out[provider] and not os.getenv(env_name):
             os.environ[env_name] = out[provider]
     return out
+
+
+# --- observability (optional, opt-in) ---------------------------------------
+# Langfuse traces every model call (tokens, latency, cost) when configured.
+# It is OFF unless you provide keys, so local-first stays zero-config. Keys
+# resolve env var → OS keychain → None, exactly like the cloud keys above.
+# Self-host Langfuse (default below) or point LANGFUSE_HOST at the cloud.
+_LANGFUSE_ENV = ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY")
+
+
+def langfuse_settings() -> dict[str, str | None]:
+    """Resolved Langfuse config: the two keys (or None) plus the host."""
+    out: dict[str, str | None] = {
+        name: os.getenv(name) or _from_keychain(name) for name in _LANGFUSE_ENV
+    }
+    out["LANGFUSE_HOST"] = os.getenv("LANGFUSE_HOST", "http://localhost:3000")
+    return out
+
+
+def observability_enabled() -> bool:
+    """True only when both Langfuse keys are present (env or keychain)."""
+    s = langfuse_settings()
+    return bool(s["LANGFUSE_PUBLIC_KEY"] and s["LANGFUSE_SECRET_KEY"])

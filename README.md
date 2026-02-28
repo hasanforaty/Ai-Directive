@@ -195,6 +195,25 @@ sandbox. Prefer the keychain over plaintext `.env`:
 keyring set ai-directive OPENAI_API_KEY   # (or ANTHROPIC_API_KEY / GEMINI_API_KEY)
 ```
 
+## Observability (optional)
+
+Trace every model call — tokens, latency, cost — across chat, council, group,
+workflows, and the agent with [Langfuse](https://langfuse.com). It's **off by
+default** (local-first stays zero-config) and **non-fatal** (if Langfuse is
+unreachable, your chat still works). Turn it on by providing both keys:
+
+```bash
+# in backend/.env (or the OS keychain: keyring set ai-directive LANGFUSE_PUBLIC_KEY)
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_HOST=http://localhost:3000     # self-hosted; or https://cloud.langfuse.com
+```
+
+Self-host Langfuse with its own Docker Compose (see the
+[Langfuse self-hosting guide](https://langfuse.com/self-hosting)), then restart
+the backend — every `litellm` call is traced automatically via a single global
+callback (no per-feature wiring).
+
 ## Documentation
 
 The `docs/` tree documents every part of the codebase; each doc declares the files it

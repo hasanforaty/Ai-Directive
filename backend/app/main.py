@@ -27,7 +27,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, registry, workflow
+from . import catalog, config, context, db, observability, registry, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -49,6 +49,7 @@ app.add_middleware(
 async def _startup() -> None:
     db.init_db()
     db.seed_library(catalog.CATALOG)  # one-time; user removals persist
+    observability.init_observability()  # opt-in Langfuse tracing (no-op if unset)
     from . import scheduler
     scheduler.start()  # register cron jobs for scheduled workflows
 
