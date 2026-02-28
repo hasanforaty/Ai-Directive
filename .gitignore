@@ -14,6 +14,20 @@ frontend/dist/
 .idea/
 .vscode/
 
+# Private planning / working memory (not for the public repo)
+PROJECT_PLAN.md
+
+# AI-assistant tooling / local config
+.codex/
+AGENTS.md
+.claude/settings.local.json
+
+# Logs + local scratch
+*.log
+test-order.txt
+.env
+.env.*
+
 # local model storage + import drop-folder (keep the dirs, ignore contents)
 /models/*
 !/models/.gitkeep
