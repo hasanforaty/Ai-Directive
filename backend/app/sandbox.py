@@ -79,8 +79,12 @@ def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None
         # network/fs/pid limits below.
         "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges",
-        # Lock the root fs; only the mounted /work (and a tmpfs /tmp) is writable.
-        "--read-only", "--tmpfs", "/tmp",
+        # Lock the root fs; only the mounted /work and a tmpfs /tmp are writable.
+        # /tmp is noexec+nosuid (can't drop & run a dropper) and size-capped (no
+        # disk-fill DoS); ulimits bound fds/processes.
+        "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+        "--ulimit", "nofile=1024:1024",
+        "--ulimit", "nproc=512:512",
         "--volume", f"{mount.resolve()}:/work:rw",
         "--workdir", "/work",
     ]

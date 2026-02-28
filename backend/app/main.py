@@ -14,10 +14,13 @@ Endpoints:
 """
 
 import asyncio
+import ipaddress
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import urlparse
 
 import httpx
 import psutil
@@ -677,9 +680,24 @@ def _pull_error(raw: str, name: str) -> str:
     return raw
 
 
+# Accepts plain, namespaced, and registry/HF model names (llama3.1:8b,
+# library/qwen2.5-coder:7b, hf.co/user/repo:Q4_K_M) while rejecting whitespace,
+# traversal, and embedded URLs/schemes that drive the Probllama (CVE-2024-37032)
+# malicious-manifest fetch.
+_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,200}$")
+
+
+def _valid_model_name(name: str) -> bool:
+    name = (name or "").strip()
+    return bool(_MODEL_NAME_RE.match(name)) and ".." not in name and "://" not in name
+
+
 @app.post("/api/models/pull")
 async def pull_model(body: ModelName) -> StreamingResponse:
     """Stream Ollama pull progress to the UI as SSE."""
+    if not _valid_model_name(body.name):
+        raise HTTPException(400, "Invalid model name. Use names like 'llama3.1:8b' (browse ollama.com/library).")
+
     async def event_stream() -> AsyncIterator[str]:
         try:
             async for ev in ollama.pull(body.name):
@@ -819,9 +837,27 @@ async def get_settings() -> dict:
     }
 
 
+def _validate_ollama_host(raw: str) -> str:
+    """Reject SSRF-prone Ollama hosts. Loopback + LAN/private IPs are the LEGIT
+    cases (localhost, your RTX-4060 box), so we allow those — but block non-http
+    schemes and link-local/reserved IPs (e.g. the 169.254.169.254 cloud-metadata
+    endpoint), which are never a real Ollama daemon."""
+    url = (raw or "").strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(400, "Ollama host must be an http(s) URL, e.g. http://localhost:11434")
+    try:
+        ip = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        ip = None  # a hostname (localhost / a LAN name) — allowed
+    if ip is not None and (ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+        raise HTTPException(400, "Ollama host may not be a link-local or reserved address")
+    return url
+
+
 @app.put("/api/settings")
 async def update_settings(body: UpdateSettings) -> dict:
-    db.set_setting("ollama_host", body.ollama_host.rstrip("/"))
+    db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
     return await get_settings()
 
 

@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, 
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-24
+last-verified: 2026-06-25
 -->
 
 # Backend core modules
@@ -20,6 +20,13 @@ Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 after each streamed event: if the client closed the tab it stops pulling the
 pattern (halting further model calls for sequential patterns) and skips
 persisting the partial answer.
+
+Untrusted input on two routes is validated before use: `_validate_ollama_host`
+(on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs
+(e.g. the `169.254.169.254` metadata endpoint) while still allowing loopback +
+LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
+/api/models/pull`) rejects whitespace/traversal/embedded-URL names before they
+reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

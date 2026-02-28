@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py
 directive: If you change the agent loop, the tool registry, the sandbox, or the
            delegation roles, update this file in the same change.
-last-verified: 2026-06-24
+last-verified: 2026-06-25
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -38,15 +38,21 @@ class ToolContext: data=None; workspace: Path|None=None
 ```
 `run(params, ctx)` returns a JSON dict. `input_schema` describes the tool to the
 model and validates the agent's call. `mutates=True` marks write/exec tools
-(gated by approve mode). `_resolve_in(workspace, path)` confines file paths to
-the workspace (rejects `..`/absolute escapes) — the guard against agent code
-escaping. Built-ins: `read_file`, `list_dir`, `write_file` (mutates),
-`run_command` (mutates, sandbox-only).
+(gated by approve mode). `_resolve_in(workspace, path)` enforces **mandatory**
+path confinement: with a workspace (agent build/run) the path must stay inside
+it; without one (workflow `tool` steps) the resolved path must land inside an
+allowed root (`browse_roots()` + `/tmp`/tempdir + `WORKSPACES_DIR`) and must NOT
+touch the app's own tree (`BACKEND_DIR` — source/DB/.env/venv) or credential
+files (`.ssh`/`.aws`/`.env`/`*.pem`…). This closes a CWE-22 traversal where a
+workflow tool could read the DB or overwrite source (RCE under `--reload`).
+Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
+`list_dir`, `write_file` (mutates), `run_command` (mutates, sandbox-only).
 
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a
 command in a throwaway container: `--network none`, `--read-only` root +
-`--tmpfs /tmp`, CPU/memory/pid caps, **`--cap-drop ALL`** and
+`--tmpfs /tmp:rw,noexec,nosuid,size=256m` (no dropper-and-exec, no disk-fill),
+`--ulimit nofile/nproc`, CPU/memory/pid caps, **`--cap-drop ALL`** and
 **`--security-opt no-new-privileges`** (defense-in-depth — the code is just
 Python and needs no capabilities), only the workspace mounted at `/work`.
 Optionally runs as a non-root `--user` when `AIDIR_SANDBOX_USER` is set (off by

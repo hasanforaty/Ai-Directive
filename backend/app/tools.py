@@ -12,10 +12,13 @@ first (`mutates`). The input_schema doubles as validation for the agent's call.
 """
 
 import json
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+
+from . import config
 
 
 @dataclass
@@ -51,21 +54,67 @@ def get(name: str) -> Tool | None:
     return REGISTRY.get(name)
 
 
-# --- workspace path safety --------------------------------------------------
+# --- path safety ------------------------------------------------------------
+# Credential dirs/files that workflow file tools must never touch, even inside an
+# otherwise-allowed root (e.g. under the user's home).
+_PROTECTED_DIR_PARTS = {".ssh", ".aws", ".gnupg", ".kube", ".docker", ".git"}
+_PROTECTED_NAMES = {"credentials", "id_rsa", "id_ed25519", "id_dsa"}
+_PROTECTED_SUFFIXES = {".pem", ".key"}
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def _workflow_allowed_roots() -> list[Path]:
+    """Roots a workflow file tool may touch: the file-picker roots, scratch
+    dirs, and agent workspaces. Widen via the BROWSE_ROOTS env var."""
+    roots = list(config.browse_roots())
+    for extra in (Path(tempfile.gettempdir()), Path("/tmp"), config.WORKSPACES_DIR):
+        try:
+            roots.append(extra.resolve())
+        except OSError:
+            pass
+    return roots
+
+
+def _is_protected(path: Path) -> bool:
+    """The app's own tree and credential files are off-limits to workflow tools."""
+    if _is_within(path, config.BACKEND_DIR.resolve()):
+        return True  # source (RCE on --reload), the SQLite DB, .env, the venv
+    if _PROTECTED_DIR_PARTS.intersection(path.parts):
+        return True
+    name = path.name
+    return (name in _PROTECTED_NAMES
+            or name.startswith(".env")
+            or path.suffix in _PROTECTED_SUFFIXES)
+
 
 def _resolve_in(workspace: Path | None, raw: str) -> Path:
-    """Resolve a path, confining it under `workspace` when one is set.
+    """Resolve a path with MANDATORY confinement (closes CWE-22 path traversal).
 
-    Without a workspace (classic workflow tools) any path is allowed. With a
-    workspace (agent build/run mode) the path must stay inside it — this is the
-    guard that stops agent-written code from escaping via '..' or absolutes.
+    Agent build/run mode (workspace set): the path must stay inside the workspace
+    — stops agent-written code escaping via '..' or an absolute path.
+
+    Workflow tools (no workspace): the resolved path must land inside an allowed
+    root (browse_roots + scratch + workspaces) AND must not touch the app's own
+    tree or credential files. Without this a workflow `tool` step — whose path can
+    come from the AI planner — could `read_file("../backend/data/app.db")` or
+    `write_file("../backend/app/main.py")` (RCE under --reload). Resolving first
+    also defeats symlink escapes (the real target is what gets checked).
     """
-    if workspace is None:
-        return Path(raw).expanduser()
-    root = workspace.resolve()
-    candidate = (root / raw).resolve()
-    if candidate != root and root not in candidate.parents:
-        raise ValueError(f"path '{raw}' escapes the workspace")
+    if workspace is not None:
+        root = workspace.resolve()
+        candidate = (root / raw).resolve()
+        if candidate != root and root not in candidate.parents:
+            raise ValueError(f"path '{raw}' escapes the workspace")
+        return candidate
+
+    candidate = Path(raw).expanduser().resolve()
+    if not any(_is_within(candidate, r) for r in _workflow_allowed_roots()):
+        raise ValueError(f"path '{raw}' is outside the allowed roots (set BROWSE_ROOTS to widen)")
+    if _is_protected(candidate):
+        raise ValueError(f"path '{raw}' targets a protected location (app internals or credentials)")
     return candidate
 
 

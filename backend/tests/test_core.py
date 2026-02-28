@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app import catalog, structured, tools
+from app import catalog, config, structured, tools
 
 
 # --- tools._resolve_in: the workspace-confinement security guard -------------
@@ -28,9 +28,17 @@ def test_resolve_in_blocks_escapes(bad):
         tools._resolve_in(ws, bad)
 
 
-def test_resolve_in_no_workspace_is_unconfined():
-    # Classic workflow tools (no workspace) may use any path.
+def test_resolve_in_workflow_allows_scratch_and_blocks_app_internals():
+    # Workflow tools (no workspace) may use scratch/user paths...
     assert tools._resolve_in(None, "/tmp/whatever").name == "whatever"
+    # ...but NOT the app's own tree (would be RCE / DB / key exfil)...
+    with pytest.raises(ValueError):
+        tools._resolve_in(None, str(config.BACKEND_DIR / "data" / "app.db"))
+    with pytest.raises(ValueError):
+        tools._resolve_in(None, str(config.BACKEND_DIR / "app" / "main.py"))
+    # ...nor arbitrary system paths outside the allowed roots.
+    with pytest.raises(ValueError):
+        tools._resolve_in(None, "/etc/passwd")
 
 
 # --- structured._extract_json: tolerant JSON extraction ----------------------
