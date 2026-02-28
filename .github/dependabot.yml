@@ -1,0 +1,41 @@
+# Automated dependency-update PRs. Reviewed weekly; grouped to reduce noise.
+# Ecosystems are listed only where a manifest exists today. Add `github-actions`
+# once a workflow is added under .github/workflows. See docs/MAINTENANCE.md.
+version: 2
+updates:
+  # Backend (Python, managed by uv via pyproject.toml + uv.lock)
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      backend-deps:
+        patterns: ["*"]
+
+  # CLI (separate Python package)
+  - package-ecosystem: "pip"
+    directory: "/cli"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      cli-deps:
+        patterns: ["*"]
+
+  # Frontend (npm)
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      frontend-deps:
+        patterns: ["*"]
+
+  # Container base images (root Dockerfile + sandbox image)
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3

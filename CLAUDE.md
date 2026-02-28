@@ -48,6 +48,7 @@ the reminder is a backstop, the directive above is the rule.
 | [docs/backend/providers.md](docs/backend/providers.md) | Ollama API + library scraping |
 | [docs/frontend.md](docs/frontend.md) | the React app, API client, components |
 | [docs/cli.md](docs/cli.md) | the `aidir` CLI |
+| [docs/MAINTENANCE.md](docs/MAINTENANCE.md) | adding/updating dependencies, lockfiles, external services (Langfuse), Dependabot |
 | [docs/STATUS.md](docs/STATUS.md) | historical knowledge dump (not auto-maintained) |
 
 ## Run / build / test

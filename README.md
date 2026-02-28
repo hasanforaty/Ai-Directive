@@ -85,9 +85,11 @@ docker compose up            # then open http://localhost:8080
 ### Option B — local dev (hot reload)
 
 ```bash
-# 1. deps
-cd backend && uv sync && cd ..
-cd frontend && npm install && cd ..
+# 1. deps — one shot (backend + CLI + frontend, all from lockfiles)
+./scripts/setup.sh
+#   …or manually:
+#   cd backend && uv sync && cd ..
+#   cd frontend && npm install && cd ..
 
 # 2. config (optional — app runs without it, just with fewer models)
 cp backend/.env.example backend/.env   # then add cloud keys / Ollama host
@@ -95,6 +97,9 @@ cp backend/.env.example backend/.env   # then add cloud keys / Ollama host
 # 3. run both servers
 ./dev.sh                                # backend :8000 + frontend :5173
 ```
+
+Dependencies are lockfile-managed, so there's nothing to install by hand. For
+updating deps and optional services, see [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
 
 Or run them separately:
 

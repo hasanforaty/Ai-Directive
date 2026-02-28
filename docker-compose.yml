@@ -29,6 +29,12 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      # Observability (optional). Empty by default → tracing OFF. To enable, run
+      # the `observability` profile (below) and set these in .env to the keys the
+      # langfuse service is seeded with (see MAINTENANCE.md).
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
+      - LANGFUSE_HOST=${LANGFUSE_HOST:-http://langfuse:3000}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # lets app reach a host Ollama
     depends_on:
@@ -55,5 +61,48 @@ services:
       - ./models:/root/.ollama
     restart: unless-stopped
 
+  # --- Optional: observability stack (Langfuse) -----------------------------
+  # OFF unless explicitly requested:  docker compose --profile observability up
+  # Seeded with fixed local-dev keys so it works out of the box — copy them into
+  # .env (LANGFUSE_PUBLIC_KEY/SECRET_KEY) to turn on tracing in the app. The
+  # langfuse client lib is pinned to v2, so this uses the matching v2 server.
+  langfuse:
+    image: langfuse/langfuse:2
+    profiles: ["observability"]
+    depends_on:
+      - langfuse-db
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@langfuse-db:5432/postgres
+      - NEXTAUTH_SECRET=local-dev-secret
+      - SALT=local-dev-salt
+      # 64 hex chars (256-bit). Fine to hardcode for a localhost-only dev stack.
+      - ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000
+      - NEXTAUTH_URL=http://localhost:3000
+      - TELEMETRY_ENABLED=false
+      # Auto-provision an org/project/user + fixed API keys on first boot so no
+      # manual setup is needed. These are local-dev only — rotate for any real use.
+      - LANGFUSE_INIT_ORG_ID=local
+      - LANGFUSE_INIT_PROJECT_ID=ai-directive
+      - LANGFUSE_INIT_PROJECT_PUBLIC_KEY=pk-lf-local-dev
+      - LANGFUSE_INIT_PROJECT_SECRET_KEY=sk-lf-local-dev
+      - LANGFUSE_INIT_USER_EMAIL=admin@local
+      - LANGFUSE_INIT_USER_NAME=admin
+      - LANGFUSE_INIT_USER_PASSWORD=langfuse-local
+    restart: unless-stopped
+
+  langfuse-db:
+    image: postgres:16
+    profiles: ["observability"]
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=postgres
+    volumes:
+      - langfuse_db:/var/lib/postgresql/data
+    restart: unless-stopped
+
 volumes:
   app_data:
+  langfuse_db:

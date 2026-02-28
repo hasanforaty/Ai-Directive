@@ -1,0 +1,90 @@
+<!-- AI-DOC
+covers: .github/dependabot.yml, scripts/setup.sh, docker-compose.yml, backend/pyproject.toml, frontend/package.json
+directive: When you add/upgrade a dependency or an external service, update the
+           tables here in the same change. Keep version pins + their reasons current.
+last-verified: 2026-06-24
+-->
+
+# Dependency maintenance
+
+How we install, update, and keep our dependencies healthy. The guiding split:
+
+- **Lockfile-managed libraries** — auto-installed from a lockfile. A fresh clone
+  needs **no manual package installs**.
+- **External services** — separate processes (not a Python/JS package). These are
+  optional and started via Docker Compose profiles.
+
+## Install (fresh clone)
+
+```bash
+./scripts/setup.sh        # backend + CLI (uv sync) and frontend (npm install)
+```
+
+Everything resolves from the lockfiles, so installs are reproducible. There is
+nothing to install by hand.
+
+## Lockfile-managed libraries
+
+| Area | Manifest | Lockfile | Update command |
+|---|---|---|---|
+| Backend | `backend/pyproject.toml` | `backend/uv.lock` | `cd backend && uv lock --upgrade && uv sync` |
+| CLI | `cli/pyproject.toml` | `cli/uv.lock` | `cd cli && uv lock --upgrade && uv sync` |
+| Frontend | `frontend/package.json` | `frontend/package-lock.json` | `cd frontend && npm update` |
+
+Adding a library = add it to the manifest and run the update command (which
+refreshes the lockfile); commit both. The next clone gets it automatically.
+
+### Pinned / risk-noted dependencies
+
+| Dependency | Pin | Why |
+|---|---|---|
+| `langfuse` (backend) | `>=2.60,<3` | LiteLLM's classic `success_callback=["langfuse"]` path targets Langfuse **v2**. v3 needs the OpenTelemetry integration — a separate, larger change. Self-host server must match (`langfuse/langfuse:2`). Also: Langfuse was acquired by ClickHouse (Jan 2026) — watch for roadmap shifts. |
+| `litellm` (backend) | `>=1.55` (currently 1.89.2) | The single gateway to every model + the callback seam. Test chat/council after any major bump. |
+
+## External services
+
+| Service | How it runs | Update | Notes |
+|---|---|---|---|
+| **Ollama** | Host daemon (brew services) or `ollama` compose service | `brew upgrade ollama` / `docker pull ollama/ollama` | Local-model runtime. Perf env (`OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`) is set in `docker-compose.yml` and (host) via `launchctl`. Host model store: `OLLAMA_MODELS`. |
+| **Docker sandbox image** | Pulled on first agent run | `docker pull python:3.11-slim` (or your `AIDIR_SANDBOX_IMAGE`) | Confines agent-written code. |
+| **Langfuse** (optional) | `docker compose --profile observability up` | `docker pull langfuse/langfuse:2` | Tracing UI at http://localhost:3000. Seeded local-dev keys below. |
+
+### Turning on observability (Langfuse)
+
+```bash
+docker compose --profile observability up        # starts langfuse + its postgres
+```
+
+The stack is seeded with fixed **local-dev** keys, so no UI setup is needed. To
+make the app send traces, put these in `.env` next to `docker-compose.yml`:
+
+```bash
+LANGFUSE_PUBLIC_KEY=pk-lf-local-dev
+LANGFUSE_SECRET_KEY=sk-lf-local-dev
+# In Docker the app reaches Langfuse at http://langfuse:3000 (the default).
+# Running the backend natively instead? Use LANGFUSE_HOST=http://localhost:3000
+```
+
+Then open http://localhost:3000 (login `admin@local` / `langfuse-local`) and
+watch traces appear as you chat. These keys are **dev-only** — rotate for any
+shared/real deployment.
+
+## Automated updates
+
+`.github/dependabot.yml` opens grouped update PRs **weekly** for: backend (pip),
+CLI (pip), frontend (npm), and Docker base images. Review cadence:
+
+- **Weekly** — merge green Dependabot PRs after CI (`uv run pytest`, `npm run build`).
+- **Monthly** — `docker pull` the service/base images; re-run the app smoke test.
+- **Quarterly** — revisit the pin table above; attempt to lift a pin (e.g. Langfuse v3).
+
+> `github-actions` is intentionally absent from Dependabot until a workflow
+> exists under `.github/workflows/`. Add that ecosystem when CI lands.
+
+## Update checklist (paste into a PR)
+
+- [ ] Lockfile(s) refreshed and committed (`uv.lock` / `package-lock.json`)
+- [ ] `cd backend && uv run pytest` green
+- [ ] `cd frontend && npm run build` green
+- [ ] App boots (`/api/health` ok) and a chat streams
+- [ ] Pinned-dep table still accurate (reasons + versions)

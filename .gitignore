@@ -16,6 +16,7 @@ frontend/dist/
 
 # Private planning / working memory (not for the public repo)
 PROJECT_PLAN.md
+RESEARCH_FINDINGS.md
 
 # AI-assistant tooling / local config
 .codex/
