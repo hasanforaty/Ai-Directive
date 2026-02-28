@@ -207,7 +207,7 @@ export default function App() {
             <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
               {view === 'chat' ? (
                 <>
-                  <Select value={modelId || undefined} onValueChange={pickModel}>
+                  <Select value={modelId || ''} onValueChange={pickModel}>
                     <SelectTrigger className="w-[260px]">
                       <SelectValue placeholder="Select a model" />
                     </SelectTrigger>

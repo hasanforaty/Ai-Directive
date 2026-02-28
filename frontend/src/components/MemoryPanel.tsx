@@ -129,7 +129,7 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">Warm a model:</span>
-        <Select value={warmName || undefined} onValueChange={setWarmName}>
+        <Select value={warmName || ''} onValueChange={setWarmName}>
           <SelectTrigger className="h-8 w-[220px]"><SelectValue placeholder="Pick a model" /></SelectTrigger>
           <SelectContent>
             {installed.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No installed models</div>}

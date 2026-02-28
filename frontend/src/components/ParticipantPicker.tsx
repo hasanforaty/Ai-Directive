@@ -80,7 +80,7 @@ export function ParticipantPicker({ open, onOpenChange, title, models, selected,
         {hasJudge && (
           <div className="flex items-center gap-2 border-t border-border pt-3">
             <span className="text-sm text-muted-foreground">Judge</span>
-            <Select value={judge || undefined} onValueChange={onJudge}>
+            <Select value={judge || ''} onValueChange={onJudge}>
               <SelectTrigger className="flex-1"><SelectValue placeholder="Pick a judge" /></SelectTrigger>
               <SelectContent>
                 {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}

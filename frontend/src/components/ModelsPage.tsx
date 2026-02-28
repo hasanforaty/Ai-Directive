@@ -381,7 +381,7 @@ export function ModelsPage({ onChanged }: Props) {
                           {projectors.length > 0 && (
                             <label className="flex items-center gap-2 text-xs text-muted-foreground">
                               Vision projector (pairs with the model):
-                              <Select value={hfProj[r.repo] || undefined} onValueChange={(v) => setHfProj((m) => ({ ...m, [r.repo]: v }))}>
+                              <Select value={hfProj[r.repo] || ''} onValueChange={(v) => setHfProj((m) => ({ ...m, [r.repo]: v }))}>
                                 <SelectTrigger className="h-8 w-[260px]"><SelectValue placeholder="none" /></SelectTrigger>
                                 <SelectContent>
                                   {projectors.map((p) => <SelectItem key={p.url} value={p.url}>{p.filename} ({p.size_gb}GB)</SelectItem>)}
@@ -436,7 +436,7 @@ export function ModelsPage({ onChanged }: Props) {
         {lib.tags.map((t) => (
           <FilterChip key={t} on={purpose === t} onClick={() => setPurpose(t)}>{t}</FilterChip>
         ))}
-        <Select value={family || undefined} onValueChange={(v) => setFamily(v === '__all__' ? null : v)}>
+        <Select value={family || ''} onValueChange={(v) => setFamily(v === '__all__' ? null : v)}>
           <SelectTrigger className="h-8 w-[160px]"><SelectValue placeholder="All families" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all__">All families</SelectItem>

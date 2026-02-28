@@ -280,7 +280,7 @@ export function WorkflowsPage() {
                 value={planGoal}
                 onChange={(e) => setPlanGoal(e.target.value)}
               />
-              <Select value={planModel || models[0]?.id || undefined} onValueChange={setPlanModel}>
+              <Select value={planModel || models[0]?.id || ''} onValueChange={setPlanModel}>
                 <SelectTrigger><SelectValue placeholder="Pick a model" /></SelectTrigger>
                 <SelectContent>
                   {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
@@ -399,7 +399,7 @@ export function WorkflowsPage() {
 
                   {s.type === 'ai' && (
                     <>
-                      <Select value={s.config.model_id || undefined} onValueChange={(v) => patchConfig(i, { model_id: v })}>
+                      <Select value={s.config.model_id || ''} onValueChange={(v) => patchConfig(i, { model_id: v })}>
                         <SelectTrigger><SelectValue placeholder="pick a model…" /></SelectTrigger>
                         <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
                       </Select>
@@ -420,7 +420,7 @@ export function WorkflowsPage() {
                           }} />
                         })}
                       </div>
-                      <Select value={s.config.judge || undefined} onValueChange={(v) => patchConfig(i, { judge: v })}>
+                      <Select value={s.config.judge || ''} onValueChange={(v) => patchConfig(i, { judge: v })}>
                         <SelectTrigger><SelectValue placeholder="judge model…" /></SelectTrigger>
                         <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>judge: {m.label}</SelectItem>)}</SelectContent>
                       </Select>
@@ -432,7 +432,7 @@ export function WorkflowsPage() {
                   )}
                   {s.type === 'loop' && (
                     <>
-                      <Select value={s.config.model_id || undefined} onValueChange={(v) => patchConfig(i, { model_id: v })}>
+                      <Select value={s.config.model_id || ''} onValueChange={(v) => patchConfig(i, { model_id: v })}>
                         <SelectTrigger><SelectValue placeholder="generator model…" /></SelectTrigger>
                         <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
                       </Select>
@@ -440,7 +440,7 @@ export function WorkflowsPage() {
                         onChange={(e) => patchConfig(i, { instruction: e.target.value })} />
                       <Textarea rows={2} placeholder="quality criteria the judge checks" value={s.config.criteria || ''}
                         onChange={(e) => patchConfig(i, { criteria: e.target.value })} />
-                      <Select value={s.config.judge || undefined} onValueChange={(v) => patchConfig(i, { judge: v })}>
+                      <Select value={s.config.judge || ''} onValueChange={(v) => patchConfig(i, { judge: v })}>
                         <SelectTrigger><SelectValue placeholder="judge model (default: generator)…" /></SelectTrigger>
                         <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>judge: {m.label}</SelectItem>)}</SelectContent>
                       </Select>

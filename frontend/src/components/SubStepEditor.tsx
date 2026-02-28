@@ -32,7 +32,7 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
       </Select>
 
       {step.type === 'ai' && (<>
-        <Select value={step.config.model_id || undefined} onValueChange={(v) => setC({ model_id: v })}>
+        <Select value={step.config.model_id || ''} onValueChange={(v) => setC({ model_id: v })}>
           <SelectTrigger><SelectValue placeholder="pick a model…" /></SelectTrigger>
           <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
         </Select>
@@ -49,7 +49,7 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
             }} />
           })}
         </div>
-        <Select value={step.config.judge || undefined} onValueChange={(v) => setC({ judge: v })}>
+        <Select value={step.config.judge || ''} onValueChange={(v) => setC({ judge: v })}>
           <SelectTrigger><SelectValue placeholder="judge…" /></SelectTrigger>
           <SelectContent>{models.map((m) => <SelectItem key={m.id} value={m.id}>judge: {m.label}</SelectItem>)}</SelectContent>
         </Select>
