@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import {
+  AlertTriangle, CheckCircle2, Clock3, Database, FileText, FolderOpen, Loader2,
+  Paperclip, Play, Plus, Square, X,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '../api'
 import type { AgentSession, AgentStep, Model } from '../types'
@@ -16,34 +24,95 @@ const isImage = (p: string) => /\.(png|jpe?g|gif|svg)$/i.test(p)
 
 interface SubResult { role?: string; answer?: string; steps?: { action: string; status: string }[] }
 
-function StepRow({ s }: { s: AgentStep }) {
+function formatJson(value: unknown) {
+  return JSON.stringify(value, null, 2)
+}
+
+function statusTone(status: string) {
+  if (status === 'ok' || status === 'done') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
+  if (status === 'error') return 'border-red-900/60 bg-red-500/10 text-red-300'
+  if (status === 'cancelled') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
+  if (status === 'await_approval') return 'border-primary/50 bg-primary/10 text-primary'
+  return 'border-border bg-secondary text-muted-foreground'
+}
+
+function StatusIcon({ status }: { status: string }) {
+  if (status === 'ok' || status === 'done') return <CheckCircle2 className="size-4 text-emerald-400" />
+  if (status === 'error') return <AlertTriangle className="size-4 text-red-400" />
+  if (status === 'cancelled') return <Square className="size-4 text-amber-400" />
+  return <Loader2 className="size-4 animate-spin text-primary" />
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return (
+    <Badge variant="outline" className={cn('gap-1.5 capitalize', statusTone(status))}>
+      <StatusIcon status={status} />
+      {status.replace('_', ' ')}
+    </Badge>
+  )
+}
+
+function StepRow({ s, isLast }: { s: AgentStep; isLast: boolean }) {
   const obs = s.observation as Record<string, unknown> | undefined
   const isErr = s.status === 'error'
-  // A delegate step or a team member's step nests a sub-agent result
-  // ({role, answer, steps}) — render it specially.
   const sub = obs && 'role' in obs && 'steps' in obs ? (obs as SubResult) : undefined
+
   return (
-    <div className={`wf-run-step run-${s.status}`}>
-      <div className="run-badge">
-        <strong>{s.action}</strong>
-        <span className="ag-args">{JSON.stringify(s.action_input)}</span>
-      </div>
-      {s.thought && <div className="ag-thought">{s.thought}</div>}
-      {sub && !isErr ? (
-        <div className="ag-subagent">
-          <div className="ag-sub-head">→ {sub.role} sub-agent</div>
-          <ul className="ag-sub-steps">
-            {(sub.steps ?? []).map((ss, i) => (
-              <li key={i} className={`run-${ss.status}`}>{ss.action}</li>
-            ))}
-          </ul>
-          {sub.answer && <div className="ag-sub-answer">{sub.answer}</div>}
+    <div className="relative pl-7">
+      {!isLast && <span className="absolute left-[7px] top-8 bottom-0 w-px bg-border" />}
+      <span className={cn(
+        'absolute left-0 top-4 flex size-3.5 items-center justify-center rounded-full border bg-background',
+        s.status === 'done' ? 'border-emerald-400' : s.status === 'error' ? 'border-red-400' : 'border-primary',
+      )} />
+
+      <div className="rounded-lg border border-border bg-card p-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium">{s.action}</span>
+              <span className="text-xs text-muted-foreground">step {s.step}</span>
+            </div>
+            <pre className="mt-1 overflow-x-auto rounded-md bg-secondary px-2.5 py-1.5 text-xs text-muted-foreground">
+              {formatJson(s.action_input)}
+            </pre>
+          </div>
+          <StatusBadge status={s.status} />
         </div>
-      ) : (
-        obs !== undefined && (
-          <pre className={isErr ? 'ag-err' : ''}>{JSON.stringify(obs, null, 2).slice(0, 1200)}</pre>
-        )
-      )}
+
+        {s.thought && (
+          <div className="mt-3 rounded-md border border-border bg-secondary/40 p-3">
+            <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Thought</div>
+            <p className="text-sm leading-relaxed text-muted-foreground">{s.thought}</p>
+          </div>
+        )}
+
+        {sub && !isErr ? (
+          <div className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-3">
+            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-primary">
+              {sub.role || 'Role'} sub-agent
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(sub.steps ?? []).map((ss, i) => (
+                <Badge key={i} variant="outline" className={cn('gap-1.5', statusTone(ss.status))}>
+                  <StatusIcon status={ss.status} />
+                  {ss.action}
+                </Badge>
+              ))}
+            </div>
+            {sub.answer && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{sub.answer}</p>}
+          </div>
+        ) : obs !== undefined && (
+          <div className="mt-3">
+            <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Observation</div>
+            <pre className={cn(
+              'max-h-72 overflow-auto rounded-md border border-border bg-secondary p-3 text-xs leading-relaxed',
+              isErr ? 'text-red-300' : 'text-muted-foreground',
+            )}>
+              {formatJson(obs).slice(0, 1600)}
+            </pre>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -171,48 +240,68 @@ export function AgentPage() {
         </ScrollArea>
       </aside>
 
-      <main className="ag-main flex-1">
-        <div className="ag-compose">
-          <textarea
-            className="ag-goal"
+      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+        <div className="max-w-4xl space-y-3">
+          <div>
+            <h1 className="text-xl font-semibold">Agent</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Run tool-using tasks, inspect every step, and approve actions when needed.
+            </p>
+          </div>
+
+          <Textarea
+            className="min-h-24 resize-y"
             placeholder="Describe a task for the agent, e.g. 'Read config.py and tell me which port it uses.'"
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
-          <div className="ag-controls">
-            <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-            <select value={mode} onChange={(e) => setMode(e.target.value as 'auto' | 'approve')}>
-              <option value="auto">Auto</option>
-              <option value="approve">Approve each action</option>
-            </select>
-            <label className="ag-ws-toggle">
-              <input type="checkbox" checked={workspace} disabled={team} onChange={(e) => setWorkspace(e.target.checked)} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={modelId || ''} onValueChange={setModelId}>
+              <SelectTrigger className="w-[240px]"><SelectValue placeholder="Pick a model" /></SelectTrigger>
+              <SelectContent>
+                {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={mode} onValueChange={(v) => setMode(v as 'auto' | 'approve')}>
+              <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto</SelectItem>
+                <SelectItem value="approve">Approve each action</SelectItem>
+              </SelectContent>
+            </Select>
+            <label className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
+              <input className="accent-[var(--accent)]" type="checkbox" checked={workspace} disabled={team} onChange={(e) => setWorkspace(e.target.checked)} />
               Build/run workspace
             </label>
-            <label className="ag-ws-toggle">
-              <input type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} />
+            <label className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
+              <input className="accent-[var(--accent)]" type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} />
               Team (plan→code→review→test)
             </label>
-            <button className="ag-attach" onClick={() => setPicking(true)}>+ Attach data</button>
+            <Button variant="outline" className="gap-1.5" onClick={() => setPicking(true)}>
+              <Paperclip className="size-4" />
+              Attach data
+            </Button>
             {running
-              ? <button className="primary" onClick={stop}>Stop</button>
-              : <button className="primary" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
+              ? <Button variant="destructive" className="gap-1.5" onClick={stop}><Square className="size-4" /> Stop</Button>
+              : <Button className="gap-1.5" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
+                  <Play className="size-4" />
                   {team ? 'Run team' : 'Run agent'}
-                </button>}
+                </Button>}
           </div>
           {dataFiles.length > 0 && (
-            <div className="ag-datafiles">
+            <div className="flex flex-wrap gap-1.5">
               {dataFiles.map((f) => (
-                <span key={f} className="ag-chip">
+                <Badge key={f} variant="secondary" className="gap-1.5">
+                  <Database className="size-3" />
                   {f.split('/').pop()}
-                  <button onClick={() => setDataFiles(dataFiles.filter((x) => x !== f))} aria-label="remove">×</button>
-                </span>
+                  <button className="rounded-sm text-muted-foreground hover:text-red-400" onClick={() => setDataFiles(dataFiles.filter((x) => x !== f))} aria-label="Remove data file">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
               ))}
             </div>
           )}
-          <p className="muted ag-toolnote">
+          <p className="text-sm text-muted-foreground">
             {dataFiles.length > 0
               ? 'Data analysis: the attached file(s) are copied into a sandboxed workspace; the agent uses pandas/matplotlib to analyze them.'
               : team
@@ -221,7 +310,11 @@ export function AgentPage() {
                   ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
                   : 'Tools: read_file, list_dir (read-only). The agent can also delegate to a role.'}
           </p>
-          {msg && <p className="wf-msg">{msg}</p>}
+          {msg && (
+            <div className="rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+              {msg}
+            </div>
+          )}
         </div>
 
         {picking && (
@@ -231,31 +324,61 @@ export function AgentPage() {
         )}
 
         {current && (
-          <div className={`wf-run ${current.status}`}>
-            <h3>
-              {short(current.model_id)} · {current.mode} · <span className={`status-${current.status}`}>{current.status}</span>
-            </h3>
-            <div className="ag-goal-shown">{current.goal}</div>
-            {(current.steps ?? []).map((s, i) => <StepRow key={i} s={s} />)}
+          <div className={cn('mt-6 max-w-4xl rounded-xl border bg-card p-4', statusTone(current.status))}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold">{short(current.model_id)}</h2>
+                  <Badge variant="secondary">{current.mode}</Badge>
+                  <StatusBadge status={current.status} />
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{current.goal}</p>
+              </div>
+              {current.started_at && (
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clock3 className="size-3.5" />
+                  {new Date(current.started_at * 1000).toLocaleString()}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {(current.steps ?? []).map((s, i, arr) => <StepRow key={i} s={s} isLast={i === arr.length - 1} />)}
+              {(current.steps ?? []).length === 0 && (
+                <div className="rounded-lg border border-border bg-secondary p-3 text-sm text-muted-foreground">
+                  Waiting for the first agent step…
+                </div>
+              )}
+            </div>
+
             {current.status === 'await_approval' && (
-              <div className="ag-approve">
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/50 bg-primary/10 p-3 text-sm">
                 <span>Approve <strong>{current.steps?.[current.steps.length - 1]?.action}</strong>?</span>
-                <button className="primary" onClick={() => void approve(true)}>Approve</button>
-                <button className="ghost" onClick={() => void approve(false)}>Reject</button>
+                <Button size="sm" onClick={() => void approve(true)}>Approve</Button>
+                <Button size="sm" variant="outline" onClick={() => void approve(false)}>Reject</Button>
               </div>
             )}
             {files.length > 0 && (
-              <div className="ag-files">
-                <h4>Workspace files</h4>
-                <ul>
+              <div className="mt-5 rounded-lg border border-border bg-background/40 p-3">
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                  <FolderOpen className="size-4 text-primary" />
+                  Workspace files
+                </h3>
+                <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
                   {files.map((f) => (
-                    <li key={f.path}><span className="ag-file-path">{f.path}</span><span className="ag-file-size">{f.size} B</span></li>
+                    <li key={f.path} className="flex items-center justify-between gap-3 bg-secondary/40 px-3 py-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-2 font-mono">
+                        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{f.path}</span>
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">{f.size} B</span>
+                    </li>
                   ))}
                 </ul>
                 {files.filter((f) => isImage(f.path)).length > 0 && (
-                  <div className="ag-charts">
+                  <div className="mt-3 flex flex-wrap gap-3">
                     {files.filter((f) => isImage(f.path)).map((f) => (
-                      <img key={f.path} className="ag-chart" alt={f.path}
+                      <img key={f.path} className="max-w-full rounded-lg border border-border bg-white sm:w-[460px]" alt={f.path}
                         src={`/api/agent/${current.id}/file?path=${encodeURIComponent(f.path)}`} />
                     ))}
                   </div>
@@ -263,12 +386,16 @@ export function AgentPage() {
               </div>
             )}
             {current.answer && (
-              <div className="ag-answer">
-                <h4>Answer</h4>
-                <div>{current.answer}</div>
+              <div className="mt-5 rounded-lg border border-emerald-900/50 bg-emerald-500/10 p-3">
+                <h3 className="mb-1 text-sm font-medium text-emerald-300">Answer</h3>
+                <div className="text-sm leading-relaxed">{current.answer}</div>
               </div>
             )}
-            {current.error && <div className="ag-err-banner">{current.error}</div>}
+            {current.error && (
+              <div className="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+                {current.error}
+              </div>
+            )}
           </div>
         )}
       </main>

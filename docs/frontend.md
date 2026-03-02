@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Frontend
@@ -21,7 +21,9 @@ is the single source of truth for tokens: the raw palette vars (`--bg/--panel/
 (`--color-background`, `--color-primary`, …) via `@theme inline`. `cn()` in
 `src/lib/utils.ts` merges class names. Icons are `lucide-react`; toasts are `sonner`.
 The legacy hand-written `App.css` is being removed page-by-page as each page migrates
-to Tailwind/shadcn (a page keeps its old CSS only until its turn).
+to Tailwind/shadcn. Current page components should use Tailwind classes and shadcn
+primitives directly; any remaining `App.css` rules are legacy cleanup debt, not the
+preferred styling path.
 
 ## Shape
 - **`main.tsx`** — mounts `<App/>`.
@@ -59,7 +61,7 @@ to Tailwind/shadcn (a page keeps its old CSS only until its turn).
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), live step timeline, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsModal` | edit the Ollama host |
 
 ## Conventions
@@ -67,5 +69,6 @@ to Tailwind/shadcn (a page keeps its old CSS only until its turn).
   `App.tsx`, give it an `api.ts` method + `types.ts` types.
 - Background runs (workflow/agent) use **poll-the-record** loops (see
   `WorkflowsPage.run` / `AgentPage.run`), not long-held requests.
-- Styles live in `App.css` (class-based; agent classes are `ag-*`, workflow
-  `wf-*`). Update this doc when the component set changes.
+- Prefer Tailwind/shadcn styling in component files. `App.css` only contains
+  legacy rules while the last cleanup work is phased out. Update this doc when
+  the component set changes.
