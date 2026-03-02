@@ -87,3 +87,23 @@ cd frontend && npm run dev
 - **Commits:** do not add self-attribution / co-author trailers / AI mentions.
 - When working with Claude/Anthropic models or the API, consult the `claude-api`
   reference rather than guessing model ids or limits.
+
+## Working in parallel (lanes & worktrees)
+
+Multiple sessions (human or AI) may work at once. To avoid collisions, stay in
+your lane and isolate your checkout:
+
+- **Backend/feature lane** owns `backend/**`. It is the **sole editor of the
+  API contract** — `frontend/src/api.ts` and `frontend/src/types.ts` — when a
+  feature needs it.
+- **UI lane** owns `frontend/src/components/**`, `frontend/src/index.css`, and
+  `frontend/src/lib/**`. It may *read* `api.ts`/`types.ts` to consume existing
+  endpoints but must **not** change the contract, and must not touch `backend/`.
+- A *feature* is full-stack: the backend lane lands the endpoint + contract, then
+  the UI lane renders it. "Pure UI" polish (styling, layout, a11y, legibility)
+  is what runs truly in parallel.
+- **Isolate with a git worktree + branch**, don't share the main working tree:
+  `git worktree add ../ai-directive-<topic> -b <area>/<topic>`. Implement there,
+  commit there, and let the owner merge. Don't push or merge to `main` unasked.
+- **Stage only the files in your lane.** Never stage another lane's edits or the
+  gitignored planning files (`PROJECT_PLAN.md`, `RESEARCH_FINDINGS.md`).
