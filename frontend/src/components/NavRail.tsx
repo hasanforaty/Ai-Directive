@@ -22,12 +22,12 @@ interface Props {
 
 export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }: Props) {
   return (
-    <aside className="flex w-[220px] shrink-0 flex-col gap-4 border-r border-border bg-card p-3">
-      <div className="flex items-center gap-2 px-1.5 pt-1.5">
+    <aside className="flex w-[220px] shrink-0 flex-col gap-4 border-r border-border bg-card p-3 max-lg:w-[72px]">
+      <div className="flex items-center gap-2 px-1.5 pt-1.5 max-lg:justify-center max-lg:px-0">
         <span className="flex size-7 items-center justify-center rounded-md bg-primary/15 text-primary">
           <Sparkles className="size-4" />
         </span>
-        <span className="text-[15px] font-semibold tracking-tight">AI Directive</span>
+        <span className="text-[15px] font-semibold tracking-tight max-lg:hidden">AI Directive</span>
       </div>
 
       <nav className="flex flex-1 flex-col gap-0.5">
@@ -38,9 +38,11 @@ export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }:
             <button
               key={p.id}
               onClick={() => onNavigate(p.id)}
+              aria-label={p.label}
               aria-current={active ? 'page' : undefined}
+              title={p.label}
               className={cn(
-                'group relative flex items-center gap-3 rounded-md px-2.5 py-2 text-left',
+                'group relative flex items-center gap-3 rounded-md px-2.5 py-2 text-left max-lg:justify-center max-lg:gap-0 max-lg:px-0',
                 'outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                 active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
               )}
@@ -52,7 +54,7 @@ export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }:
                 )}
               />
               <Icon className={cn('size-[18px] shrink-0', active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')} />
-              <span className="flex flex-col">
+              <span className="flex flex-col max-lg:hidden">
                 <span className="flex items-center gap-2 text-sm font-medium leading-tight">
                   {p.label}
                   {p.id === 'models' && downloadCount > 0 && (
@@ -73,14 +75,17 @@ export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }:
 
       <button
         onClick={onOpenSettings}
+        aria-label="Settings"
+        title="Settings"
         className={cn(
           'flex items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 py-2',
           'text-sm text-muted-foreground outline-none transition-colors',
+          'max-lg:px-0',
           'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
         )}
       >
         <Settings className="size-4" />
-        Settings
+        <span className="max-lg:hidden">Settings</span>
       </button>
     </aside>
   )

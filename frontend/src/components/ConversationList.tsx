@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react'
+import { MessageSquare, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -15,16 +15,16 @@ interface Props {
 // The per-page conversation panel (used by Chat, Council and Group pages).
 export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete }: Props) {
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3">
-      <Button onClick={onNew} className="w-full justify-start gap-2">
+    <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3 max-lg:w-[72px]">
+      <Button onClick={onNew} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="New conversation">
         <Plus className="size-4" />
-        New conversation
+        <span className="max-lg:hidden">New conversation</span>
       </Button>
 
       <ScrollArea className="-mx-1 flex-1">
         <nav className="flex flex-col gap-0.5 px-1">
           {conversations.length === 0 && (
-            <p className="px-2 py-4 text-sm text-muted-foreground">No conversations yet.</p>
+            <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No conversations yet.</p>
           )}
           {conversations.map((c) => {
             const active = c.id === activeId
@@ -33,14 +33,16 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
                 key={c.id}
                 onClick={() => onSelect(c.id)}
                 className={cn(
-                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
+                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors max-lg:justify-center max-lg:px-0',
                   active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
+                title={c.title || 'Untitled'}
               >
-                <span className="min-w-0 flex-1 truncate" title={c.title || 'Untitled'}>{c.title || 'Untitled'}</span>
+                <MessageSquare className={cn('hidden size-4 shrink-0 max-lg:block', active && 'text-primary')} />
+                <span className="min-w-0 flex-1 truncate max-lg:hidden" title={c.title || 'Untitled'}>{c.title || 'Untitled'}</span>
                 <button
                   aria-label="Delete conversation"
-                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-lg:hidden"
                   onClick={(e) => { e.stopPropagation(); onDelete(c.id) }}
                 >
                   <X className="size-3.5" />

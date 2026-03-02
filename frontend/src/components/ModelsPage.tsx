@@ -238,12 +238,12 @@ export function ModelsPage({ onChanged }: Props) {
     }
   }
 
-  if (!lib) return <div className="h-full w-full min-w-0 overflow-y-auto p-7"><p className="text-muted-foreground">Loading library…</p></div>
+  if (!lib) return <div className="h-full w-full min-w-0 overflow-y-auto p-7 max-lg:p-4"><p className="text-muted-foreground">Loading library…</p></div>
 
   const inputCls = 'h-9 min-w-[240px] flex-1'
 
   return (
-    <div className="h-full w-full min-w-0 overflow-y-auto px-7 py-6 [scrollbar-gutter:stable]">
+    <div className="h-full w-full min-w-0 overflow-y-auto px-7 py-6 [scrollbar-gutter:stable] max-lg:p-4">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-5">
         <div>
           <h1 className="text-xl font-semibold">Models</h1>

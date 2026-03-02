@@ -178,7 +178,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
+      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6 max-lg:p-4">
         {messages.length === 0 && (
           <div className="m-auto max-w-md text-center text-muted-foreground">
             <h1 className="mb-2 text-2xl font-semibold text-foreground">Start a conversation</h1>
@@ -223,7 +223,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex items-end gap-2.5 border-t border-border p-4">
+      <div className="flex items-end gap-2.5 border-t border-border p-4 max-lg:p-3">
         <Textarea
           value={input}
           placeholder={canSend ? 'Message… (Enter to send, Shift+Enter for newline)' : 'Select a model first'}

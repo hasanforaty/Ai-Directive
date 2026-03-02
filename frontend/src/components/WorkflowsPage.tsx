@@ -260,12 +260,12 @@ export function WorkflowsPage() {
 
   return (
     <div className="flex h-full w-full min-w-0">
-      <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3">
-        <Button onClick={newWorkflow} className="w-full justify-start gap-2">
-          <Plus className="size-4" /> New workflow
+      <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3 max-lg:w-[72px]">
+        <Button onClick={newWorkflow} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="New workflow">
+          <Plus className="size-4" /> <span className="max-lg:hidden">New workflow</span>
         </Button>
-        <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2">
-          <Sparkles className="size-4 text-primary" /> Build with AI
+        <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="Build with AI">
+          <Sparkles className="size-4 text-primary" /> <span className="max-lg:hidden">Build with AI</span>
         </Button>
         <Dialog open={showPlan} onOpenChange={setShowPlan}>
           <DialogContent className="sm:max-w-lg">
@@ -296,22 +296,24 @@ export function WorkflowsPage() {
           </DialogContent>
         </Dialog>
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-          {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No workflows yet.</p>}
+          {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No workflows yet.</p>}
           {list.map((w) => (
             <div
               key={w.id}
               onClick={() => open(w.id)}
-              className={cn(
-                'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
-                sel?.id === w.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-              )}
-            >
-              <span className="truncate">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
-              <button
-                aria-label="Delete workflow"
-                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-                onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}
+                className={cn(
+                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors max-lg:justify-center max-lg:px-0',
+                  sel?.id === w.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+                title={w.name}
               >
+                <span className={cn('hidden size-2 shrink-0 rounded-full max-lg:block', sel?.id === w.id ? 'bg-primary' : 'bg-muted-foreground/60')} />
+                <span className="truncate max-lg:hidden">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
+                <button
+                  aria-label="Delete workflow"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-lg:hidden"
+                  onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}
+                >
                 <X className="size-3.5" />
               </button>
             </div>
@@ -319,7 +321,7 @@ export function WorkflowsPage() {
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6 max-lg:p-4">
         {!sel ? (
           <div className="m-auto max-w-md text-center text-muted-foreground">
             <h1 className="mb-2 text-2xl font-semibold text-foreground">Workflows</h1>

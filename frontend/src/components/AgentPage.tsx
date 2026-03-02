@@ -202,14 +202,14 @@ export function AgentPage() {
 
   return (
     <div className="flex h-full min-w-0">
-      <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3">
-        <Button onClick={() => setCurrent(null)} className="w-full justify-start gap-2">
+      <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3 max-lg:w-[72px]">
+        <Button onClick={() => setCurrent(null)} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="New run">
           <Plus className="size-4" />
-          New run
+          <span className="max-lg:hidden">New run</span>
         </Button>
         <ScrollArea className="-mx-1 flex-1">
           <nav className="flex flex-col gap-0.5 px-1">
-            {sessions.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No runs yet.</p>}
+            {sessions.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No runs yet.</p>}
             {sessions.map((s) => (
               <div
                 key={s.id}
@@ -220,16 +220,16 @@ export function AgentPage() {
               >
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <button className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none" onClick={() => void openSession(s.id)}>
+                    <button className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none max-lg:justify-center" onClick={() => void openSession(s.id)}>
                       <span className={cn('size-2 shrink-0 rounded-full', dotCls(s.status))} />
-                      <span className="truncate">{s.goal || '(no goal)'}</span>
+                      <span className="truncate max-lg:hidden">{s.goal || '(no goal)'}</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="max-w-xs">{s.goal || '(no goal)'}</TooltipContent>
                 </Tooltip>
                 <button
                   aria-label="Delete run"
-                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-lg:hidden"
                   onClick={() => void deleteSession(s.id)}
                 >
                   <X className="size-3.5" />
@@ -240,7 +240,7 @@ export function AgentPage() {
         </ScrollArea>
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+      <main className="min-w-0 flex-1 overflow-y-auto p-6 max-lg:p-4">
         <div className="space-y-3">
           <div>
             <h1 className="text-xl font-semibold">Agent</h1>
@@ -257,13 +257,13 @@ export function AgentPage() {
           />
           <div className="flex flex-wrap items-center gap-2">
             <Select value={modelId || ''} onValueChange={setModelId}>
-              <SelectTrigger className="w-[240px]"><SelectValue placeholder="Pick a model" /></SelectTrigger>
+              <SelectTrigger className="w-[240px] max-lg:w-full"><SelectValue placeholder="Pick a model" /></SelectTrigger>
               <SelectContent>
                 {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={mode} onValueChange={(v) => setMode(v as 'auto' | 'approve')}>
-              <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-[190px] max-lg:w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="auto">Auto</SelectItem>
                 <SelectItem value="approve">Approve each action</SelectItem>

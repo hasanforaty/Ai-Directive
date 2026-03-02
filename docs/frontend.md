@@ -66,6 +66,8 @@ in `index.css`.
 ## Conventions
 - New page = add to the `View` union + `PAGES` in `NavRail.tsx`, render it in
   `App.tsx`, give it an `api.ts` method + `types.ts` types.
+- App-level navigation rails stay full-width on desktop and collapse to icon
+  rails on narrower screens so the active workspace remains usable.
 - Background runs (workflow/agent) use **poll-the-record** loops (see
   `WorkflowsPage.run` / `AgentPage.run`), not long-held requests.
 - Prefer Tailwind/shadcn styling in component files. Use `index.css` for durable
