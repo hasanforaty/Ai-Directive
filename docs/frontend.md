@@ -48,10 +48,10 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models) |
-| `ChatView` | the message thread + composer; renders streamed turns |
+| `ChatView` | the message thread + composer; renders streamed turns and groups multi-participant replies into branch/compare rounds |
 | `ConversationList` | per-page history sidebar (new / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable model checklist (reuses `ModelChip`); Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
-| `CouncilMessage` | render a council turn (collapsible member panel + judge) |
+| `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |
 | `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, search (Ollama + HF), import/download |
