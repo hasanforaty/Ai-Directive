@@ -259,7 +259,7 @@ export function WorkflowsPage() {
   }
 
   return (
-    <div className="flex h-full min-w-0">
+    <div className="flex h-full w-full min-w-0">
       <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3">
         <Button onClick={newWorkflow} className="w-full justify-start gap-2">
           <Plus className="size-4" /> New workflow
