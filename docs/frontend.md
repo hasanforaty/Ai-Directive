@@ -60,7 +60,7 @@ in `index.css`.
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsModal` | edit the Ollama host |
 
 ## Conventions

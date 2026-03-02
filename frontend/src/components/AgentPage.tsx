@@ -241,7 +241,7 @@ export function AgentPage() {
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto p-6">
-        <div className="max-w-4xl space-y-3">
+        <div className="space-y-3">
           <div>
             <h1 className="text-xl font-semibold">Agent</h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -324,7 +324,7 @@ export function AgentPage() {
         )}
 
         {current && (
-          <div className={cn('mt-6 max-w-4xl rounded-xl border bg-card p-4', statusTone(current.status))}>
+          <div className={cn('mt-6 rounded-xl border bg-card p-4', statusTone(current.status))}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
