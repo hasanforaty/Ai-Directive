@@ -20,10 +20,9 @@ is the single source of truth for tokens: the raw palette vars (`--bg/--panel/
 --panel-2/--border/--text/--accent/...`) are mapped onto shadcn's semantic tokens
 (`--color-background`, `--color-primary`, …) via `@theme inline`. `cn()` in
 `src/lib/utils.ts` merges class names. Icons are `lucide-react`; toasts are `sonner`.
-The legacy hand-written `App.css` is being removed page-by-page as each page migrates
-to Tailwind/shadcn. Current page components should use Tailwind classes and shadcn
-primitives directly; any remaining `App.css` rules are legacy cleanup debt, not the
-preferred styling path.
+The legacy hand-written `App.css` is retained only as a compatibility import;
+current styling should use Tailwind classes, shadcn primitives, and shared rules
+in `index.css`.
 
 ## Shape
 - **`main.tsx`** — mounts `<App/>`.
@@ -69,6 +68,6 @@ preferred styling path.
   `App.tsx`, give it an `api.ts` method + `types.ts` types.
 - Background runs (workflow/agent) use **poll-the-record** loops (see
   `WorkflowsPage.run` / `AgentPage.run`), not long-held requests.
-- Prefer Tailwind/shadcn styling in component files. `App.css` only contains
-  legacy rules while the last cleanup work is phased out. Update this doc when
+- Prefer Tailwind/shadcn styling in component files. Use `index.css` for durable
+  shared CSS such as design tokens and markdown rendering. Update this doc when
   the component set changes.
