@@ -52,7 +52,7 @@ in `index.css`.
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, and exports the current conversation to Markdown |
-| `ConversationList` | per-page history sidebar (new / select / delete) |
+| `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |

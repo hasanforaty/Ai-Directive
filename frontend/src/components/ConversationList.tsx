@@ -1,6 +1,8 @@
-import { MessageSquare, Plus, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { MessageSquare, Plus, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { Conversation } from '../types'
 
@@ -14,6 +16,13 @@ interface Props {
 
 // The per-page conversation panel (used by Chat, Council and Group pages).
 export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete }: Props) {
+  const [query, setQuery] = useState('')
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return conversations
+    return conversations.filter((c) => (c.title || 'Untitled').toLowerCase().includes(q))
+  }, [conversations, query])
+
   return (
     <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3 max-lg:w-[72px]">
       <Button onClick={onNew} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="New conversation">
@@ -21,12 +30,26 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
         <span className="max-lg:hidden">New conversation</span>
       </Button>
 
+      <div className="relative max-lg:hidden">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search history"
+          aria-label="Search conversation history"
+          className="h-8 pl-8 text-sm"
+        />
+      </div>
+
       <ScrollArea className="-mx-1 flex-1">
         <nav className="flex flex-col gap-0.5 px-1">
           {conversations.length === 0 && (
             <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No conversations yet.</p>
           )}
-          {conversations.map((c) => {
+          {conversations.length > 0 && filtered.length === 0 && (
+            <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No matches.</p>
+          )}
+          {filtered.map((c) => {
             const active = c.id === activeId
             return (
               <div
