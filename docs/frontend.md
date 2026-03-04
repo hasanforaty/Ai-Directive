@@ -43,12 +43,15 @@ in `index.css`.
 - **`downloadStore.ts`** — a tiny global store (`useDownloads`) tracking
   in-flight model downloads so progress survives page switches; a completed
   download refreshes the model pickers.
+- **`lib/exportMarkdown.ts`** — browser-side Markdown exporters for chat/council/
+  group conversations and agent runs; uses Blob downloads only, with no API
+  dependency.
 
 ## Components
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models) |
-| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, and groups multi-participant replies into branch/compare rounds |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, and exports the current conversation to Markdown |
 | `ConversationList` | per-page history sidebar (new / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
@@ -60,7 +63,7 @@ in `index.css`.
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsModal` | edit the Ollama host |
 
 ## Conventions

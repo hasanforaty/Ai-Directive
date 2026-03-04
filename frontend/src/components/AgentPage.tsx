@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
-  AlertTriangle, CheckCircle2, Clock3, Database, FileText, FolderOpen, Loader2,
+  AlertTriangle, CheckCircle2, Clock3, Database, Download, FileText, FolderOpen, Loader2,
   Paperclip, Play, Plus, Square, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { downloadAgentMarkdown } from '@/lib/exportMarkdown'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -334,12 +335,24 @@ export function AgentPage() {
                 </div>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{current.goal}</p>
               </div>
-              {current.started_at && (
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Clock3 className="size-3.5" />
-                  {new Date(current.started_at * 1000).toLocaleString()}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {current.started_at && (
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Clock3 className="size-3.5" />
+                    {new Date(current.started_at * 1000).toLocaleString()}
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => downloadAgentMarkdown(current, files)}
+                >
+                  <Download className="size-3.5" />
+                  Export
+                </Button>
+              </div>
             </div>
 
             <div className="mt-4 space-y-3">

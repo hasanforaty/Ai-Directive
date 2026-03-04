@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ChevronLeft, ChevronRight, Columns2, Rows3, SendHorizontal, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Columns2, Download, Rows3, SendHorizontal, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
 import type { Conversation, Message } from '../types'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
@@ -158,6 +159,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   const lastCountRef = useRef(0)
   const messages = conversation?.messages ?? []
   const items = buildItems(messages)
+  const canExport = Boolean(conversation && messages.length > 0)
 
   // Keep the latest message in view. Token streaming uses instant scrolling so
   // frequent updates do not queue smooth-scroll animations.
@@ -250,6 +252,18 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           rows={2}
           className="max-h-48 min-h-11 flex-1 resize-none"
         />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => conversation && downloadConversationMarkdown(conversation)}
+          disabled={!canExport}
+          aria-label="Export conversation as Markdown"
+          size="lg"
+          className="gap-2"
+        >
+          <Download className="size-4" />
+          <span className="max-sm:hidden">Export</span>
+        </Button>
         <Button onClick={submit} disabled={!canSend || streaming || !input.trim()} aria-busy={streaming} size="lg" className="gap-2">
           <SendHorizontal className="size-4" />
           {streaming ? 'Sending…' : 'Send'}
