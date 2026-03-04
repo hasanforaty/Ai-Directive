@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
-import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
+import type { Model, RunStep, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { PathField } from './PathPicker'
@@ -29,6 +29,20 @@ function RunStatusIcon({ status }: { status: string }) {
   if (status === 'error') return <AlertTriangle className="size-3.5 text-red-400" />
   if (status === 'running') return <Loader2 className="size-3.5 animate-spin text-primary" />
   return <span className="size-2 rounded-full bg-muted-foreground/50" />
+}
+
+function runStatusTone(status: string) {
+  if (status === 'done' || status === 'ok') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
+  if (status === 'error') return 'border-red-900/60 bg-red-500/10 text-red-300'
+  if (status === 'running') return 'border-primary/50 bg-primary/10 text-primary'
+  if (status === 'cancelled') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
+  return 'border-border bg-secondary text-muted-foreground'
+}
+
+function runOutputText(entry: RunStep) {
+  if (entry.error) return entry.error
+  if (entry.output === undefined) return ''
+  return typeof entry.output === 'string' ? entry.output : JSON.stringify(entry.output, null, 2)
 }
 
 type BuilderField = { name: string; type: string; required: boolean }
@@ -524,34 +538,58 @@ export function WorkflowsPage() {
                 lastRun?.status === 'ok' ? 'border-emerald-900/50'
                   : lastRun?.status === 'error' ? 'border-red-900/50'
                   : lastRun?.status === 'cancelled' ? 'border-amber-900/50' : 'border-border')}>
-                <h3 className="mb-3 text-sm font-medium">
-                  {lastRun?.id ? `Run #${lastRun.id}` : 'Run'} · {lastRun?.status ?? 'starting…'}
-                  {lastRun?.started_at ? ` · ${new Date(lastRun.started_at * 1000).toLocaleString()}` : ''}
-                  {lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}
-                </h3>
-                {steps.map((s, i) => {
-                  const entry = (lastRun?.log ?? [])[i]
-                  const state = entry?.status ?? 'pending'
-                  const timing = !entry ? '' : state === 'running'
-                    ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
-                    : entry.duration != null ? `${entry.duration}s` : ''
-                  return (
-                    <div key={i} className="mb-2 border-l-2 border-border pl-3 text-sm">
-                      <div className="flex items-center gap-2">
-                        <RunStatusIcon status={state} />
-                        <b>{i + 1}. {s.label || s.type}</b>
-                        <span className="text-xs text-muted-foreground">
-                          {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
-                        </span>
-                      </div>
-                      {entry && (entry.error || entry.output !== undefined) && (
-                        <pre className={cn('mt-1 max-h-60 overflow-auto rounded-md bg-secondary p-2 text-xs', entry.error && 'text-red-300')}>
-                          {entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}
-                        </pre>
-                      )}
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-medium">{lastRun?.id ? `Run #${lastRun.id}` : 'Run'}</h3>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {lastRun?.started_at ? new Date(lastRun.started_at * 1000).toLocaleString() : 'Starting…'}
                     </div>
-                  )
-                })}
+                  </div>
+                  <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs capitalize', runStatusTone(lastRun?.status ?? 'running'))}>
+                    <RunStatusIcon status={lastRun?.status ?? 'running'} />
+                    {lastRun?.status ?? 'starting'}
+                  </span>
+                </div>
+                {lastRun?.error && lastRun.status !== 'cancelled' && (
+                  <div className="mb-3 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+                    {lastRun.error}
+                  </div>
+                )}
+                <div className="space-y-2">
+                  {steps.map((s, i) => {
+                    const entry = (lastRun?.log ?? [])[i]
+                    const state = entry?.status ?? 'pending'
+                    const timing = !entry ? '' : state === 'running'
+                      ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
+                      : entry.duration != null ? `${entry.duration}s` : ''
+                    const output = entry ? runOutputText(entry) : ''
+                    return (
+                      <div key={i} className="rounded-lg border border-border bg-card p-3 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs">{i + 1}</span>
+                          <RunStatusIcon status={state} />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{s.label || s.type}</div>
+                            <div className="truncate text-xs text-muted-foreground">{s.type} · {stepSummary(s) || 'No summary'}</div>
+                          </div>
+                          <span className={cn('rounded-full border px-2 py-0.5 text-[11px] capitalize', runStatusTone(state))}>
+                            {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
+                          </span>
+                        </div>
+                        {entry && output && (
+                          <details open={Boolean(entry.error)} className="mt-3 rounded-md border border-border bg-secondary/40">
+                            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted-foreground">
+                              {entry.error ? 'Error details' : 'Output'}
+                            </summary>
+                            <pre className={cn('max-h-72 overflow-auto border-t border-border p-3 text-xs leading-relaxed', entry.error && 'text-red-300')}>
+                              {output}
+                            </pre>
+                          </details>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
 

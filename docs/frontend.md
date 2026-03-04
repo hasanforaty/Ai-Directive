@@ -59,7 +59,7 @@ in `index.css`.
 | `Collapsible` | shared show/hide wrapper |
 | `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, search (Ollama + HF), import/download |
 | `MemoryPanel` | "Loaded in memory" panel atop Models: polls `loadedModels()` every 4s, shows resident models (GB, gpu/cpu/partial badge, expiry) + memory-pressure bar vs host RAM, and warms (`warmModel`, keep-alive choice) / unloads (`unloadModel`) on demand |
-| `WorkflowsPage` | full-width workflow builder (card canvas), run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
+| `WorkflowsPage` | full-width workflow builder (card canvas), collapsible run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
