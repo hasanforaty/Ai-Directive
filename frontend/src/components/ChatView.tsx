@@ -153,14 +153,22 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
 
 export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   const [input, setInput] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const lastCountRef = useRef(0)
   const messages = conversation?.messages ?? []
   const items = buildItems(messages)
 
-  // Keep the latest message in view as tokens stream in.
+  // Keep the latest message in view. Token streaming uses instant scrolling so
+  // frequent updates do not queue smooth-scroll animations.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    const countChanged = messages.length !== lastCountRef.current
+    lastCountRef.current = messages.length
+    bottomRef.current?.scrollIntoView({
+      block: 'end',
+      behavior: streaming || !countChanged ? 'auto' : 'smooth',
+    })
+  }, [messages, streaming])
 
   function submit() {
     const text = input.trim()
@@ -178,7 +186,14 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6 max-lg:p-4">
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-busy={streaming}
+        className="flex flex-1 flex-col gap-6 overflow-y-auto p-6 max-lg:p-4"
+      >
         {messages.length === 0 && (
           <div className="m-auto max-w-md text-center text-muted-foreground">
             <h1 className="mb-2 text-2xl font-semibold text-foreground">Start a conversation</h1>
@@ -230,10 +245,12 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
           disabled={!canSend}
+          aria-label="Message"
+          aria-disabled={!canSend}
           rows={2}
           className="max-h-48 min-h-11 flex-1 resize-none"
         />
-        <Button onClick={submit} disabled={!canSend || streaming || !input.trim()} size="lg" className="gap-2">
+        <Button onClick={submit} disabled={!canSend || streaming || !input.trim()} aria-busy={streaming} size="lg" className="gap-2">
           <SendHorizontal className="size-4" />
           {streaming ? 'Sending…' : 'Send'}
         </Button>
