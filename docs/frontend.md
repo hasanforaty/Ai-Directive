@@ -62,7 +62,7 @@ in `index.css`.
 | `WorkflowsPage` | full-width workflow builder (card canvas), run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
-| `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
+| `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsModal` | edit the Ollama host |
 
