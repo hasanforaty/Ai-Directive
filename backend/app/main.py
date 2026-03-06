@@ -30,7 +30,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, observability, registry, secret_store, workflow
+from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -53,6 +53,7 @@ async def _startup() -> None:
     db.init_db()
     db.seed_library(catalog.CATALOG)  # one-time; user removals persist
     observability.init_observability()  # opt-in Langfuse tracing (no-op if unset)
+    await mcp_client.register_all()  # register MCP-server tools (no-op if unconfigured)
     from . import scheduler
     scheduler.start()  # register cron jobs for scheduled workflows
 

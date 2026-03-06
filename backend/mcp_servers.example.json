@@ -1,0 +1,16 @@
+{
+  "_comment": "Copy to mcp_servers.json (gitignored) to expose external MCP-server tools to the agent + workflows. Each server is a stdio subprocess (like Claude Desktop's mcpServers). Override the path with AIDIR_MCP_CONFIG. Tools register as mcp__<server>__<tool> and run behind the agent's approval gate.",
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/you/allow"],
+      "enabled": false
+    },
+    "git": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/path/to/repo"],
+      "enabled": false,
+      "env": {}
+    }
+  }
+}

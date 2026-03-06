@@ -2,6 +2,9 @@
 backend/.venv/
 backend/data/
 backend/.env
+
+# Local MCP server config (may contain machine paths / commands)
+backend/mcp_servers.json
 __pycache__/
 *.pyc
 

@@ -1,7 +1,7 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py
-directive: If you change the agent loop, the tool registry, the sandbox, or the
-           delegation roles, update this file in the same change.
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py, mcp_client.py
+directive: If you change the agent loop, the tool registry, the sandbox, the
+           delegation roles, or MCP integration, update this file in the same change.
 last-verified: 2026-06-25
 -->
 
@@ -47,6 +47,18 @@ files (`.ssh`/`.aws`/`.env`/`*.pem`…). This closes a CWE-22 traversal where a
 workflow tool could read the DB or overwrite source (RCE under `--reload`).
 Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
 `list_dir`, `write_file` (mutates), `run_command` (mutates, sandbox-only).
+
+### MCP tools (`mcp_client.py`)
+External **MCP** (Model Context Protocol) servers extend the *same* registry, so
+the agent and workflows gain their tools for free. Local-first: zero-config unless
+an MCP config file exists (`AIDIR_MCP_CONFIG`, default `backend/mcp_servers.json`;
+see `mcp_servers.example.json`). At startup `mcp_client.register_all()` reads the
+enabled stdio servers (Claude-Desktop-style `mcpServers`), discovers each server's
+tools, and registers them as `mcp__<server>__<tool>` with `mutates=True` (so the
+approval gate covers them — an external tool's side effects are unknown). Each
+call opens a short-lived stdio session (`asyncio.run` inside the threaded sync
+`run`); the subprocess gets ONLY its declared `env`, never the app's environment.
+A server that fails to start is logged and skipped — it never breaks startup.
 
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a

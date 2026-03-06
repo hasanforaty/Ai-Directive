@@ -12,7 +12,7 @@ last-verified: 2026-06-25
 Wires everything together: defines all `/api` routes (see [API.md](../API.md)),
 the Pydantic request bodies, the `_sse` helper, and the startup hook
 (`init_db` + `seed_library` + `observability.init_observability` +
-`scheduler.start`). Also mounts the built
+`mcp_client.register_all` + `scheduler.start`). Also mounts the built
 frontend in Docker/prod (the `./static` dir) so API + UI share one origin.
 Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 `_agent_tasks`, `_agent_pending`) keyed by id, used for cancel + approval.
