@@ -6,7 +6,7 @@ import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
-import { SettingsModal } from './components/SettingsModal'
+import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
 import { Button } from '@/components/ui/button'
 import { ModelsPage } from './components/ModelsPage'
@@ -30,7 +30,6 @@ export default function App() {
   const [judge, setJudge] = useState<string>('')
   const [participants, setParticipants] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
   const [showParticipants, setShowParticipants] = useState(false)
   const [view, setView] = useState<View>('chat')
   const dl = useDownloads()
@@ -183,7 +182,6 @@ export default function App() {
       <NavRail
         view={view}
         onNavigate={navigate}
-        onOpenSettings={() => setShowSettings(true)}
         downloadCount={Object.keys(dl.active).length}
       />
 
@@ -194,6 +192,8 @@ export default function App() {
         <WorkflowsPage />
       ) : view === 'agent' ? (
         <AgentPage />
+      ) : view === 'settings' ? (
+        <SettingsPage onSaved={() => { void refreshModels() }} />
       ) : (
         <div className="flex h-full min-w-0 flex-1">
           <ConversationList
@@ -275,9 +275,6 @@ export default function App() {
       )}
       </div>
 
-      {showSettings && (
-        <SettingsModal onClose={() => setShowSettings(false)} onSaved={() => { void refreshModels() }} />
-      )}
       <Toaster />
     </div>
     </TooltipProvider>

@@ -50,7 +50,7 @@ in `index.css`.
 ## Components
 | Component | Role |
 |---|---|
-| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models) |
+| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models/settings) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, and exports the current conversation to Markdown |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
@@ -64,7 +64,7 @@ in `index.css`.
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
-| `SettingsModal` | edit the Ollama host |
+| `SettingsPage` | full settings page for Ollama host plus encrypted cloud API-key management; key values are write-only and never echoed back |
 
 ## Conventions
 - New page = add to the `View` union + `PAGES` in `NavRail.tsx`, render it in

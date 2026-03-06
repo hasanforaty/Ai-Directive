@@ -259,6 +259,22 @@ export const api = {
     )
   },
 
+  async updateProviderKey(provider: string, api_key: string): Promise<Settings> {
+    return json<Settings>(
+      await fetch(`/api/settings/provider-keys/${encodeURIComponent(provider)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ api_key }),
+      }),
+    )
+  },
+
+  async deleteProviderKey(provider: string): Promise<Settings> {
+    return json<Settings>(
+      await fetch(`/api/settings/provider-keys/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+    )
+  },
+
   /** POST /api/chat and invoke onEvent for each streamed SSE event. */
   async streamChat(
     body: {

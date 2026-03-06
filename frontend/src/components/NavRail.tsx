@@ -2,7 +2,7 @@ import { Bot, Boxes, MessageSquare, Scale, Settings, Sparkles, Users, Workflow }
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type View = 'chat' | 'council' | 'group' | 'agent' | 'workflows' | 'models'
+export type View = 'chat' | 'council' | 'group' | 'agent' | 'workflows' | 'models' | 'settings'
 
 const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
@@ -16,11 +16,10 @@ const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
 interface Props {
   view: View
   onNavigate: (v: View) => void
-  onOpenSettings: () => void
   downloadCount?: number
 }
 
-export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }: Props) {
+export function NavRail({ view, onNavigate, downloadCount = 0 }: Props) {
   return (
     <aside className="flex w-[220px] shrink-0 flex-col gap-4 border-r border-border bg-card p-3 max-lg:w-[72px]">
       <div className="flex items-center gap-2 px-1.5 pt-1.5 max-lg:justify-center max-lg:px-0">
@@ -74,14 +73,16 @@ export function NavRail({ view, onNavigate, onOpenSettings, downloadCount = 0 }:
       </nav>
 
       <button
-        onClick={onOpenSettings}
+        onClick={() => onNavigate('settings')}
         aria-label="Settings"
+        aria-current={view === 'settings' ? 'page' : undefined}
         title="Settings"
         className={cn(
           'flex items-center justify-center gap-2 rounded-md border border-border bg-secondary px-3 py-2',
           'text-sm text-muted-foreground outline-none transition-colors',
           'max-lg:px-0',
           'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+          view === 'settings' && 'border-primary/50 bg-accent text-foreground',
         )}
       >
         <Settings className="size-4" />

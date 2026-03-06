@@ -39,6 +39,14 @@ Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and
 `library_seeded_names` (which catalog entries have been seeded — see
 `seed_library`, so user removals aren't resurrected on upgrade).
 
+### provider_secrets
+Encrypted cloud-provider API keys, one row per provider (`openai`, `anthropic`,
+`gemini`). Columns: `provider`, `env_name`, `ciphertext`, `updated_at`.
+Ciphertexts are encrypted with the backend env value `AI_DIRECTIVE_SECRETS_KEY`;
+the key itself is never stored in SQLite. If the env value is missing or changed,
+stored keys remain present but locked/unusable until the original value is
+restored.
+
 ### workflows / workflow_steps / workflow_runs
 A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map,
 `config` JSON, `output_schema` JSON) and a cron `schedule`. Each execution is a

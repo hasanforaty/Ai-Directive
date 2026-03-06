@@ -30,7 +30,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, observability, registry, workflow
+from . import catalog, config, context, db, observability, registry, secret_store, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -67,6 +67,10 @@ class CreateConversation(BaseModel):
 
 class UpdateSettings(BaseModel):
     ollama_host: str
+
+
+class ProviderKeyBody(BaseModel):
+    api_key: str
 
 
 class ModelName(BaseModel):
@@ -829,11 +833,12 @@ async def complete(body: CompleteBody) -> StreamingResponse:
 
 @app.get("/api/settings")
 async def get_settings() -> dict:
-    keys = config.cloud_api_keys()
     return {
         "ollama_host": ollama.ollama_host(),
         "ollama_reachable": await ollama.is_reachable(),
-        "providers": {name: (val is not None) for name, val in keys.items()},
+        "providers": config.provider_key_status(),
+        "secrets_key_configured": secret_store.key_configured(),
+        "secrets_key_env": secret_store.SECRETS_KEY_ENV,
     }
 
 
@@ -858,6 +863,30 @@ def _validate_ollama_host(raw: str) -> str:
 @app.put("/api/settings")
 async def update_settings(body: UpdateSettings) -> dict:
     db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
+    return await get_settings()
+
+
+@app.put("/api/settings/provider-keys/{provider}")
+async def set_provider_key(provider: str, body: ProviderKeyBody) -> dict:
+    env_name = config.provider_env(provider)
+    if env_name is None:
+        raise HTTPException(404, "unknown provider")
+    key = body.api_key.strip()
+    if not key:
+        raise HTTPException(400, "API key is required")
+    try:
+        ciphertext = secret_store.encrypt_secret(key)
+    except secret_store.SecretKeyMissing as exc:
+        raise HTTPException(400, f"{secret_store.SECRETS_KEY_ENV} must be set before saving API keys") from exc
+    db.set_provider_secret(provider, env_name, ciphertext)
+    return await get_settings()
+
+
+@app.delete("/api/settings/provider-keys/{provider}")
+async def delete_provider_key(provider: str) -> dict:
+    if config.provider_env(provider) is None:
+        raise HTTPException(404, "unknown provider")
+    db.delete_provider_secret(provider)
     return await get_settings()
 
 

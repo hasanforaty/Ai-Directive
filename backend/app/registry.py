@@ -57,5 +57,8 @@ def resolve(model_id: str) -> dict:
             # Explicit context size so Ollama doesn't silently truncate old turns.
             "num_ctx": config.OLLAMA_NUM_CTX,
         }
-    # Cloud ids are already valid LiteLLM model strings; keys come from env.
-    return {"model": model_id}
+    # Cloud ids are already valid LiteLLM model strings. Pass the resolved key
+    # explicitly so encrypted app-stored keys do not need to be exported.
+    provider = next((m["provider"] for m in CLOUD_CATALOG if m["id"] == model_id), None)
+    key = config.cloud_api_keys().get(provider or "")
+    return {"model": model_id, **({"api_key": key} if key else {})}

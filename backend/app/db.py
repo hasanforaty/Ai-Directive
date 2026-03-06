@@ -4,6 +4,7 @@ Tables:
   conversations(id, title, model_id, created_at)
   messages(id, conversation_id, role, content, model_id, created_at)
   settings(key, value)        -- runtime overrides, e.g. the Ollama host
+  provider_secrets(provider, env_name, ciphertext, updated_at)
   library(name, ...)          -- the user's editable local-model list
 """
 
@@ -66,6 +67,12 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS settings (
                 key   TEXT PRIMARY KEY,
                 value TEXT
+            );
+            CREATE TABLE IF NOT EXISTS provider_secrets (
+                provider   TEXT PRIMARY KEY,
+                env_name   TEXT NOT NULL,
+                ciphertext TEXT NOT NULL,
+                updated_at REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS workflows (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -224,6 +231,35 @@ def set_setting(key: str, value: str) -> None:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+
+
+# --- encrypted provider secrets --------------------------------------------
+
+def list_provider_secrets() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM provider_secrets ORDER BY provider").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_provider_secret(provider: str) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM provider_secrets WHERE provider = ?", (provider,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_provider_secret(provider: str, env_name: str, ciphertext: str) -> None:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO provider_secrets(provider, env_name, ciphertext, updated_at) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(provider) DO UPDATE SET env_name = excluded.env_name, "
+            "ciphertext = excluded.ciphertext, updated_at = excluded.updated_at",
+            (provider, env_name, ciphertext, time.time()),
+        )
+
+
+def delete_provider_secret(provider: str) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM provider_secrets WHERE provider = ?", (provider,))
 
 
 # --- conversations ----------------------------------------------------------

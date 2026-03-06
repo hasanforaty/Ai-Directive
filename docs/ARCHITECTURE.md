@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Architecture
@@ -23,6 +23,7 @@ FastAPI (backend/app/main.py)
       ├── structured.py    constrained-JSON reliability core
       ├── context.py       per-model history budgeting + rolling summary
       ├── registry.py      model id → LiteLLM kwargs (the model hub)
+      ├── secret_store.py  env-keyed encryption for saved provider API keys
       └── providers/       ollama API + ollama.com library scraping
       │
       ▼

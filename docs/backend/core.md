@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -27,6 +27,8 @@ Untrusted input on two routes is validated before use: `_validate_ollama_host`
 LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 /api/models/pull`) rejects whitespace/traversal/embedded-URL names before they
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
+Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
+known providers, require a non-empty key, and encrypt before writing to SQLite.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
@@ -39,14 +41,24 @@ Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
 `WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
-`browse_roots()` (file-picker allow-roots) and `cloud_api_keys()`.
-`cloud_api_keys()` resolves each provider key as **env var → OS keychain → None**
-(keychain via `keyring`, service `ai-directive`; set one with
-`keyring set ai-directive OPENAI_API_KEY`). Keychain-sourced keys are exported to
-`os.environ` so LiteLLM sees them; missing `keyring` degrades to `.env` only.
+`browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
+`provider_key_status()`, and `provider_env()`.
+`cloud_api_keys()` resolves each provider key as **provider env var → encrypted
+SQLite secret → OS keychain fallback → None**. Encrypted SQLite secrets require
+`AI_DIRECTIVE_SECRETS_KEY` in the backend environment; without it, saved keys are
+reported as locked and are not usable. `provider_key_status()` returns only
+safe metadata for the UI (`present`, `source`, `stored`, `env_name`, `editable`)
+and never returns plaintext keys.
 `langfuse_settings()` / `observability_enabled()` resolve the optional Langfuse
 keys the same way (env → keychain → None) plus `LANGFUSE_HOST` (default
 `http://localhost:3000`); enabled only when both keys are present.
+
+## secret_store.py — encrypted app secrets
+Wraps `cryptography.Fernet` for provider API-key encryption. The Fernet key is
+derived from the high-entropy env value `AI_DIRECTIVE_SECRETS_KEY`; encrypted
+payloads are stored in `provider_secrets`, while the encryption key stays outside
+the database. `encrypt_secret` raises when the env key is missing, and
+`decrypt_secret` reports locked/invalid payloads without leaking plaintext.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
@@ -55,8 +67,9 @@ The single source of truth for "what can I chat with" and how to call it.
   is set.
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
   ids (`ollama/<name>`) → `ollama_chat/<name>` + `api_base` + `num_ctx`; cloud
-  ids are already valid LiteLLM strings. **Everything that calls a model goes
-  through `resolve` — never build provider kwargs elsewhere.**
+  ids are already valid LiteLLM strings and include the resolved `api_key` when
+  one is available. **Everything that calls a model goes through `resolve` —
+  never build provider kwargs elsewhere.**
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
 
 ## structured.py — the reliability core
