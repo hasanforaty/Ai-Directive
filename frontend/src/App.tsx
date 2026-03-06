@@ -204,18 +204,23 @@ export default function App() {
             onDelete={deleteChat}
           />
           <main className="flex min-w-0 flex-1 flex-col">
-            <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
+            <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3 max-lg:px-4">
               {view === 'chat' ? (
                 <>
                   <Select value={modelId || ''} onValueChange={pickModel}>
-                    <SelectTrigger className="w-[260px]">
+                    <SelectTrigger className="w-full min-w-0 sm:w-[280px] *:data-[slot=select-value]:truncate">
                       <SelectValue placeholder="Select a model" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
                         <SelectLabel>Local (Ollama)</SelectLabel>
                         {models.filter((m) => m.type === 'local').map((m) => (
-                          <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                          <SelectItem key={m.id} value={m.id}>
+                            <span className="min-w-0">
+                              <span className="block truncate">{m.label}</span>
+                              <span className="block truncate text-xs text-muted-foreground">{m.provider} · {m.id.split('/').pop()}</span>
+                            </span>
+                          </SelectItem>
                         ))}
                         {models.every((m) => m.type !== 'local') && (
                           <div className="px-2 py-1.5 text-sm text-muted-foreground">no local models — start Ollama</div>
@@ -225,7 +230,10 @@ export default function App() {
                         <SelectLabel>Cloud</SelectLabel>
                         {models.filter((m) => m.type === 'cloud').map((m) => (
                           <SelectItem key={m.id} value={m.id} disabled={!m.available}>
-                            {m.label}{m.available ? '' : ' — add API key'}
+                            <span className="min-w-0">
+                              <span className="block truncate">{m.label}{m.available ? '' : ' — add API key'}</span>
+                              <span className="block truncate text-xs text-muted-foreground">{m.provider} · {m.id.split('/').pop()}</span>
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectGroup>

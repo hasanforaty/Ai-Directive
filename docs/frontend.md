@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # Frontend
@@ -20,8 +20,9 @@ is the single source of truth for tokens: the raw palette vars (`--bg/--panel/
 --panel-2/--border/--text/--accent/...`) are mapped onto shadcn's semantic tokens
 (`--color-background`, `--color-primary`, …) via `@theme inline`. `cn()` in
 `src/lib/utils.ts` merges class names. Icons are `lucide-react`; toasts are `sonner`.
-The legacy hand-written `App.css` is being removed page-by-page as each page migrates
-to Tailwind/shadcn (a page keeps its old CSS only until its turn).
+The legacy hand-written `App.css` is retained only as a compatibility import;
+current styling should use Tailwind classes, shadcn primitives, and shared rules
+in `index.css`.
 
 ## Shape
 - **`main.tsx`** — mounts `<App/>`.
@@ -42,30 +43,36 @@ to Tailwind/shadcn (a page keeps its old CSS only until its turn).
 - **`downloadStore.ts`** — a tiny global store (`useDownloads`) tracking
   in-flight model downloads so progress survives page switches; a completed
   download refreshes the model pickers.
+- **`lib/exportMarkdown.ts`** — browser-side Markdown exporters for chat/council/
+  group conversations and agent runs; uses Blob downloads only, with no API
+  dependency.
 
 ## Components
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models) |
-| `ChatView` | the message thread + composer; renders streamed turns |
-| `ConversationList` | per-page history sidebar (new / select / delete) |
-| `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable model checklist (reuses `ModelChip`); Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
-| `CouncilMessage` | render a council turn (collapsible member panel + judge) |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, and exports the current conversation to Markdown |
+| `ConversationList` | per-page history sidebar (new / search / select / delete) |
+| `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
+| `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |
-| `ModelsPage` | the "Add AI" page — library, install/uninstall, search (Ollama + HF), import/download |
+| `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, clearer Ollama/HF search states, import/download, and active download visibility |
 | `MemoryPanel` | "Loaded in memory" panel atop Models: polls `loadedModels()` every 4s, shows resident models (GB, gpu/cpu/partial badge, expiry) + memory-pressure bar vs host RAM, and warms (`warmModel`, keep-alive choice) / unloads (`unloadModel`) on demand |
-| `WorkflowsPage` | workflow builder (card canvas), run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
+| `WorkflowsPage` | full-width workflow builder (card canvas), searchable workflow rail, collapsible run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
-| `PathPicker` | server-side filesystem picker (`/api/fs/*`) |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), live step timeline, approve/reject bar, workspace files, history replay; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsModal` | edit the Ollama host |
 
 ## Conventions
 - New page = add to the `View` union + `PAGES` in `NavRail.tsx`, render it in
   `App.tsx`, give it an `api.ts` method + `types.ts` types.
+- App-level navigation rails stay full-width on desktop and collapse to icon
+  rails on narrower screens so the active workspace remains usable.
 - Background runs (workflow/agent) use **poll-the-record** loops (see
   `WorkflowsPage.run` / `AgentPage.run`), not long-held requests.
-- Styles live in `App.css` (class-based; agent classes are `ag-*`, workflow
-  `wf-*`). Update this doc when the component set changes.
+- Prefer Tailwind/shadcn styling in component files. Use `index.css` for durable
+  shared CSS such as design tokens and markdown rendering. Update this doc when
+  the component set changes.

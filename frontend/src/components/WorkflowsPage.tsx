@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Play, Plus, Sparkles, Square, X,
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Play, Plus, Search, Sparkles, Square, X,
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
-import type { Model, SavedSchema, Workflow, WorkflowRun } from '../types'
+import type { Model, RunStep, SavedSchema, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { PathField } from './PathPicker'
@@ -29,6 +29,20 @@ function RunStatusIcon({ status }: { status: string }) {
   if (status === 'error') return <AlertTriangle className="size-3.5 text-red-400" />
   if (status === 'running') return <Loader2 className="size-3.5 animate-spin text-primary" />
   return <span className="size-2 rounded-full bg-muted-foreground/50" />
+}
+
+function runStatusTone(status: string) {
+  if (status === 'done' || status === 'ok') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
+  if (status === 'error') return 'border-red-900/60 bg-red-500/10 text-red-300'
+  if (status === 'running') return 'border-primary/50 bg-primary/10 text-primary'
+  if (status === 'cancelled') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
+  return 'border-border bg-secondary text-muted-foreground'
+}
+
+function runOutputText(entry: RunStep) {
+  if (entry.error) return entry.error
+  if (entry.output === undefined) return ''
+  return typeof entry.output === 'string' ? entry.output : JSON.stringify(entry.output, null, 2)
 }
 
 type BuilderField = { name: string; type: string; required: boolean }
@@ -89,6 +103,7 @@ export function WorkflowsPage() {
   const [showPlan, setShowPlan] = useState(false)
   const [planGoal, setPlanGoal] = useState('')
   const [planModel, setPlanModel] = useState('')
+  const [workflowQuery, setWorkflowQuery] = useState('')
 
   useEffect(() => {
     void api.workflows().then(setList)
@@ -106,6 +121,12 @@ export function WorkflowsPage() {
     const t = setInterval(() => setTick((n) => n + 1), 1000)
     return () => clearInterval(t)
   }, [busy])
+
+  const filteredWorkflows = useMemo(() => {
+    const q = workflowQuery.trim().toLowerCase()
+    if (!q) return list
+    return list.filter((w) => [w.name, w.schedule ?? ''].some((value) => value.toLowerCase().includes(q)))
+  }, [list, workflowQuery])
 
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
@@ -259,14 +280,24 @@ export function WorkflowsPage() {
   }
 
   return (
-    <div className="flex h-full min-w-0">
-      <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3">
-        <Button onClick={newWorkflow} className="w-full justify-start gap-2">
-          <Plus className="size-4" /> New workflow
+    <div className="flex h-full w-full min-w-0">
+      <aside className="flex w-[240px] shrink-0 flex-col gap-2 border-r border-border bg-card p-3 max-lg:w-[72px]">
+        <Button onClick={newWorkflow} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="New workflow">
+          <Plus className="size-4" /> <span className="max-lg:hidden">New workflow</span>
         </Button>
-        <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2">
-          <Sparkles className="size-4 text-primary" /> Build with AI
+        <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="Build with AI">
+          <Sparkles className="size-4 text-primary" /> <span className="max-lg:hidden">Build with AI</span>
         </Button>
+        <div className="relative max-lg:hidden">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={workflowQuery}
+            onChange={(e) => setWorkflowQuery(e.target.value)}
+            placeholder="Search workflows"
+            aria-label="Search workflows"
+            className="h-8 pl-8 text-sm"
+          />
+        </div>
         <Dialog open={showPlan} onOpenChange={setShowPlan}>
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
@@ -296,22 +327,25 @@ export function WorkflowsPage() {
           </DialogContent>
         </Dialog>
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-          {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground">No workflows yet.</p>}
-          {list.map((w) => (
+          {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No workflows yet.</p>}
+          {list.length > 0 && filteredWorkflows.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No matches.</p>}
+          {filteredWorkflows.map((w) => (
             <div
               key={w.id}
               onClick={() => open(w.id)}
-              className={cn(
-                'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors',
-                sel?.id === w.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-              )}
-            >
-              <span className="truncate">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
-              <button
-                aria-label="Delete workflow"
-                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-                onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}
+                className={cn(
+                  'group flex cursor-pointer items-center justify-between gap-1 rounded-md px-2.5 py-2 text-sm transition-colors max-lg:justify-center max-lg:px-0',
+                  sel?.id === w.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+                title={w.name}
               >
+                <span className={cn('hidden size-2 shrink-0 rounded-full max-lg:block', sel?.id === w.id ? 'bg-primary' : 'bg-muted-foreground/60')} />
+                <span className="truncate max-lg:hidden">{w.name}{w.schedule ? ` · ⏱ ${w.schedule}` : ''}</span>
+                <button
+                  aria-label="Delete workflow"
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-lg:hidden"
+                  onClick={(e) => { e.stopPropagation(); removeWorkflow(w.id) }}
+                >
                 <X className="size-3.5" />
               </button>
             </div>
@@ -319,7 +353,7 @@ export function WorkflowsPage() {
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6 max-lg:p-4">
         {!sel ? (
           <div className="m-auto max-w-md text-center text-muted-foreground">
             <h1 className="mb-2 text-2xl font-semibold text-foreground">Workflows</h1>
@@ -522,34 +556,58 @@ export function WorkflowsPage() {
                 lastRun?.status === 'ok' ? 'border-emerald-900/50'
                   : lastRun?.status === 'error' ? 'border-red-900/50'
                   : lastRun?.status === 'cancelled' ? 'border-amber-900/50' : 'border-border')}>
-                <h3 className="mb-3 text-sm font-medium">
-                  {lastRun?.id ? `Run #${lastRun.id}` : 'Run'} · {lastRun?.status ?? 'starting…'}
-                  {lastRun?.started_at ? ` · ${new Date(lastRun.started_at * 1000).toLocaleString()}` : ''}
-                  {lastRun?.error && lastRun.status !== 'cancelled' ? ` — ${lastRun.error}` : ''}
-                </h3>
-                {steps.map((s, i) => {
-                  const entry = (lastRun?.log ?? [])[i]
-                  const state = entry?.status ?? 'pending'
-                  const timing = !entry ? '' : state === 'running'
-                    ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
-                    : entry.duration != null ? `${entry.duration}s` : ''
-                  return (
-                    <div key={i} className="mb-2 border-l-2 border-border pl-3 text-sm">
-                      <div className="flex items-center gap-2">
-                        <RunStatusIcon status={state} />
-                        <b>{i + 1}. {s.label || s.type}</b>
-                        <span className="text-xs text-muted-foreground">
-                          {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
-                        </span>
-                      </div>
-                      {entry && (entry.error || entry.output !== undefined) && (
-                        <pre className={cn('mt-1 max-h-60 overflow-auto rounded-md bg-secondary p-2 text-xs', entry.error && 'text-red-300')}>
-                          {entry.error ? `⚠ ${entry.error}` : JSON.stringify(entry.output, null, 2)}
-                        </pre>
-                      )}
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-medium">{lastRun?.id ? `Run #${lastRun.id}` : 'Run'}</h3>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {lastRun?.started_at ? new Date(lastRun.started_at * 1000).toLocaleString() : 'Starting…'}
                     </div>
-                  )
-                })}
+                  </div>
+                  <span className={cn('inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs capitalize', runStatusTone(lastRun?.status ?? 'running'))}>
+                    <RunStatusIcon status={lastRun?.status ?? 'running'} />
+                    {lastRun?.status ?? 'starting'}
+                  </span>
+                </div>
+                {lastRun?.error && lastRun.status !== 'cancelled' && (
+                  <div className="mb-3 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+                    {lastRun.error}
+                  </div>
+                )}
+                <div className="space-y-2">
+                  {steps.map((s, i) => {
+                    const entry = (lastRun?.log ?? [])[i]
+                    const state = entry?.status ?? 'pending'
+                    const timing = !entry ? '' : state === 'running'
+                      ? `${Math.max(0, Math.round(Date.now() / 1000 - (entry.started_at ?? 0)))}s`
+                      : entry.duration != null ? `${entry.duration}s` : ''
+                    const output = entry ? runOutputText(entry) : ''
+                    return (
+                      <div key={i} className="rounded-lg border border-border bg-card p-3 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs">{i + 1}</span>
+                          <RunStatusIcon status={state} />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{s.label || s.type}</div>
+                            <div className="truncate text-xs text-muted-foreground">{s.type} · {stepSummary(s) || 'No summary'}</div>
+                          </div>
+                          <span className={cn('rounded-full border px-2 py-0.5 text-[11px] capitalize', runStatusTone(state))}>
+                            {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
+                          </span>
+                        </div>
+                        {entry && output && (
+                          <details open={Boolean(entry.error)} className="mt-3 rounded-md border border-border bg-secondary/40">
+                            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted-foreground">
+                              {entry.error ? 'Error details' : 'Output'}
+                            </summary>
+                            <pre className={cn('max-h-72 overflow-auto border-t border-border p-3 text-xs leading-relaxed', entry.error && 'text-red-300')}>
+                              {output}
+                            </pre>
+                          </details>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
 
