@@ -87,6 +87,14 @@ KEYCHAIN_SERVICE = "ai-directive"
 _PROVIDER_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
 
 
+def provider_env(provider: str) -> str | None:
+    return _PROVIDER_ENV.get(provider)
+
+
+def provider_names() -> list[str]:
+    return list(_PROVIDER_ENV)
+
+
 def _from_keychain(env_name: str) -> str | None:
     """Read a secret from the OS keychain, if `keyring` is available.
 
@@ -103,17 +111,69 @@ def _from_keychain(env_name: str) -> str | None:
 def cloud_api_keys() -> dict[str, str | None]:
     """The cloud keys we currently know about, by provider.
 
-    Resolution order: real env var (lets LiteLLM/CI override) → OS keychain →
-    None. Store a key once with:  keyring set ai-directive OPENAI_API_KEY
+    Resolution order: provider env var → encrypted app DB secret → OS keychain
+    legacy fallback → None. Encrypted DB secrets require
+    AI_DIRECTIVE_SECRETS_KEY in the backend environment.
     """
     out: dict[str, str | None] = {}
     for provider, env_name in _PROVIDER_ENV.items():
-        out[provider] = os.getenv(env_name) or _from_keychain(env_name)
-    # Make keychain-sourced keys visible to LiteLLM (which reads os.environ).
-    for provider, env_name in _PROVIDER_ENV.items():
-        if out[provider] and not os.getenv(env_name):
-            os.environ[env_name] = out[provider]
+        out[provider] = os.getenv(env_name) or _from_encrypted_secret(provider) or _from_keychain(env_name)
     return out
+
+
+def _from_encrypted_secret(provider: str) -> str | None:
+    try:
+        from . import db, secret_store
+        row = db.get_provider_secret(provider)
+        if not row:
+            return None
+        return secret_store.decrypt_secret(row["ciphertext"])
+    except Exception:
+        return None
+
+
+def provider_key_status() -> dict[str, dict[str, object]]:
+    """Safe-to-return status for the settings UI. Never includes key values."""
+    try:
+        from . import db, secret_store
+        stored = {row["provider"]: row for row in db.list_provider_secrets()}
+        key_ready = secret_store.key_configured()
+    except Exception:
+        stored = {}
+        key_ready = False
+
+    status: dict[str, dict[str, object]] = {}
+    for provider, env_name in _PROVIDER_ENV.items():
+        row = stored.get(provider)
+        if os.getenv(env_name):
+            source = "env"
+            present = True
+        elif row:
+            if not key_ready:
+                source = "locked"
+                present = False
+            else:
+                try:
+                    from . import secret_store
+                    present = bool(secret_store.decrypt_secret(row["ciphertext"]))
+                    source = "encrypted" if present else "invalid"
+                except Exception:
+                    present = False
+                    source = "invalid"
+        elif _from_keychain(env_name):
+            source = "keychain"
+            present = True
+        else:
+            source = "none"
+            present = False
+        status[provider] = {
+            "env_name": env_name,
+            "present": present,
+            "source": source,
+            "stored": row is not None,
+            "editable": key_ready,
+        }
+    return status
 
 
 # --- observability (optional, opt-in) ---------------------------------------

@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-06-23
+last-verified: 2026-06-24
 -->
 
 # HTTP / SSE API
@@ -18,7 +18,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/health` | liveness + ollama reachability |
 | GET | `/api/models` | local + cloud models with availability |
 | GET | `/api/patterns` | registered interaction patterns |
-| GET | `/api/settings` · PUT | view / set the Ollama host |
+| GET | `/api/settings` · PUT | view settings / set the Ollama host |
+| PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
 
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |

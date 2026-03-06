@@ -50,7 +50,17 @@ export interface StreamEvent {
 export interface Settings {
   ollama_host: string
   ollama_reachable: boolean
-  providers: Record<string, boolean>
+  providers: Record<string, ProviderKeyStatus>
+  secrets_key_configured: boolean
+  secrets_key_env: string
+}
+
+export interface ProviderKeyStatus {
+  env_name: string
+  present: boolean
+  source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'keychain' | 'none'
+  stored: boolean
+  editable: boolean
 }
 
 export type Fit = 'ok' | 'tight' | 'over' | 'unknown'
