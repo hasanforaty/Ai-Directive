@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Download, Search, X } from 'lucide-react'
 import { api } from '../api'
 import { downloads, useDownloads } from '../downloadStore'
 import { PathField } from './PathPicker'
@@ -88,6 +88,8 @@ export function ModelsPage({ onChanged }: Props) {
       (m) => (!purpose || m.tags.includes(purpose)) && (!family || m.family === family),
     )
   }, [lib, purpose, family])
+  const activeDownloadCount = Object.keys(dl.active).length
+  const pausedDownloadCount = Object.keys(dl.paused).length
 
   // Downloads (with pause/resume/cancel) live in the shared store so they keep
   // running and stay controllable when you switch pages. See downloadStore.ts.
@@ -266,6 +268,29 @@ export function ModelsPage({ onChanged }: Props) {
         onChanged={onChanged}
       />
 
+      {(activeDownloadCount > 0 || pausedDownloadCount > 0) && (
+        <div className="mb-5 rounded-xl border border-primary/40 bg-primary/10 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-primary">Model downloads</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                {activeDownloadCount > 0 && `${activeDownloadCount} active`}
+                {activeDownloadCount > 0 && pausedDownloadCount > 0 && ' · '}
+                {pausedDownloadCount > 0 && `${pausedDownloadCount} paused`}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(dl.active).map(([name, d]) => (
+                <Pill key={name} className="bg-primary/15 text-primary">{name} · {d.percent >= 0 ? `${d.percent}%` : d.status}</Pill>
+              ))}
+              {Object.entries(dl.paused).map(([name, d]) => (
+                <Pill key={name} className="bg-amber-500/15 text-amber-400">{name} · paused{d.percent >= 0 ? ` ${d.percent}%` : ''}</Pill>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showAdd && (
         <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap gap-2">
@@ -276,7 +301,10 @@ export function ModelsPage({ onChanged }: Props) {
               onKeyDown={(e) => e.key === 'Enter' && runSearch()}
               className={inputCls}
             />
-            <Button onClick={runSearch} disabled={!query.trim() || searching}>{searching ? 'Searching…' : 'Search'}</Button>
+            <Button className="gap-1.5" onClick={runSearch} disabled={!query.trim() || searching}>
+              <Search className="size-4" />
+              {searching ? 'Searching…' : 'Search'}
+            </Button>
             <Button variant="secondary" onClick={loadPopular} disabled={searching}>Popular</Button>
             <Button variant="secondary" onClick={() => addByName(query)} disabled={!query.trim()}>Add by name</Button>
           </div>
@@ -285,20 +313,34 @@ export function ModelsPage({ onChanged }: Props) {
             Try <b>Popular</b> for the latest, or search e.g. <code>qwen3</code>, <code>glm</code>.
           </p>
           {searchError && <p className="text-xs text-muted-foreground">{searchError}</p>}
+          {searching && (
+            <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
+              Searching Ollama library…
+            </div>
+          )}
           {results && results.length > 0 && (
-            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+            <div className="overflow-hidden rounded-lg border border-border">
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-2">
+                <span className="text-sm font-medium">Ollama results</span>
+                <span className="text-xs text-muted-foreground">{results.length} found</span>
+              </div>
               {results.map((r) => (
-                <div key={r.name} className="flex items-center justify-between gap-3 bg-secondary/40 px-3 py-2.5">
+                <div key={r.name} className="flex items-center justify-between gap-3 border-b border-border bg-secondary/30 px-3 py-3 last:border-b-0">
                   <div className="min-w-0">
                     <span className="text-sm font-medium">{r.label}</span>{' '}
                     <code className="text-xs text-muted-foreground">{r.name}</code>
                     {r.cloud && <Pill className="ml-1.5 bg-amber-500/15 text-amber-400" title="Runs on Ollama Cloud — there is no local file to download">cloud only</Pill>}
                     {r.description && <div className="truncate text-xs text-muted-foreground">{r.description}</div>}
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {r.family && <Pill className="border border-border text-muted-foreground">{r.family}</Pill>}
+                      {r.tags.slice(0, 4).map((t) => <Pill key={t} className="bg-background/60 text-muted-foreground">{t}</Pill>)}
+                    </div>
                   </div>
                   {r.cloud ? (
                     <span className="shrink-0 text-xs text-muted-foreground" title="Cloud models run on Ollama's servers and can't be downloaded locally.">can’t download</span>
                   ) : (
-                    <Button size="sm" variant="secondary" onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
+                    <Button size="sm" variant={listNames.has(r.name) ? 'secondary' : 'default'} className="shrink-0 gap-1.5" onClick={() => addResult(r)} disabled={listNames.has(r.name)}>
+                      {listNames.has(r.name) && <CheckCircle2 className="size-3.5" />}
                       {listNames.has(r.name) ? 'In list' : 'Add'}
                     </Button>
                   )}
@@ -306,7 +348,11 @@ export function ModelsPage({ onChanged }: Props) {
               ))}
             </div>
           )}
-          {results && results.length === 0 && !searchError && <p className="text-xs text-muted-foreground">No matches.</p>}
+          {results && results.length === 0 && !searchError && !searching && (
+            <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
+              No Ollama models matched that search. You can still use Add by name for an exact model id.
+            </div>
+          )}
 
           <div className="rounded-lg border border-border p-3.5">
             <div className="mb-2 text-sm font-medium">Or import a model file (.gguf)</div>
@@ -341,7 +387,8 @@ export function ModelsPage({ onChanged }: Props) {
                 onKeyDown={(e) => e.key === 'Enter' && runHfSearch()}
                 className={inputCls}
               />
-              <Button onClick={runHfSearch} disabled={!hfQuery.trim() || hfSearching}>
+              <Button className="gap-1.5" onClick={runHfSearch} disabled={!hfQuery.trim() || hfSearching}>
+                <Search className="size-4" />
                 {hfSearching ? 'Searching…' : 'Search'}
               </Button>
             </div>
@@ -349,9 +396,18 @@ export function ModelsPage({ onChanged }: Props) {
               {dlStatus ?? 'Pick a model, choose a quant (Q4_K_M is the recommended balance), and download — no URL needed. Vision models pair a projector automatically.'}
             </p>
             {hfError && <p className="text-xs text-muted-foreground">{hfError}</p>}
+            {hfSearching && (
+              <div className="mt-2 rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
+                Searching Hugging Face GGUF repositories…
+              </div>
+            )}
 
             {hfResults && hfResults.length > 0 && (
               <div className="mt-2 space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+                  <span className="text-sm font-medium">Hugging Face results</span>
+                  <span className="text-xs text-muted-foreground">{hfResults.length} repos</span>
+                </div>
                 {hfResults.map((r) => {
                   const files = hfFiles[r.repo]
                   const projectors = files?.filter((f) => f.is_mmproj) ?? []
@@ -397,7 +453,8 @@ export function ModelsPage({ onChanged }: Props) {
                                 {f.recommended && <Pill className="ml-1.5 bg-primary/15 text-primary" title="Best size/quality balance for most machines">recommended</Pill>}
                                 <div className="truncate text-xs text-muted-foreground">{f.filename}</div>
                               </div>
-                              <Button size="sm" className="shrink-0" onClick={() => downloadHfFile(r.repo, f)} disabled={downloading} title={`Saves as ${suggestName(r.repo, f)}`}>
+                              <Button size="sm" className="shrink-0 gap-1.5" onClick={() => downloadHfFile(r.repo, f)} disabled={downloading} title={`Saves as ${suggestName(r.repo, f)}`}>
+                                <Download className="size-3.5" />
                                 {downloading && dlActive === f.url ? 'Downloading…' : 'Download'}
                               </Button>
                             </div>
@@ -409,7 +466,11 @@ export function ModelsPage({ onChanged }: Props) {
                 })}
               </div>
             )}
-            {hfResults && hfResults.length === 0 && !hfError && <p className="text-xs text-muted-foreground">No GGUF repos found.</p>}
+            {hfResults && hfResults.length === 0 && !hfError && !hfSearching && (
+              <div className="mt-2 rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
+                No GGUF repositories found. Try the model family name, for example qwen, llama, gemma, or phi.
+              </div>
+            )}
 
             <button className="mt-2 text-xs font-medium text-primary hover:underline" onClick={() => setShowRawUrl((v) => !v)}>
               {showRawUrl ? 'Hide direct-URL option' : 'Advanced: paste a direct .gguf URL'}
@@ -537,10 +598,18 @@ function ModelCard({
   const progress = active?.percent
   const status = active?.status
   return (
-    <div className={cn('group flex flex-col gap-2 rounded-xl border bg-card p-3.5', m.installed ? 'border-primary/40' : 'border-border')}>
+    <div className={cn(
+      'group flex flex-col gap-2 rounded-xl border bg-card p-3.5 transition-colors',
+      m.installed ? 'border-primary/40' : 'border-border',
+      isPulling && 'border-primary/70 bg-primary/5 shadow-[0_0_0_1px_rgba(109,106,240,0.25)]',
+      isPaused && 'border-amber-500/50 bg-amber-500/5',
+    )}>
       <div className="flex items-start justify-between gap-2">
         <span className="font-medium leading-tight">{m.label}</span>
         <div className="flex shrink-0 items-center gap-1.5">
+          {m.installed && <Pill className="bg-primary/15 text-primary">installed</Pill>}
+          {isPulling && <Pill className="bg-primary/15 text-primary">downloading</Pill>}
+          {isPaused && <Pill className="bg-amber-500/15 text-amber-400">paused</Pill>}
           <Pill className={FIT_CLASS[m.fit]}>{FIT_LABEL[m.fit]}</Pill>
           <button className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-red-400 focus-visible:opacity-100 group-hover:opacity-100" title="Remove from list" onClick={onForget} aria-label="Remove from list">
             <X className="size-3.5" />
@@ -585,7 +654,10 @@ function ModelCard({
           {m.installed ? (
             <Button size="sm" variant="destructive" onClick={onUninstall}>Uninstall</Button>
           ) : (
-            <Button size="sm" disabled={m.fit === 'over'} onClick={onDownload}>Download</Button>
+            <Button size="sm" className="gap-1.5" disabled={m.fit === 'over'} onClick={onDownload}>
+              <Download className="size-3.5" />
+              Download
+            </Button>
           )}
         </div>
       )}

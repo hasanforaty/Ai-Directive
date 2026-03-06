@@ -57,7 +57,7 @@ in `index.css`.
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |
-| `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, search (Ollama + HF), import/download |
+| `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, clearer Ollama/HF search states, import/download, and active download visibility |
 | `MemoryPanel` | "Loaded in memory" panel atop Models: polls `loadedModels()` every 4s, shows resident models (GB, gpu/cpu/partial badge, expiry) + memory-pressure bar vs host RAM, and warms (`warmModel`, keep-alive choice) / unloads (`unloadModel`) on demand |
 | `WorkflowsPage` | full-width workflow builder (card canvas), searchable workflow rail, collapsible run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
