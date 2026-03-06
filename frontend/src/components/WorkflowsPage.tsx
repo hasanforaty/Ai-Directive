@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Play, Plus, Sparkles, Square, X,
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Play, Plus, Search, Sparkles, Square, X,
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
@@ -103,6 +103,7 @@ export function WorkflowsPage() {
   const [showPlan, setShowPlan] = useState(false)
   const [planGoal, setPlanGoal] = useState('')
   const [planModel, setPlanModel] = useState('')
+  const [workflowQuery, setWorkflowQuery] = useState('')
 
   useEffect(() => {
     void api.workflows().then(setList)
@@ -120,6 +121,12 @@ export function WorkflowsPage() {
     const t = setInterval(() => setTick((n) => n + 1), 1000)
     return () => clearInterval(t)
   }, [busy])
+
+  const filteredWorkflows = useMemo(() => {
+    const q = workflowQuery.trim().toLowerCase()
+    if (!q) return list
+    return list.filter((w) => [w.name, w.schedule ?? ''].some((value) => value.toLowerCase().includes(q)))
+  }, [list, workflowQuery])
 
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
@@ -281,6 +288,16 @@ export function WorkflowsPage() {
         <Button variant="secondary" onClick={() => setShowPlan(true)} className="w-full justify-start gap-2 max-lg:justify-center max-lg:px-0" title="Build with AI">
           <Sparkles className="size-4 text-primary" /> <span className="max-lg:hidden">Build with AI</span>
         </Button>
+        <div className="relative max-lg:hidden">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={workflowQuery}
+            onChange={(e) => setWorkflowQuery(e.target.value)}
+            placeholder="Search workflows"
+            aria-label="Search workflows"
+            className="h-8 pl-8 text-sm"
+          />
+        </div>
         <Dialog open={showPlan} onOpenChange={setShowPlan}>
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
@@ -311,7 +328,8 @@ export function WorkflowsPage() {
         </Dialog>
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
           {list.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No workflows yet.</p>}
-          {list.map((w) => (
+          {list.length > 0 && filteredWorkflows.length === 0 && <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No matches.</p>}
+          {filteredWorkflows.map((w) => (
             <div
               key={w.id}
               onClick={() => open(w.id)}
