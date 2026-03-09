@@ -30,7 +30,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, workflow
+from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, tools, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -165,6 +165,12 @@ async def models() -> dict:
 @app.get("/api/patterns")
 async def patterns() -> dict:
     return {"patterns": list_patterns()}
+
+
+@app.get("/api/tools")
+async def list_tools_endpoint() -> dict:
+    """All registered tools (builtin + discovered MCP), for the agent-run picker."""
+    return {"tools": tools.list_specs()}
 
 
 # --- model manager (Add AI page) -------------------------------------------

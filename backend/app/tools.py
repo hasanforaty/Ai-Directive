@@ -54,6 +54,22 @@ def get(name: str) -> Tool | None:
     return REGISTRY.get(name)
 
 
+def list_specs() -> list[dict]:
+    """Metadata for every registered tool — lets the UI offer them for an agent
+    run (and tells builtin tools apart from discovered `mcp__<server>__<tool>`)."""
+    out = []
+    for name, t in REGISTRY.items():
+        is_mcp = name.startswith("mcp__")
+        out.append({
+            "name": name,
+            "description": t.description,
+            "mutates": t.mutates,
+            "source": "mcp" if is_mcp else "builtin",
+            "server": name.split("__")[1] if is_mcp else None,
+        })
+    return sorted(out, key=lambda s: (s["source"], s["name"]))
+
+
 # --- path safety ------------------------------------------------------------
 # Credential dirs/files that workflow file tools must never touch, even inside an
 # otherwise-allowed root (e.g. under the user's home).
