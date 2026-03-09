@@ -1,4 +1,4 @@
-import type { AgentSession, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -275,6 +275,23 @@ export const api = {
     )
   },
 
+  async uploadChatAttachment(file: File): Promise<ChatAttachment> {
+    const data = new FormData()
+    data.append('file', file)
+    const res = await json<{ attachment: { id: string; name: string; size: number; type: string; kind: 'image' | 'file' } }>(
+      await fetch('/api/chat/attachments', { method: 'POST', body: data }),
+    )
+    return {
+      id: res.attachment.id,
+      server_id: res.attachment.id,
+      name: res.attachment.name,
+      size: res.attachment.size,
+      type: res.attachment.type,
+      kind: res.attachment.kind,
+      status: 'ready',
+    }
+  },
+
   /** POST /api/chat and invoke onEvent for each streamed SSE event. */
   async streamChat(
     body: {
@@ -285,6 +302,7 @@ export const api = {
       members?: string[]
       judge?: string
       participants?: string[]
+      attachments?: string[]
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

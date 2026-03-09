@@ -16,21 +16,23 @@ Endpoints:
 import asyncio
 import ipaddress
 import json
+import mimetypes
 import re
 import shutil
+import uuid
 from pathlib import Path
 from typing import AsyncIterator
 from urllib.parse import urlparse
 
 import httpx
 import psutil
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, tools, workflow
+from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, structured, tools, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -119,6 +121,7 @@ class ChatBody(BaseModel):
     model_id: str
     content: str
     pattern_id: str = "single_chat"
+    attachments: list[str] | None = None
     # council-only: the panel + the judge. Ignored by single_chat.
     members: list[str] | None = None
     judge: str | None = None
@@ -929,6 +932,99 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
 
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+MAX_TEXT_ATTACHMENT_CHARS = 48_000
+TEXT_EXTS = {
+    ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml",
+    ".xml", ".html", ".css", ".js", ".jsx", ".ts", ".tsx", ".py", ".sh", ".sql",
+    ".log", ".ini", ".toml",
+}
+
+
+def _attachment_meta_path(aid: str) -> Path:
+    return config.CHAT_ATTACHMENTS_DIR / f"{aid}.json"
+
+
+def _attachment_file_path(aid: str, name: str) -> Path:
+    suffix = Path(name).suffix[:16]
+    return config.CHAT_ATTACHMENTS_DIR / f"{aid}{suffix}"
+
+
+def _read_attachment(aid: str) -> dict:
+    try:
+        meta = json.loads(_attachment_meta_path(aid).read_text())
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(400, f"attachment not found: {aid}")
+    path = Path(meta.get("path", "")).resolve()
+    root = config.CHAT_ATTACHMENTS_DIR.resolve()
+    if root not in path.parents or not path.is_file():
+        raise HTTPException(400, f"attachment file missing: {aid}")
+    return {**meta, "path": str(path)}
+
+
+def _text_from_attachment(meta: dict) -> str | None:
+    p = Path(meta["path"])
+    ctype = (meta.get("type") or "").lower()
+    if not (ctype.startswith("text/") or p.suffix.lower() in TEXT_EXTS or meta.get("size", 0) <= 256 * 1024):
+        return None
+    raw = p.read_bytes()[: MAX_TEXT_ATTACHMENT_CHARS * 4]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
+    printable = sum(ch.isprintable() or ch.isspace() for ch in text)
+    if text and printable / max(len(text), 1) < 0.85:
+        return None
+    if len(text) > MAX_TEXT_ATTACHMENT_CHARS:
+        return text[:MAX_TEXT_ATTACHMENT_CHARS] + "\n\n[truncated]"
+    return text
+
+
+def _content_with_attachments(content: str, attachments: list[dict]) -> tuple[str, list[str]]:
+    if not attachments:
+        return content, []
+    blocks = []
+    image_paths = []
+    for idx, a in enumerate(attachments, 1):
+        name = a.get("name") or f"attachment-{idx}"
+        ctype = a.get("type") or "application/octet-stream"
+        if a.get("kind") == "image" or ctype.startswith("image/"):
+            image_paths.append(a["path"])
+            blocks.append(f"[Attachment {idx}: image file `{name}` ({ctype}, {a.get('size', 0)} bytes)]")
+            continue
+        text = _text_from_attachment(a)
+        if text is None:
+            blocks.append(
+                f"[Attachment {idx}: `{name}` ({ctype}, {a.get('size', 0)} bytes). "
+                "The app cannot extract this file type as text yet.]"
+            )
+        else:
+            blocks.append(f"Attachment {idx}: `{name}` ({ctype})\n```text\n{text}\n```")
+    return f"{content}\n\nAttached files:\n\n" + "\n\n".join(blocks), image_paths
+
+
+@app.post("/api/chat/attachments")
+async def upload_chat_attachment(file: UploadFile = File(...)) -> dict:
+    data = await file.read()
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(413, "attachment too large")
+
+    aid = uuid.uuid4().hex
+    name = Path(file.filename or "attachment").name
+    content_type = file.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    kind = "image" if content_type.startswith("image/") else "file"
+
+    config.CHAT_ATTACHMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = _attachment_file_path(aid, name)
+    path.write_bytes(data)
+    meta = {"id": aid, "name": name, "size": len(data), "type": content_type, "kind": kind, "path": str(path)}
+    _attachment_meta_path(aid).write_text(json.dumps(meta))
+    return {"attachment": {k: meta[k] for k in ("id", "name", "size", "type", "kind")}}
+
+
 @app.post("/api/chat")
 async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     conv = db.get_conversation(body.conversation_id)
@@ -939,8 +1035,19 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     if pattern is None:
         raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
 
-    # Persist the user's message and remember the model on the conversation.
-    db.add_message(body.conversation_id, "user", body.content, body.model_id)
+    attachments = [_read_attachment(aid) for aid in (body.attachments or [])]
+    model_content, image_paths = _content_with_attachments(body.content, attachments)
+
+    # Persist the user's display message and remember the model on the conversation.
+    user_meta = None
+    if attachments:
+        user_meta = json.dumps({
+            "attachments": [
+                {k: a[k] for k in ("id", "name", "size", "type", "kind")}
+                for a in attachments
+            ],
+        })
+    db.add_message(body.conversation_id, "user", body.content, body.model_id, meta=user_meta)
     db.set_conversation_model(body.conversation_id, body.model_id)
     # Auto-title from the first user message.
     if not conv["messages"]:
@@ -954,9 +1061,9 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             {
                 "speaker": "User" if m["role"] == "user"
                 else (m.get("model_id") or "assistant").split("/")[-1].split(":")[0],
-                "content": m["content"],
+                "content": model_content if m["role"] == "user" and i == len(convo["messages"]) - 1 else m["content"],
             }
-            for m in convo["messages"]
+            for i, m in enumerate(convo["messages"])
         ]
         req = ChatRequest(
             messages=[],
@@ -967,10 +1074,14 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         # Council budgets to its most-constrained member so it fits every model.
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
         history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
+        if history and history[-1]["role"] == "user":
+            history[-1] = {**history[-1], "content": structured.user_content(model_content, image_paths)}
         req = ChatRequest(messages=history, model_id=body.model_id,
                           options={"members": body.members, "judge": body.judge})
     else:
         history = await context.build(body.conversation_id, body.model_id)
+        if history and history[-1]["role"] == "user":
+            history[-1] = {**history[-1], "content": structured.user_content(model_content, image_paths)}
         req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:

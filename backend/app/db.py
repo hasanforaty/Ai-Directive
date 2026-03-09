@@ -304,13 +304,15 @@ def get_conversation(cid: int) -> dict | None:
 
 
 def _hydrate_message(m: dict) -> dict:
-    """Turn a stored council `meta` blob into a ready-to-render council panel."""
+    """Turn stored message metadata into ready-to-render frontend fields."""
     raw = m.pop("meta", None)
     if raw:
         try:
             meta = json.loads(raw)
         except Exception:
             meta = None
+        if meta and meta.get("attachments"):
+            m["attachments"] = meta.get("attachments")
         if meta and meta.get("pattern") == "council":
             m["council"] = {
                 "phase": "done",

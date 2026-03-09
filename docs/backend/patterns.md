@@ -3,7 +3,7 @@ covers: backend/app/patterns/*.py
 directive: If you add/change a pattern or the Pattern interface, update this file
            in the same change (the contract, the pattern list, the "how to add
            one" steps). Register new patterns in patterns/__init__.py.
-last-verified: 2026-06-23
+last-verified: 2026-06-25
 -->
 
 # Patterns
@@ -15,7 +15,7 @@ a concept is a new file here + one line in `__init__.py`, not a refactor.
 ```python
 @dataclass
 class ChatRequest:
-    messages: list[dict]   # [{role, content}] history
+    messages: list[dict]   # [{role, content}] history; content may be multimodal parts
     model_id: str          # primary model
     options: dict          # pattern-specific extras
 
@@ -42,7 +42,9 @@ GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
-  also sets `litellm.drop_params` / `suppress_debug_info`.
+  also sets `litellm.drop_params` / `suppress_debug_info`. Current-turn chat
+  attachments are prepared by `main.chat`: text-like files become prompt text,
+  and image files become multimodal message parts before this pattern streams.
 - **council.py** — N members answer in parallel (streamed through an
   `asyncio.Queue`, tagged by model id), then a judge model synthesizes the best
   answer. Anti-hallucination via agreement. `options={members, judge}`.

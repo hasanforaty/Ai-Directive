@@ -161,6 +161,8 @@ export default function App() {
         judge: pattern === 'council' ? judge : undefined,
       }
     }
+    const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
+    if (attachmentIds.length) body.attachments = attachmentIds
 
     try {
       await api.streamChat(body, onEvent)

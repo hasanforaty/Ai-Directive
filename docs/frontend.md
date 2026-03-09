@@ -33,7 +33,8 @@ in `index.css`.
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Models / Workflows / Agent pages directly, else the chat workspace.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
-  data, plus two SSE helpers: `streamChat` (chat turns) and `streamSSE` (model
+  data, chat attachment upload (`uploadChatAttachment`), plus two SSE helpers:
+  `streamChat` (chat turns) and `streamSSE` (model
   pulls, file imports, and URL/Hugging-Face GGUF downloads — `streamPull`/
   `streamImport`/`streamDownload`). **All server calls go through here** — add a
   method rather than fetching inline in a component.
@@ -51,7 +52,7 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models/settings) |
-| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, handles local attachment drafts (paperclip, drag/drop, removable chips, optimistic message previews), and exports the current conversation to Markdown |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, ready/error states, optimistic message previews), and exports the current conversation to Markdown |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |

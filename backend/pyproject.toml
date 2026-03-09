@@ -5,6 +5,7 @@ description = "Local-first AI hub — Phase 1: model hub + unified streaming cha
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "python-multipart>=0.0.20",
     "uvicorn[standard]>=0.30",
     "litellm>=1.55",
     "httpx>=0.27",

@@ -40,7 +40,7 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
-`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
+`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted

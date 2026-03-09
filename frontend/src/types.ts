@@ -24,6 +24,7 @@ export interface CouncilState {
 
 export interface ChatAttachment {
   id: string
+  server_id?: string
   name: string
   size: number
   type: string

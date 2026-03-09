@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
 import type { ChatAttachment, Conversation, Message } from '../types'
+import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
 
@@ -233,11 +234,23 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           size: file.size,
           type: file.type || 'application/octet-stream',
           kind,
-          status: 'local' as const,
+          status: 'uploading' as const,
           url: kind === 'image' ? URL.createObjectURL(file) : undefined,
         }
       }),
     ])
+    next.forEach((file) => {
+      void api.uploadChatAttachment(file).then((uploaded) => {
+        setAttachments((current) => current.map((a) => {
+          if (a.file !== file) return a
+          return { ...a, ...uploaded, id: a.id, url: a.url, status: 'ready' }
+        }))
+      }).catch((e) => {
+        setAttachments((current) => current.map((a) => (
+          a.file === file ? { ...a, status: 'error', error: (e as Error).message } : a
+        )))
+      })
+    })
   }
 
   function removeAttachment(id: string) {
@@ -251,6 +264,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   function submit() {
     const text = input.trim()
     if (!text || !canSend || streaming) return
+    if (attachments.some((a) => a.status !== 'ready')) return
     const sentAttachments = attachments.map(({ file: _file, ...attachment }) => attachment)
     onSend(text, sentAttachments)
     setInput('')
@@ -371,6 +385,12 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                 {attachmentIcon(a)}
                 <span className="max-w-52 truncate">{a.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>
+                <span className={cn(
+                  'shrink-0 text-xs',
+                  a.status === 'error' ? 'text-red-300' : 'text-muted-foreground',
+                )}>
+                  {a.status === 'ready' ? 'ready' : a.status}
+                </span>
                 <button
                   type="button"
                   aria-label={`Remove ${a.name}`}
@@ -418,7 +438,13 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
             <Download className="size-4" />
             <span className="max-sm:hidden">Export</span>
           </Button>
-          <Button onClick={submit} disabled={!canSend || streaming || !input.trim()} aria-busy={streaming} size="lg" className="gap-2">
+          <Button
+            onClick={submit}
+            disabled={!canSend || streaming || !input.trim() || attachments.some((a) => a.status !== 'ready')}
+            aria-busy={streaming}
+            size="lg"
+            className="gap-2"
+          >
             <SendHorizontal className="size-4" />
             {streaming ? 'Sending…' : 'Send'}
           </Button>
