@@ -49,6 +49,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/conversations?kind=` · POST | list / create |
 | GET | `/api/conversations/{id}` · DELETE | fetch (with messages) / delete |
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
+| GET | `/api/chat/attachments/{id}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
 | POST | `/api/complete` | stateless completion for the CLI |
 

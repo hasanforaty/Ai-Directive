@@ -312,7 +312,13 @@ def _hydrate_message(m: dict) -> dict:
         except Exception:
             meta = None
         if meta and meta.get("attachments"):
-            m["attachments"] = meta.get("attachments")
+            m["attachments"] = [
+                {
+                    **a,
+                    **({"url": f"/api/chat/attachments/{a.get('id')}/content"} if a.get("kind") == "image" else {}),
+                }
+                for a in meta.get("attachments", [])
+            ]
         if meta and meta.get("pattern") == "council":
             m["council"] = {
                 "phase": "done",

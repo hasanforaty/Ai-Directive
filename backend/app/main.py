@@ -28,7 +28,7 @@ import httpx
 import psutil
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1089,6 +1089,17 @@ async def upload_chat_attachment(file: UploadFile = File(...)) -> dict:
     meta = {"id": aid, "name": name, "size": len(data), "type": content_type, "kind": kind, "path": str(path)}
     _attachment_meta_path(aid).write_text(json.dumps(meta))
     return {"attachment": {k: meta[k] for k in ("id", "name", "size", "type", "kind")}}
+
+
+@app.get("/api/chat/attachments/{aid}/content")
+def chat_attachment_content(aid: str):
+    meta = _read_attachment(aid)
+    return FileResponse(
+        meta["path"],
+        media_type=meta.get("type") or "application/octet-stream",
+        filename=meta.get("name") or "attachment",
+        content_disposition_type="inline",
+    )
 
 
 @app.post("/api/chat")

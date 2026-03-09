@@ -288,6 +288,7 @@ export const api = {
       size: res.attachment.size,
       type: res.attachment.type,
       kind: res.attachment.kind,
+      url: res.attachment.kind === 'image' ? `/api/chat/attachments/${res.attachment.id}/content` : undefined,
       status: 'ready',
     }
   },
