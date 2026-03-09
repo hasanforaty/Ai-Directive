@@ -54,10 +54,10 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
 judge?, participants?, attachments?}` where `attachments` is a list of uploaded
-attachment ids from `/api/chat/attachments`. Text-like attachments are injected
-into the current user turn; image attachments are sent as multimodal image parts
-to models/providers that support them. The event stream carries `{type, source,
-text, data}` per `StreamEvent`.
+attachment ids from `/api/chat/attachments`. Text-like attachments, PDFs, DOCX,
+and XLSX files are extracted into the current user turn; image attachments are
+sent as multimodal image parts to models/providers that support them. The event
+stream carries `{type, source, text, data}` per `StreamEvent`.
 
 ## Workflows
 | Method | Path | Purpose |

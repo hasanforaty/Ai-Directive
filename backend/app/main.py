@@ -939,6 +939,7 @@ TEXT_EXTS = {
     ".xml", ".html", ".css", ".js", ".jsx", ".ts", ".tsx", ".py", ".sh", ".sql",
     ".log", ".ini", ".toml",
 }
+EXTRACTABLE_EXTS = {".pdf", ".docx", ".xlsx"}
 
 
 def _attachment_meta_path(aid: str) -> Path:
@@ -965,6 +966,9 @@ def _read_attachment(aid: str) -> dict:
 def _text_from_attachment(meta: dict) -> str | None:
     p = Path(meta["path"])
     ctype = (meta.get("type") or "").lower()
+    extracted = _extract_rich_attachment(p)
+    if extracted:
+        return _truncate_attachment_text(extracted)
     if not (ctype.startswith("text/") or p.suffix.lower() in TEXT_EXTS or meta.get("size", 0) <= 256 * 1024):
         return None
     raw = p.read_bytes()[: MAX_TEXT_ATTACHMENT_CHARS * 4]
@@ -978,9 +982,71 @@ def _text_from_attachment(meta: dict) -> str | None:
     printable = sum(ch.isprintable() or ch.isspace() for ch in text)
     if text and printable / max(len(text), 1) < 0.85:
         return None
+    return _truncate_attachment_text(text)
+
+
+def _truncate_attachment_text(text: str) -> str:
     if len(text) > MAX_TEXT_ATTACHMENT_CHARS:
         return text[:MAX_TEXT_ATTACHMENT_CHARS] + "\n\n[truncated]"
     return text
+
+
+def _extract_rich_attachment(path: Path) -> str | None:
+    ext = path.suffix.lower()
+    if ext not in EXTRACTABLE_EXTS:
+        return None
+    try:
+        if ext == ".pdf":
+            return _extract_pdf_text(path)
+        if ext == ".docx":
+            return _extract_docx_text(path)
+        if ext == ".xlsx":
+            return _extract_xlsx_text(path)
+    except Exception:
+        return None
+    return None
+
+
+def _extract_pdf_text(path: Path) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    pages = []
+    for i, page in enumerate(reader.pages[:30], 1):
+        text = (page.extract_text() or "").strip()
+        if text:
+            pages.append(f"--- page {i} ---\n{text}")
+    return "\n\n".join(pages)
+
+
+def _extract_docx_text(path: Path) -> str:
+    from docx import Document
+
+    doc = Document(str(path))
+    parts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    for table in doc.tables:
+        for row in table.rows:
+            cells = [cell.text.strip() for cell in row.cells]
+            if any(cells):
+                parts.append(" | ".join(cells))
+    return "\n".join(parts)
+
+
+def _extract_xlsx_text(path: Path) -> str:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    sheets = []
+    for ws in wb.worksheets[:10]:
+        rows = []
+        for row in ws.iter_rows(max_row=200, values_only=True):
+            vals = ["" if value is None else str(value) for value in row]
+            if any(vals):
+                rows.append("\t".join(vals).rstrip())
+        if rows:
+            sheets.append(f"--- sheet: {ws.title} ---\n" + "\n".join(rows))
+    wb.close()
+    return "\n\n".join(sheets)
 
 
 def _content_with_attachments(content: str, attachments: list[dict]) -> tuple[str, list[str]]:

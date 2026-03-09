@@ -29,6 +29,9 @@ LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
 known providers, require a non-empty key, and encrypt before writing to SQLite.
+Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
+extracted into the current model turn, while images are passed as multimodal
+message parts.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
