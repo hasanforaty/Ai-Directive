@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import {
-  ChevronLeft, ChevronRight, Columns2, Download, File, FileImage, FileText, Paperclip, Rows3,
+  AlertTriangle, ChevronLeft, ChevronRight, Columns2, Download, File, FileImage, FileText, Loader2, Paperclip, Rows3,
   SendHorizontal, Users, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ interface Props {
 }
 
 type AttachmentDraft = ChatAttachment & { file: File }
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 function formatBytes(size: number) {
   if (size < 1024) return `${size} B`
@@ -208,6 +209,8 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   const items = buildItems(messages)
   const canExport = Boolean(conversation && messages.length > 0)
   const dragging = dragDepth > 0
+  const attachmentError = attachments.find((a) => a.status === 'error')?.error
+  const waitingOnAttachments = attachments.some((a) => a.status !== 'ready')
 
   // Keep the latest message in view. Token streaming uses instant scrolling so
   // frequent updates do not queue smooth-scroll animations.
@@ -227,6 +230,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
       ...current,
       ...next.map((file) => {
         const kind = file.type.startsWith('image/') ? 'image' as const : 'file' as const
+        const tooLarge = file.size > MAX_ATTACHMENT_BYTES
         return {
           id: crypto.randomUUID(),
           file,
@@ -234,12 +238,14 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           size: file.size,
           type: file.type || 'application/octet-stream',
           kind,
-          status: 'uploading' as const,
+          status: tooLarge ? 'error' as const : 'uploading' as const,
+          error: tooLarge ? 'Attachment is larger than 10 MB.' : undefined,
           url: kind === 'image' ? URL.createObjectURL(file) : undefined,
         }
       }),
     ])
     next.forEach((file) => {
+      if (file.size > MAX_ATTACHMENT_BYTES) return
       void api.uploadChatAttachment(file).then((uploaded) => {
         setAttachments((current) => current.map((a) => {
           if (a.file !== file) return a
@@ -264,7 +270,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   function submit() {
     const text = input.trim()
     if (!text || !canSend || streaming) return
-    if (attachments.some((a) => a.status !== 'ready')) return
+    if (waitingOnAttachments) return
     const sentAttachments = attachments.map(({ file: _file, ...attachment }) => attachment)
     onSend(text, sentAttachments)
     setInput('')
@@ -385,6 +391,8 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                 {attachmentIcon(a)}
                 <span className="max-w-52 truncate">{a.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>
+                {a.status === 'uploading' && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
+                {a.status === 'error' && <AlertTriangle className="size-3.5 shrink-0 text-red-300" />}
                 <span className={cn(
                   'shrink-0 text-xs',
                   a.status === 'error' ? 'text-red-300' : 'text-muted-foreground',
@@ -401,6 +409,11 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                 </button>
               </div>
             ))}
+          </div>
+        )}
+        {attachmentError && (
+          <div className="mb-3 rounded-md border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+            {attachmentError}
           </div>
         )}
         <div className="flex items-end gap-2.5">
@@ -440,7 +453,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           </Button>
           <Button
             onClick={submit}
-            disabled={!canSend || streaming || !input.trim() || attachments.some((a) => a.status !== 'ready')}
+            disabled={!canSend || streaming || !input.trim() || waitingOnAttachments}
             aria-busy={streaming}
             size="lg"
             className="gap-2"

@@ -1,7 +1,17 @@
 import type { AgentSession, ChatAttachment, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const body = await res.json() as { detail?: string | { msg?: string }[] }
+      if (typeof body.detail === 'string') detail = body.detail
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) detail = body.detail[0].msg
+    } catch {
+      // Keep the status text when the response is not JSON.
+    }
+    throw new Error(`${res.status} ${detail}`)
+  }
   return res.json() as Promise<T>
 }
 
