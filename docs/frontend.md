@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-06-24
+last-verified: 2026-06-25
 -->
 
 # Frontend
@@ -51,7 +51,7 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models/settings) |
-| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, and exports the current conversation to Markdown |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, handles local attachment drafts (paperclip, drag/drop, removable chips, optimistic message previews), and exports the current conversation to Markdown |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |

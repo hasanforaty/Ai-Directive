@@ -22,10 +22,22 @@ export interface CouncilState {
   persisted?: boolean // loaded from history → panel collapsed by default
 }
 
+export interface ChatAttachment {
+  id: string
+  name: string
+  size: number
+  type: string
+  kind: 'image' | 'file'
+  status: 'local' | 'uploading' | 'ready' | 'error'
+  url?: string
+  error?: string
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
   model_id?: string | null
+  attachments?: ChatAttachment[]
   // present only on a live council turn; history renders just `content`
   council?: CouncilState
   // transient: a group-chat participant that hasn't produced tokens yet
