@@ -62,8 +62,9 @@ in `index.css`.
 | `Collapsible` | shared show/hide wrapper |
 | `ModelsPage` | the full-width "Add AI" page — library, install/uninstall, clearer Ollama/HF search states, import/download, and active download visibility |
 | `MemoryPanel` | "Loaded in memory" panel atop Models: polls `loadedModels()` every 4s, shows resident models (GB, gpu/cpu/partial badge, expiry) + memory-pressure bar vs host RAM, and warms (`warmModel`, keep-alive choice) / unloads (`unloadModel`) on demand |
-| `WorkflowsPage` | full-width workflow builder (card canvas), searchable workflow rail, collapsible run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
-| `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
+| `WorkflowsPage` | full-width workflow builder (card canvas), searchable workflow rail, collapsible run viewer, history; **✨ Build with AI** drafts a workflow from a goal (`/api/workflows/plan`) into the editor for review + Run; tool steps use `WorkflowToolFields` so built-in file tools and discovered MCP tools share one picker; uses `SubStepEditor`, `ScheduleBuilder`, `PathPicker` |
+| `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) and reuses the MCP-aware workflow tool picker for nested tool steps |
+| `WorkflowToolFields` | shared workflow tool-step controls: grouped built-in/MCP tool select, file-path params for built-in file tools, and JSON params for MCP tools |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |

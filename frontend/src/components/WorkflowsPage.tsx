@@ -4,11 +4,11 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
-import type { Model, RunStep, SavedSchema, Workflow, WorkflowRun } from '../types'
+import type { Model, RunStep, SavedSchema, ToolSpec, Workflow, WorkflowRun } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
-import { PathField } from './PathPicker'
 import { ModelChip } from './ParticipantPicker'
+import { WorkflowToolFields } from './WorkflowToolFields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -89,6 +89,7 @@ function stepSummary(s: EditStep): string {
 export function WorkflowsPage() {
   const [list, setList] = useState<Workflow[]>([])
   const [models, setModels] = useState<Model[]>([])
+  const [toolSpecs, setToolSpecs] = useState<ToolSpec[]>([])
   const [sel, setSel] = useState<{ id: number; name: string; schedule: string } | null>(null)
   const [steps, setSteps] = useState<EditStep[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
@@ -109,6 +110,7 @@ export function WorkflowsPage() {
     void api.workflows().then(setList)
     void api.models().then((m) => setModels(m.filter((x) => x.available)))
     void api.schemas().then(setSavedSchemas)
+    void api.tools().then(setToolSpecs)
   }, [])
 
   // Reset the field builder when switching steps.
@@ -487,21 +489,11 @@ export function WorkflowsPage() {
                       onChange={(e) => patchConfig(i, { source: e.target.value })} />
                   )}
                   {s.type === 'tool' && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Select value={s.config.tool || 'read_file'} onValueChange={(v) => patchConfig(i, { tool: v })}>
-                        <SelectTrigger className="h-9 w-[140px]"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="read_file">read_file</SelectItem><SelectItem value="write_file">write_file</SelectItem><SelectItem value="list_dir">list_dir</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <PathField value={s.config.params?.path || ''} mode={s.config.tool === 'list_dir' ? 'dir' : 'file'}
-                        placeholder={s.config.tool === 'list_dir' ? '/path/to/folder' : '/path/to/file'}
-                        onChange={(v) => patchConfig(i, { params: { ...s.config.params, path: v } })} />
-                      {s.config.tool === 'list_dir' && (
-                        <Input placeholder="glob filter (optional, e.g. *.jpg)" value={s.config.params?.pattern || ''} className="h-9"
-                          onChange={(e) => patchConfig(i, { params: { ...s.config.params, pattern: e.target.value } })} />
-                      )}
-                    </div>
+                    <WorkflowToolFields
+                      config={s.config}
+                      toolSpecs={toolSpecs}
+                      onChange={(patch) => patchConfig(i, patch)}
+                    />
                   )}
                   {s.type === 'map' && (
                     <div className="flex flex-col gap-2">
@@ -510,7 +502,7 @@ export function WorkflowsPage() {
                           onChange={(e) => patchConfig(i, { over: e.target.value })} />
                       </label>
                       <span className="text-sm text-muted-foreground">run this on every item:</span>
-                      <SubStepEditor step={s.config.step} models={models}
+                      <SubStepEditor step={s.config.step} models={models} toolSpecs={toolSpecs}
                         onChange={(ns) => patchConfig(i, { step: ns })} />
                     </div>
                   )}
