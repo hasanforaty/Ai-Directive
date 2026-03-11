@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, KeyRound, Lock, Server, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Lock, RefreshCw, Server, Trash2, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { Settings } from '../types'
+import type { McpServer, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 
 interface Props {
   onSaved: () => void
@@ -28,12 +29,25 @@ function sourceTone(source: string) {
   return 'border-border bg-secondary text-muted-foreground'
 }
 
+function mcpStatus(server: McpServer) {
+  if (!server.enabled) return { label: 'disabled', tone: 'border-border bg-secondary text-muted-foreground' }
+  if (server.connected) return { label: 'connected', tone: 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' }
+  if (server.error) return { label: 'error', tone: 'border-red-900/60 bg-red-500/10 text-red-300' }
+  return { label: 'not synced', tone: 'border-amber-900/60 bg-amber-500/10 text-amber-300' }
+}
+
 export function SettingsPage({ onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([])
+  const [mcpTools, setMcpTools] = useState<ToolSpec[]>([])
+  const [expandedMcp, setExpandedMcp] = useState<Record<string, boolean>>({})
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [savingHost, setSavingHost] = useState(false)
   const [savingProvider, setSavingProvider] = useState<string | null>(null)
+  const [mcpLoading, setMcpLoading] = useState(false)
+  const [refreshingMcp, setRefreshingMcp] = useState(false)
+  const [savingMcp, setSavingMcp] = useState<string | null>(null)
 
   async function load() {
     const s = await api.settings()
@@ -41,7 +55,23 @@ export function SettingsPage({ onSaved }: Props) {
     setHost(s.ollama_host)
   }
 
-  useEffect(() => { void load() }, [])
+  async function loadMcp() {
+    setMcpLoading(true)
+    try {
+      const [servers, toolList] = await Promise.all([api.mcpServers(), api.tools()])
+      setMcpServers(servers)
+      setMcpTools(toolList)
+    } catch (e) {
+      toast.error('Could not load MCP servers', { description: (e as Error).message })
+    } finally {
+      setMcpLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void load()
+    void loadMcp()
+  }, [])
 
   async function saveHost() {
     setSavingHost(true)
@@ -89,6 +119,37 @@ export function SettingsPage({ onSaved }: Props) {
       setSavingProvider(null)
     }
   }
+
+  async function refreshMcp() {
+    setRefreshingMcp(true)
+    try {
+      const result = await api.refreshMcp()
+      setMcpServers(result.servers)
+      setMcpTools(await api.tools())
+      toast.success('MCP refreshed', { description: `${result.total_tools} tool${result.total_tools === 1 ? '' : 's'} registered.` })
+    } catch (e) {
+      toast.error('Could not refresh MCP', { description: (e as Error).message })
+    } finally {
+      setRefreshingMcp(false)
+    }
+  }
+
+  async function toggleMcp(server: McpServer, enabled: boolean) {
+    setSavingMcp(server.name)
+    try {
+      const updated = await api.setMcpServer(server.name, enabled)
+      setMcpServers((prev) => prev.map((s) => s.name === updated.name ? updated : s))
+      setMcpTools(await api.tools())
+      toast.success(`${server.name} ${enabled ? 'enabled' : 'disabled'}`)
+    } catch (e) {
+      toast.error(`Could not update ${server.name}`, { description: (e as Error).message })
+    } finally {
+      setSavingMcp(null)
+    }
+  }
+
+  const mcpToolNames = (server: string) =>
+    mcpTools.filter((t) => t.source === 'mcp' && t.server === server).map((t) => t.name)
 
   if (!settings) {
     return (
@@ -213,6 +274,83 @@ export function SettingsPage({ onSaved }: Props) {
           </div>
         </section>
       </div>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Wrench className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">MCP servers</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {mcpServers.length} configured
+            </Badge>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            disabled={refreshingMcp}
+            onClick={() => void refreshMcp()}
+          >
+            <RefreshCw className={cn('size-3.5', refreshingMcp && 'animate-spin')} />
+            Refresh
+          </Button>
+        </div>
+
+        {mcpLoading ? (
+          <p className="text-sm text-muted-foreground">Loading MCP servers…</p>
+        ) : mcpServers.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
+            No MCP servers configured. Add `backend/mcp_servers.json` or set `AIDIR_MCP_CONFIG`, then refresh.
+          </div>
+        ) : (
+          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+            {mcpServers.map((server) => {
+              const status = mcpStatus(server)
+              const names = mcpToolNames(server.name)
+              const expanded = !!expandedMcp[server.name]
+              return (
+                <div key={server.name} className="bg-secondary/20 p-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      onClick={() => setExpandedMcp((prev) => ({ ...prev, [server.name]: !expanded }))}
+                    >
+                      {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{server.name}</span>
+                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                          {[server.command, ...server.args].join(' ')}
+                        </span>
+                      </span>
+                    </button>
+                    <Badge variant="outline" className={status.tone}>{status.label}</Badge>
+                    <Badge variant="secondary">{server.tool_count} tools</Badge>
+                    <Switch
+                      checked={server.enabled}
+                      disabled={savingMcp === server.name}
+                      aria-label={`Toggle ${server.name}`}
+                      onCheckedChange={(checked) => void toggleMcp(server, checked)}
+                    />
+                  </div>
+                  {server.error && (
+                    <div className="mt-3 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+                      {server.error}
+                    </div>
+                  )}
+                  {expanded && (
+                    <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
+                      {names.length > 0
+                        ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
+                        : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
     </main>
   )
 }

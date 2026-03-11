@@ -68,6 +68,24 @@ export interface Settings {
   secrets_key_env: string
 }
 
+export interface ToolSpec {
+  name: string
+  description: string
+  mutates: boolean
+  source: 'builtin' | 'mcp'
+  server: string | null
+}
+
+export interface McpServer {
+  name: string
+  command: string
+  args: string[]
+  enabled: boolean
+  connected: boolean
+  tool_count: number
+  error: string | null
+}
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean
