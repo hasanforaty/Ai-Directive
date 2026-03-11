@@ -334,6 +334,33 @@ def _hydrate_message(m: dict) -> dict:
     return m
 
 
+def _attachment_ids_from_meta(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        meta = json.loads(raw)
+    except Exception:
+        return []
+    return [
+        a["id"] for a in meta.get("attachments", [])
+        if isinstance(a, dict) and isinstance(a.get("id"), str)
+    ]
+
+
+def conversation_attachment_ids(cid: int) -> list[str]:
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT meta FROM messages WHERE conversation_id = ? AND meta IS NOT NULL", (cid,)
+        ).fetchall()
+    return sorted({aid for r in rows for aid in _attachment_ids_from_meta(r["meta"])})
+
+
+def all_attachment_ids() -> set[str]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT meta FROM messages WHERE meta IS NOT NULL").fetchall()
+    return {aid for r in rows for aid in _attachment_ids_from_meta(r["meta"])}
+
+
 def delete_conversation(cid: int) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM conversations WHERE id = ?", (cid,))

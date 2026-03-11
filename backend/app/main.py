@@ -19,6 +19,7 @@ import json
 import mimetypes
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import AsyncIterator
@@ -53,6 +54,7 @@ app.add_middleware(
 @app.on_event("startup")
 async def _startup() -> None:
     db.init_db()
+    _cleanup_orphaned_chat_attachments()
     db.seed_library(catalog.CATALOG)  # one-time; user removals persist
     observability.init_observability()  # opt-in Langfuse tracing (no-op if unset)
     await mcp_client.register_all()  # register MCP-server tools (no-op if unconfigured)
@@ -922,7 +924,12 @@ def one_conversation(cid: int) -> dict:
 
 @app.delete("/api/conversations/{cid}")
 def remove_conversation(cid: int) -> dict:
+    attachment_ids = db.conversation_attachment_ids(cid)
     db.delete_conversation(cid)
+    still_referenced = db.all_attachment_ids()
+    for aid in attachment_ids:
+        if aid not in still_referenced:
+            _delete_attachment_files(aid)
     return {"ok": True}
 
 
@@ -961,6 +968,47 @@ def _read_attachment(aid: str) -> dict:
     if root not in path.parents or not path.is_file():
         raise HTTPException(400, f"attachment file missing: {aid}")
     return {**meta, "path": str(path)}
+
+
+def _delete_attachment_files(aid: str) -> None:
+    meta_path = _attachment_meta_path(aid)
+    path: Path | None = None
+    try:
+        meta = json.loads(meta_path.read_text())
+        raw = meta.get("path")
+        if raw:
+            path = Path(raw).resolve()
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    root = config.CHAT_ATTACHMENTS_DIR.resolve()
+    if path and root in path.parents:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        meta_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _cleanup_orphaned_chat_attachments(now: float | None = None) -> None:
+    root = config.CHAT_ATTACHMENTS_DIR
+    if not root.is_dir():
+        return
+    cutoff = (now if now is not None else time.time()) - (config.CHAT_ATTACHMENT_RETENTION_DAYS * 86400)
+    referenced = db.all_attachment_ids()
+    for meta_path in root.glob("*.json"):
+        aid = meta_path.stem
+        if aid in referenced:
+            continue
+        try:
+            if meta_path.stat().st_mtime > cutoff:
+                continue
+        except OSError:
+            continue
+        _delete_attachment_files(aid)
 
 
 def _text_from_attachment(meta: dict) -> str | None:

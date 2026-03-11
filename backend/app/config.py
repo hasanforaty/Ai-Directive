@@ -62,6 +62,7 @@ MODEL_DOWNLOADS_DIR = Path(
 CHAT_ATTACHMENTS_DIR = Path(
     os.getenv("AIDIR_CHAT_ATTACHMENTS_DIR", str(BACKEND_DIR / "data" / "chat-attachments"))
 )
+CHAT_ATTACHMENT_RETENTION_DAYS = int(os.getenv("AIDIR_CHAT_ATTACHMENT_RETENTION_DAYS", "30"))
 
 
 def browse_roots() -> list[Path]:

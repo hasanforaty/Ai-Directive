@@ -1,5 +1,7 @@
 from pathlib import Path
 import json
+import os
+import time
 
 from fastapi.testclient import TestClient
 
@@ -153,3 +155,29 @@ def test_group_chat_transcript_receives_attachment_text(tmp_path: Path, monkeypa
     assert capture.request is not None
     transcript = capture.request.options["transcript"]
     assert "GROUP_ATTACHMENT_VALUE: willow" in transcript[-1]["content"]
+
+
+def test_delete_conversation_removes_unreferenced_attachments(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation()
+    aid = _write_attachment("delete-me.txt", "cleanup")
+    db.add_message(conv["id"], "user", "attached", "model", meta=json.dumps({
+        "attachments": [{"id": aid, "name": "delete-me.txt", "size": 7, "type": "text/plain", "kind": "file"}],
+    }))
+
+    res = TestClient(main.app).delete(f"/api/conversations/{conv['id']}")
+    assert res.status_code == 200
+    assert not (config.CHAT_ATTACHMENTS_DIR / f"{aid}.json").exists()
+    assert not (config.CHAT_ATTACHMENTS_DIR / "delete-me.txt").exists()
+
+
+def test_cleanup_removes_old_orphaned_attachments(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    aid = _write_attachment("orphan.txt", "old")
+    old = time.time() - (config.CHAT_ATTACHMENT_RETENTION_DAYS + 1) * 86400
+    os.utime(config.CHAT_ATTACHMENTS_DIR / f"{aid}.json", (old, old))
+    os.utime(config.CHAT_ATTACHMENTS_DIR / "orphan.txt", (old, old))
+
+    main._cleanup_orphaned_chat_attachments(now=time.time())
+    assert not (config.CHAT_ATTACHMENTS_DIR / f"{aid}.json").exists()
+    assert not (config.CHAT_ATTACHMENTS_DIR / "orphan.txt").exists()
