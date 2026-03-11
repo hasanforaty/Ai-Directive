@@ -2,11 +2,30 @@
 real subprocess (the async session is monkeypatched). Covers the API path so a
 broken registration is caught in CI."""
 
-import asyncio
 import json
 from types import SimpleNamespace
 
-from app import mcp_client, tools
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, main, mcp_client, tools
+
+
+@pytest.fixture(autouse=True)
+def isolated_mcp_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
+    db.init_db()
+    mcp_client.SERVER_STATUS.clear()
+    yield
+    mcp_client.SERVER_STATUS.clear()
+    for name in [n for n in tools.REGISTRY if n.startswith(mcp_client.MCP_TOOL_PREFIX)]:
+        tools.REGISTRY.pop(name, None)
+
+
+def _write_config(tmp_path, cfg: dict) -> str:
+    p = tmp_path / "mcp.json"
+    p.write_text(json.dumps(cfg))
+    return str(p)
 
 
 def test_load_servers_filters(tmp_path, monkeypatch):
@@ -15,10 +34,23 @@ def test_load_servers_filters(tmp_path, monkeypatch):
         "off": {"command": "echo", "enabled": False},
         "nocmd": {"args": ["x"]},
     }}
-    p = tmp_path / "mcp.json"
-    p.write_text(json.dumps(cfg))
-    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(p))
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, cfg))
+    assert set(mcp_client.load_configured_servers()) == {"good", "off"}
     assert set(mcp_client.load_servers()) == {"good"}
+
+
+def test_load_servers_layers_db_override(tmp_path, monkeypatch):
+    cfg = {"mcpServers": {
+        "good": {"command": "echo"},
+        "off": {"command": "echo", "enabled": False},
+    }}
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, cfg))
+
+    db.set_setting("mcp_enabled:off", "true")
+    assert set(mcp_client.load_servers()) == {"good", "off"}
+
+    db.set_setting("mcp_enabled:good", "false")
+    assert set(mcp_client.load_servers()) == {"off"}
 
 
 def test_load_servers_empty_when_unconfigured(monkeypatch):
@@ -40,33 +72,81 @@ def test_tool_run_routes_to_mcp_call(monkeypatch):
     assert seen["call"] == ("search", {"q": 1})
 
 
-def test_register_all_wraps_tools(monkeypatch):
+@pytest.mark.asyncio
+async def test_sync_wraps_tools_and_removes_stale_mcp_tools(tmp_path, monkeypatch):
     fake = SimpleNamespace(name="search", description="d",
                            inputSchema={"type": "object", "properties": {}})
-    monkeypatch.setattr(mcp_client, "load_servers", lambda: {"srv": {"command": "x"}})
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {"mcpServers": {"srv": {"command": "x"}}}))
+    tools.register(tools.Tool(name="mcp__old__gone", description="d",
+                              input_schema={"type": "object"}, run=lambda p, c: {}, mutates=True))
 
     async def fake_discover(cfg):
         return [fake]
 
     monkeypatch.setattr(mcp_client, "_discover", fake_discover)
-    try:
-        n = asyncio.run(mcp_client.register_all())
-        assert n == 1
-        t = tools.get("mcp__srv__search")
-        assert t is not None and t.mutates is True
-        assert t.input_schema == {"type": "object", "properties": {}}
-    finally:
-        tools.REGISTRY.pop("mcp__srv__search", None)  # keep the global registry clean
+    result = await mcp_client.sync()
+    assert result["total_tools"] == 1
+    assert tools.get("mcp__old__gone") is None
+    t = tools.get("mcp__srv__search")
+    assert t is not None and t.mutates is True
+    assert t.input_schema == {"type": "object", "properties": {}}
+    assert result["servers"][0]["connected"] is True
+    assert result["servers"][0]["tool_count"] == 1
 
 
-def test_register_all_skips_broken_server(monkeypatch):
-    monkeypatch.setattr(mcp_client, "load_servers", lambda: {"bad": {"command": "x"}})
+@pytest.mark.asyncio
+async def test_sync_skips_broken_server_and_records_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {"mcpServers": {"bad": {"command": "x"}}}))
 
     async def boom(cfg):
         raise RuntimeError("server died")
 
     monkeypatch.setattr(mcp_client, "_discover", boom)
-    assert asyncio.run(mcp_client.register_all()) == 0  # non-fatal
+    result = await mcp_client.sync()
+    assert result["total_tools"] == 0  # non-fatal
+    assert result["servers"][0]["connected"] is False
+    assert result["servers"][0]["tool_count"] == 0
+    assert result["servers"][0]["error"] == "server died"
+
+
+def test_register_all_returns_total_for_compatibility(tmp_path, monkeypatch):
+    fake = SimpleNamespace(name="search", description="d",
+                           inputSchema={"type": "object", "properties": {}})
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {"mcpServers": {"srv": {"command": "x"}}}))
+
+    async def fake_discover(cfg):
+        return [fake]
+
+    monkeypatch.setattr(mcp_client, "_discover", fake_discover)
+    import asyncio
+    assert asyncio.run(mcp_client.register_all()) == 1
+
+
+def test_toggle_endpoint_persists_override_and_resyncs(tmp_path, monkeypatch):
+    fake = SimpleNamespace(name="search", description="d",
+                           inputSchema={"type": "object", "properties": {}})
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {"mcpServers": {"srv": {"command": "x"}}}))
+
+    async def fake_discover(cfg):
+        return [fake]
+
+    monkeypatch.setattr(mcp_client, "_discover", fake_discover)
+
+    with TestClient(main.app) as client:
+        row = client.put("/api/mcp/servers/srv", json={"enabled": False}).json()
+        assert row["enabled"] is False
+        assert row["connected"] is False
+        assert row["tool_count"] == 0
+        assert db.get_setting("mcp_enabled:srv") == "false"
+        assert tools.get("mcp__srv__search") is None
+
+        row = client.put("/api/mcp/servers/srv", json={"enabled": True}).json()
+        assert row["enabled"] is True
+        assert row["connected"] is True
+        assert row["tool_count"] == 1
+        assert tools.get("mcp__srv__search") is not None
+
+        assert client.put("/api/mcp/servers/missing", json={"enabled": True}).status_code == 404
 
 
 def test_list_specs_marks_builtin_and_mcp():
