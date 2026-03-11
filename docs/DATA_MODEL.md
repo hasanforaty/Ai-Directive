@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-24
+last-verified: 2026-06-25
 -->
 
 # Data model
@@ -32,7 +32,10 @@ page's history separate. `summary` + `summary_through` hold the rolling summary
 ### messages
 One turn. `role` (user/assistant), `content`, `model_id` (which model produced
 it), and `meta` (JSON) — for council turns `meta` stores the full panel so the
-turn can be re-expanded later. Cascades on conversation delete.
+turn can be re-expanded later; for user turns with chat uploads, `meta` stores
+safe attachment metadata (`id,name,size,type,kind`) used by reloadable previews
+and attachment cleanup. Cascades on conversation delete; the API deletes
+now-unreferenced uploaded files separately.
 
 ### settings
 Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and

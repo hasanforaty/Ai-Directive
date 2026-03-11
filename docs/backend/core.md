@@ -29,6 +29,11 @@ LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
 known providers, require a non-empty key, and encrypt before writing to SQLite.
+Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
+extracted into the current model turn, while images are passed as multimodal
+message parts. Deleting a conversation removes its now-unreferenced attachment
+files, and startup removes old orphaned uploads after
+`CHAT_ATTACHMENT_RETENTION_DAYS`.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
@@ -40,7 +45,8 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
-`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, and the functions
+`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
+`CHAT_ATTACHMENT_RETENTION_DAYS`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted

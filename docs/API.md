@@ -48,12 +48,17 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 |---|---|---|
 | GET | `/api/conversations?kind=` · POST | list / create |
 | GET | `/api/conversations/{id}` · DELETE | fetch (with messages) / delete |
+| POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
+| GET | `/api/chat/attachments/{id}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
 | POST | `/api/complete` | stateless completion for the CLI |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?}`. The event stream carries `{type, source, text, data}`
-per `StreamEvent`.
+judge?, participants?, attachments?}` where `attachments` is a list of uploaded
+attachment ids from `/api/chat/attachments`. Text-like attachments, PDFs, DOCX,
+and XLSX files are extracted into the current user turn; image attachments are
+sent as multimodal image parts to models/providers that support them. The event
+stream carries `{type, source, text, data}` per `StreamEvent`.
 
 ## Workflows
 | Method | Path | Purpose |

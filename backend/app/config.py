@@ -57,6 +57,13 @@ MODEL_DOWNLOADS_DIR = Path(
     os.getenv("AIDIR_MODEL_DOWNLOADS_DIR", str(BACKEND_DIR.parent / "model-downloads"))
 )
 
+# Browser-uploaded chat attachments. These are transient local files referenced
+# by id from `/api/chat`; they are not secrets and can be deleted between runs.
+CHAT_ATTACHMENTS_DIR = Path(
+    os.getenv("AIDIR_CHAT_ATTACHMENTS_DIR", str(BACKEND_DIR / "data" / "chat-attachments"))
+)
+CHAT_ATTACHMENT_RETENTION_DAYS = int(os.getenv("AIDIR_CHAT_ATTACHMENT_RETENTION_DAYS", "30"))
+
 
 def browse_roots() -> list[Path]:
     """Folders the in-app file picker may browse (the backend's filesystem).

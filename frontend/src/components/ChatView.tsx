@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
-import { ChevronLeft, ChevronRight, Columns2, Download, Rows3, SendHorizontal, Users } from 'lucide-react'
+import type { DragEvent, KeyboardEvent } from 'react'
+import {
+  AlertTriangle, ChevronLeft, ChevronRight, Columns2, Download, File, FileImage, FileText, Loader2, Paperclip, Rows3,
+  SendHorizontal, Users, X,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
-import type { Conversation, Message } from '../types'
+import type { ChatAttachment, Conversation, Message } from '../types'
+import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
 
@@ -13,7 +17,48 @@ interface Props {
   conversation: Conversation | null
   streaming: boolean
   canSend: boolean
-  onSend: (text: string) => void
+  onSend: (text: string, attachments?: ChatAttachment[]) => void
+}
+
+type AttachmentDraft = ChatAttachment & { file: File }
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+function formatBytes(size: number) {
+  if (size < 1024) return `${size} B`
+  const kb = size / 1024
+  if (kb < 1024) return `${kb.toFixed(kb >= 10 ? 0 : 1)} KB`
+  const mb = kb / 1024
+  return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`
+}
+
+function attachmentIcon(a: Pick<ChatAttachment, 'kind' | 'type'>) {
+  if (a.kind === 'image') return <FileImage className="size-4 text-primary" />
+  if (a.type.includes('pdf') || a.type.startsWith('text/')) return <FileText className="size-4 text-muted-foreground" />
+  return <File className="size-4 text-muted-foreground" />
+}
+
+function AttachmentList({ attachments }: { attachments?: ChatAttachment[] }) {
+  if (!attachments?.length) return null
+  return (
+    <div className="mt-3 grid gap-2 whitespace-normal sm:grid-cols-2">
+      {attachments.map((a) => (
+        <div key={a.id} className="min-w-0 rounded-lg border border-border bg-background/45 p-2">
+          {a.kind === 'image' && a.url ? (
+            <div className="mb-2 overflow-hidden rounded-md border border-border bg-secondary">
+              <img src={a.url} alt={a.name} className="max-h-44 w-full object-contain" />
+            </div>
+          ) : null}
+          <div className="flex min-w-0 items-center gap-2">
+            {attachmentIcon(a)}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{a.name}</div>
+              <div className="text-xs text-muted-foreground">{formatBytes(a.size)}</div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 // User text and error notices stay plain; assistant answers render as markdown.
@@ -154,12 +199,18 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
 
 export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
   const [input, setInput] = useState('')
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>([])
+  const [dragDepth, setDragDepth] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const lastCountRef = useRef(0)
   const messages = conversation?.messages ?? []
   const items = buildItems(messages)
   const canExport = Boolean(conversation && messages.length > 0)
+  const dragging = dragDepth > 0
+  const attachmentError = attachments.find((a) => a.status === 'error')?.error
+  const waitingOnAttachments = attachments.some((a) => a.status !== 'ready')
 
   // Keep the latest message in view. Token streaming uses instant scrolling so
   // frequent updates do not queue smooth-scroll animations.
@@ -172,11 +223,58 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
     })
   }, [messages, streaming])
 
+  function addFiles(files: FileList | File[]) {
+    const next = Array.from(files)
+    if (!next.length) return
+    setAttachments((current) => [
+      ...current,
+      ...next.map((file) => {
+        const kind = file.type.startsWith('image/') ? 'image' as const : 'file' as const
+        const tooLarge = file.size > MAX_ATTACHMENT_BYTES
+        return {
+          id: crypto.randomUUID(),
+          file,
+          name: file.name,
+          size: file.size,
+          type: file.type || 'application/octet-stream',
+          kind,
+          status: tooLarge ? 'error' as const : 'uploading' as const,
+          error: tooLarge ? 'Attachment is larger than 10 MB.' : undefined,
+          url: kind === 'image' ? URL.createObjectURL(file) : undefined,
+        }
+      }),
+    ])
+    next.forEach((file) => {
+      if (file.size > MAX_ATTACHMENT_BYTES) return
+      void api.uploadChatAttachment(file).then((uploaded) => {
+        setAttachments((current) => current.map((a) => {
+          if (a.file !== file) return a
+          return { ...a, ...uploaded, id: a.id, url: a.url, status: 'ready' }
+        }))
+      }).catch((e) => {
+        setAttachments((current) => current.map((a) => (
+          a.file === file ? { ...a, status: 'error', error: (e as Error).message } : a
+        )))
+      })
+    })
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((current) => {
+      const removed = current.find((a) => a.id === id)
+      if (removed?.url) URL.revokeObjectURL(removed.url)
+      return current.filter((a) => a.id !== id)
+    })
+  }
+
   function submit() {
     const text = input.trim()
     if (!text || !canSend || streaming) return
-    onSend(text)
+    if (waitingOnAttachments) return
+    const sentAttachments = attachments.map(({ file: _file, ...attachment }) => attachment)
+    onSend(text, sentAttachments)
     setInput('')
+    setAttachments([])
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -184,6 +282,26 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
       e.preventDefault()
       submit()
     }
+  }
+
+  function onDragEnter(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setDragDepth((depth) => depth + 1)
+  }
+
+  function onDragOver(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+  }
+
+  function onDragLeave(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setDragDepth((depth) => Math.max(0, depth - 1))
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setDragDepth(0)
+    addFiles(e.dataTransfer.files)
   }
 
   return (
@@ -231,7 +349,8 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                     !isError && !isUser && 'border border-border bg-card',
                   )}
                 >
-                  {renderBody(m.role, m.model_id, m.content, streaming && i === messages.length - 1, Boolean(m.pending))}
+                  <div>{renderBody(m.role, m.model_id, m.content, streaming && i === messages.length - 1, Boolean(m.pending))}</div>
+                  <AttachmentList attachments={m.attachments} />
                 </div>
               )}
             </div>
@@ -240,34 +359,109 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex items-end gap-2.5 border-t border-border p-4 max-lg:p-3">
-        <Textarea
-          value={input}
-          placeholder={canSend ? 'Message… (Enter to send, Shift+Enter for newline)' : 'Select a model first'}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          disabled={!canSend}
-          aria-label="Message"
-          aria-disabled={!canSend}
-          rows={2}
-          className="max-h-48 min-h-11 flex-1 resize-none"
+      <div
+        className={cn(
+          'relative border-t border-border p-4 transition-colors max-lg:p-3',
+          dragging && 'bg-primary/10',
+        )}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border border-dashed border-primary bg-background/80 text-sm font-medium text-primary backdrop-blur-sm">
+            Drop files to attach
+          </div>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) addFiles(e.target.files)
+            e.target.value = ''
+          }}
         />
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => conversation && downloadConversationMarkdown(conversation)}
-          disabled={!canExport}
-          aria-label="Export conversation as Markdown"
-          size="lg"
-          className="gap-2"
-        >
-          <Download className="size-4" />
-          <span className="max-sm:hidden">Export</span>
-        </Button>
-        <Button onClick={submit} disabled={!canSend || streaming || !input.trim()} aria-busy={streaming} size="lg" className="gap-2">
-          <SendHorizontal className="size-4" />
-          {streaming ? 'Sending…' : 'Send'}
-        </Button>
+        {attachments.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {attachments.map((a) => (
+              <div key={a.id} className="flex max-w-full items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-sm">
+                {attachmentIcon(a)}
+                <span className="max-w-52 truncate">{a.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>
+                {a.status === 'uploading' && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
+                {a.status === 'error' && <AlertTriangle className="size-3.5 shrink-0 text-red-300" />}
+                <span className={cn(
+                  'shrink-0 text-xs',
+                  a.status === 'error' ? 'text-red-300' : 'text-muted-foreground',
+                )}>
+                  {a.status === 'ready' ? 'ready' : a.status}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${a.name}`}
+                  className="rounded-sm text-muted-foreground hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => removeAttachment(a.id)}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {attachmentError && (
+          <div className="mb-3 rounded-md border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+            {attachmentError}
+          </div>
+        )}
+        <div className="flex items-end gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={streaming}
+            aria-label="Attach files"
+            title="Attach files"
+            size="lg"
+          >
+            <Paperclip className="size-4" />
+          </Button>
+          <Textarea
+            value={input}
+            placeholder={canSend ? 'Message… (Enter to send, Shift+Enter for newline)' : 'Select a model first'}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKeyDown}
+            disabled={!canSend}
+            aria-label="Message"
+            aria-disabled={!canSend}
+            rows={2}
+            className="max-h-48 min-h-11 flex-1 resize-none"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => conversation && downloadConversationMarkdown(conversation)}
+            disabled={!canExport}
+            aria-label="Export conversation as Markdown"
+            size="lg"
+            className="gap-2"
+          >
+            <Download className="size-4" />
+            <span className="max-sm:hidden">Export</span>
+          </Button>
+          <Button
+            onClick={submit}
+            disabled={!canSend || streaming || !input.trim() || waitingOnAttachments}
+            aria-busy={streaming}
+            size="lg"
+            className="gap-2"
+          >
+            <SendHorizontal className="size-4" />
+            {streaming ? 'Sending…' : 'Send'}
+          </Button>
+        </div>
       </div>
     </div>
   )

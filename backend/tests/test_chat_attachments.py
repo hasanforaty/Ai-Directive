@@ -1,0 +1,183 @@
+from pathlib import Path
+import json
+import os
+import time
+
+from fastapi.testclient import TestClient
+
+from app import config, db, main
+from app.patterns.base import StreamEvent
+
+
+def test_text_from_docx_attachment(tmp_path: Path):
+    from docx import Document
+
+    path = tmp_path / "note.docx"
+    doc = Document()
+    doc.add_paragraph("DOCX_ATTACHMENT_VALUE: silver pine")
+    doc.save(path)
+
+    text = main._text_from_attachment({
+        "path": str(path),
+        "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    assert text is not None
+    assert "DOCX_ATTACHMENT_VALUE: silver pine" in text
+
+
+def test_text_from_xlsx_attachment(tmp_path: Path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "sheet.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Values"
+    ws.append(["key", "value"])
+    ws.append(["XLSX_ATTACHMENT_VALUE", "amber river"])
+    wb.save(path)
+
+    text = main._text_from_attachment({
+        "path": str(path),
+        "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    })
+    assert text is not None
+    assert "XLSX_ATTACHMENT_VALUE\tamber river" in text
+
+
+def test_attachment_content_endpoint_serves_confined_file(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(config, "CHAT_ATTACHMENTS_DIR", tmp_path)
+    aid = "abc123"
+    stored = tmp_path / f"{aid}.txt"
+    stored.write_text("served attachment")
+    (tmp_path / f"{aid}.json").write_text(json.dumps({
+        "id": aid,
+        "name": "served.txt",
+        "size": stored.stat().st_size,
+        "type": "text/plain",
+        "kind": "file",
+        "path": str(stored),
+    }))
+
+    res = TestClient(main.app).get(f"/api/chat/attachments/{aid}/content")
+    assert res.status_code == 200
+    assert res.text == "served attachment"
+    assert res.headers["content-type"].startswith("text/plain")
+
+
+def test_hydrate_image_attachment_gets_reload_url():
+    msg = db._hydrate_message({
+        "role": "user",
+        "content": "look",
+        "meta": json.dumps({
+            "attachments": [{
+                "id": "img1",
+                "name": "chart.png",
+                "size": 10,
+                "type": "image/png",
+                "kind": "image",
+            }],
+        }),
+    })
+    assert msg["attachments"][0]["url"] == "/api/chat/attachments/img1/content"
+
+
+class CapturePattern:
+    def __init__(self):
+        self.request = None
+
+    async def stream(self, req):
+        self.request = req
+        yield StreamEvent("done", source=req.model_id)
+
+
+def _prepare_chat_db(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(config, "CHAT_ATTACHMENTS_DIR", tmp_path / "attachments")
+    db.init_db()
+
+
+def _write_attachment(name: str, text: str) -> str:
+    aid = "att-" + name.replace(".", "-")
+    root = config.CHAT_ATTACHMENTS_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / name
+    path.write_text(text)
+    (root / f"{aid}.json").write_text(json.dumps({
+        "id": aid,
+        "name": name,
+        "size": path.stat().st_size,
+        "type": "text/plain",
+        "kind": "file",
+        "path": str(path),
+    }))
+    return aid
+
+
+def test_council_chat_receives_attachment_text(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation(kind="council")
+    aid = _write_attachment("council.txt", "COUNCIL_ATTACHMENT_VALUE: cedar")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "judge-model",
+        "content": "Read the attachment.",
+        "pattern_id": "council",
+        "members": ["member-a"],
+        "judge": "judge-model",
+        "attachments": [aid],
+    })
+
+    assert res.status_code == 200
+    assert capture.request is not None
+    assert "COUNCIL_ATTACHMENT_VALUE: cedar" in capture.request.messages[-1]["content"]
+
+
+def test_group_chat_transcript_receives_attachment_text(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation(kind="group")
+    aid = _write_attachment("group.txt", "GROUP_ATTACHMENT_VALUE: willow")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "member-a",
+        "content": "Read the attachment.",
+        "pattern_id": "group_chat",
+        "participants": ["member-a"],
+        "attachments": [aid],
+    })
+
+    assert res.status_code == 200
+    assert capture.request is not None
+    transcript = capture.request.options["transcript"]
+    assert "GROUP_ATTACHMENT_VALUE: willow" in transcript[-1]["content"]
+
+
+def test_delete_conversation_removes_unreferenced_attachments(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation()
+    aid = _write_attachment("delete-me.txt", "cleanup")
+    db.add_message(conv["id"], "user", "attached", "model", meta=json.dumps({
+        "attachments": [{"id": aid, "name": "delete-me.txt", "size": 7, "type": "text/plain", "kind": "file"}],
+    }))
+
+    res = TestClient(main.app).delete(f"/api/conversations/{conv['id']}")
+    assert res.status_code == 200
+    assert not (config.CHAT_ATTACHMENTS_DIR / f"{aid}.json").exists()
+    assert not (config.CHAT_ATTACHMENTS_DIR / "delete-me.txt").exists()
+
+
+def test_cleanup_removes_old_orphaned_attachments(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    aid = _write_attachment("orphan.txt", "old")
+    old = time.time() - (config.CHAT_ATTACHMENT_RETENTION_DAYS + 1) * 86400
+    os.utime(config.CHAT_ATTACHMENTS_DIR / f"{aid}.json", (old, old))
+    os.utime(config.CHAT_ATTACHMENTS_DIR / "orphan.txt", (old, old))
+
+    main._cleanup_orphaned_chat_attachments(now=time.time())
+    assert not (config.CHAT_ATTACHMENTS_DIR / f"{aid}.json").exists()
+    assert not (config.CHAT_ATTACHMENTS_DIR / "orphan.txt").exists()

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { useDownloads } from './downloadStore'
-import type { Conversation, CouncilState, Message, Model, StreamEvent } from './types'
+import type { ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
 import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
@@ -110,7 +110,7 @@ export default function App() {
   const primaryModel = pattern === 'council' ? judge
     : pattern === 'group_chat' ? (participants[0] ?? modelId) : modelId
 
-  async function send(text: string) {
+  async function send(text: string, attachments: ChatAttachment[] = []) {
     if (!canSend || streaming) return
 
     let conv = active
@@ -119,7 +119,7 @@ export default function App() {
       conv.messages = []
     }
     const history = conv.messages ?? []
-    const userMsg: Message = { role: 'user', content: text }
+    const userMsg: Message = { role: 'user', content: text, attachments: attachments.length ? attachments : undefined }
     setStreaming(true)
 
     let onEvent: (ev: StreamEvent) => void
@@ -161,6 +161,8 @@ export default function App() {
         judge: pattern === 'council' ? judge : undefined,
       }
     }
+    const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
+    if (attachmentIds.length) body.attachments = attachmentIds
 
     try {
       await api.streamChat(body, onEvent)
