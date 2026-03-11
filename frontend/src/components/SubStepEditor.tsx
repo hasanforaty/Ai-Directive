@@ -1,11 +1,11 @@
-import type { Model } from '../types'
-import { PathField } from './PathPicker'
+import type { Model, ToolSpec } from '../types'
 import { ModelChip } from './ParticipantPicker'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { WorkflowToolFields } from './WorkflowToolFields'
 
 // Editor for a map step's per-item sub-step. Uses the same editing shape as a
 // top-level step (type/config/schemaText); the parent converts schemaText ->
@@ -19,7 +19,17 @@ const SUB_BLANK: Record<string, SubStep> = {
   tool: { type: 'tool', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
 }
 
-export function SubStepEditor({ step, models, onChange }: { step: SubStep; models: Model[]; onChange: (s: SubStep) => void }) {
+export function SubStepEditor({
+  step,
+  models,
+  toolSpecs,
+  onChange,
+}: {
+  step: SubStep
+  models: Model[]
+  toolSpecs: ToolSpec[]
+  onChange: (s: SubStep) => void
+}) {
   const setC = (p: Record<string, any>) => onChange({ ...step, config: { ...step.config, ...p } })
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/40 p-3">
@@ -60,17 +70,7 @@ export function SubStepEditor({ step, models, onChange }: { step: SubStep; model
         <Textarea rows={5} className="font-mono text-xs" value={step.config.source || ''} onChange={(e) => setC({ source: e.target.value })} />
       )}
       {step.type === 'tool' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={step.config.tool || 'read_file'} onValueChange={(v) => setC({ tool: v })}>
-            <SelectTrigger className="h-9 w-[140px]"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="read_file">read_file</SelectItem><SelectItem value="write_file">write_file</SelectItem><SelectItem value="list_dir">list_dir</SelectItem>
-            </SelectContent>
-          </Select>
-          <PathField value={step.config.params?.path || ''} mode={step.config.tool === 'list_dir' ? 'dir' : 'file'}
-            placeholder={step.config.tool === 'list_dir' ? '/path/to/folder' : '/path'}
-            onChange={(v) => setC({ params: { ...step.config.params, path: v } })} />
-        </div>
+        <WorkflowToolFields config={step.config} toolSpecs={toolSpecs} onChange={setC} />
       )}
 
       <details className="text-sm text-muted-foreground">
