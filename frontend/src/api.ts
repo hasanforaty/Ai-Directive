@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -48,6 +48,28 @@ async function streamSSE(
 export const api = {
   async models(): Promise<Model[]> {
     return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
+  },
+
+  async tools(): Promise<ToolSpec[]> {
+    return (await json<{ tools: ToolSpec[] }>(await fetch('/api/tools'))).tools
+  },
+
+  async mcpServers(): Promise<McpServer[]> {
+    return (await json<{ servers: McpServer[] }>(await fetch('/api/mcp/servers'))).servers
+  },
+
+  async setMcpServer(name: string, enabled: boolean): Promise<McpServer> {
+    return json<McpServer>(
+      await fetch(`/api/mcp/servers/${encodeURIComponent(name)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      }),
+    )
+  },
+
+  async refreshMcp(): Promise<{ servers: McpServer[]; total_tools: number }> {
+    return json<{ servers: McpServer[]; total_tools: number }>(await fetch('/api/mcp/refresh', { method: 'POST' }))
   },
 
   async conversations(kind?: string): Promise<Conversation[]> {

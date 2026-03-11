@@ -19,6 +19,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/models` | local + cloud models with availability |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
+| GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |
+| PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
+| POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
 

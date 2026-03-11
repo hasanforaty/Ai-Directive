@@ -52,13 +52,21 @@ Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so
 the agent and workflows gain their tools for free. Local-first: zero-config unless
 an MCP config file exists (`AIDIR_MCP_CONFIG`, default `backend/mcp_servers.json`;
-see `mcp_servers.example.json`). At startup `mcp_client.register_all()` reads the
-enabled stdio servers (Claude-Desktop-style `mcpServers`), discovers each server's
-tools, and registers them as `mcp__<server>__<tool>` with `mutates=True` (so the
-approval gate covers them — an external tool's side effects are unknown). Each
-call opens a short-lived stdio session (`asyncio.run` inside the threaded sync
-`run`); the subprocess gets ONLY its declared `env`, never the app's environment.
-A server that fails to start is logged and skipped — it never breaks startup.
+see `mcp_servers.example.json`). Configured stdio servers use a
+Claude-Desktop-style `mcpServers` map. File-level `enabled` is the default; the
+runtime can persist a per-server override in the `settings` table as
+`mcp_enabled:<server>`, so Settings can toggle servers without editing the JSON.
+
+At startup and on Settings refresh/toggle, `mcp_client.sync()` removes only
+previously registered `mcp__*` tools, then rediscovers the effectively enabled
+servers and registers each tool as `mcp__<server>__<tool>` with `mutates=True`
+(so the approval gate covers them — an external tool's side effects are unknown).
+It tracks per-server status (`connected`, `tool_count`, `error`) for
+`GET /api/mcp/servers`; a disabled server stays disconnected with zero tools.
+Each call opens a short-lived stdio session (`asyncio.run` inside the threaded
+sync `run`); the subprocess gets ONLY its declared `env`, never the app's
+environment. A server that fails to start is logged and surfaced in status, but
+startup/refresh continue for the rest.
 
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a

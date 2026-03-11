@@ -22,11 +22,14 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from . import config, tools
+from . import config, db, tools
 
 log = logging.getLogger("aidir.mcp")
 
 MCP_TOOL_PREFIX = "mcp__"
+MCP_ENABLED_PREFIX = "mcp_enabled:"
+
+SERVER_STATUS: dict[str, dict] = {}
 
 
 def _config_path() -> Path | None:
@@ -35,11 +38,11 @@ def _config_path() -> Path | None:
     return p if p.is_file() else None
 
 
-def load_servers() -> dict[str, dict]:
-    """Return `{name: server_cfg}` for enabled stdio servers. Empty when unconfigured.
+def load_configured_servers() -> dict[str, dict]:
+    """Return `{name: server_cfg}` for configured stdio servers. Empty when unconfigured.
 
     Accepts either a top-level `servers` or `mcpServers` map (Claude-Desktop style).
-    A server needs a `command`; `enabled: false` skips it.
+    A server needs a `command`; enablement is layered separately.
     """
     path = _config_path()
     if not path:
@@ -52,8 +55,73 @@ def load_servers() -> dict[str, dict]:
     raw = data.get("servers") or data.get("mcpServers") or {}
     return {
         name: cfg for name, cfg in raw.items()
-        if isinstance(cfg, dict) and cfg.get("command") and cfg.get("enabled", True)
+        if isinstance(name, str) and isinstance(cfg, dict) and cfg.get("command")
     }
+
+
+def _setting_key(name: str) -> str:
+    return f"{MCP_ENABLED_PREFIX}{name}"
+
+
+def _parse_bool(raw: str | None) -> bool | None:
+    if raw is None:
+        return None
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _enabled_override(name: str) -> bool | None:
+    try:
+        return _parse_bool(db.get_setting(_setting_key(name)))
+    except Exception as e:  # DB may not be initialized during narrow imports/tests.
+        log.debug("mcp: could not read enabled override for '%s': %s", name, e)
+        return None
+
+
+def effective_enabled(name: str, cfg: dict) -> bool:
+    override = _enabled_override(name)
+    if override is not None:
+        return override
+    return bool(cfg.get("enabled", True))
+
+
+def load_servers() -> dict[str, dict]:
+    """Return `{name: server_cfg}` for effectively enabled stdio servers."""
+    return {
+        name: cfg for name, cfg in load_configured_servers().items()
+        if effective_enabled(name, cfg)
+    }
+
+
+def set_enabled(name: str, enabled: bool) -> None:
+    if name not in load_configured_servers():
+        raise KeyError(name)
+    db.set_setting(_setting_key(name), "true" if enabled else "false")
+
+
+def server_row(name: str, cfg: dict) -> dict:
+    status = SERVER_STATUS.get(name, {})
+    enabled = effective_enabled(name, cfg)
+    return {
+        "name": name,
+        "command": cfg.get("command"),
+        "args": cfg.get("args") or [],
+        "enabled": enabled,
+        "connected": bool(enabled and status.get("connected")),
+        "tool_count": int(status.get("tool_count") or 0) if enabled else 0,
+        "error": status.get("error") if enabled else None,
+    }
+
+
+def list_server_rows() -> list[dict]:
+    return [
+        server_row(name, cfg)
+        for name, cfg in sorted(load_configured_servers().items())
+    ]
+
+
+def _clear_registered_mcp_tools() -> None:
+    for name in [n for n in tools.REGISTRY if n.startswith(MCP_TOOL_PREFIX)]:
+        tools.REGISTRY.pop(name, None)
 
 
 @asynccontextmanager
@@ -99,15 +167,24 @@ def _make_run(cfg: dict, tool_name: str):
     return run
 
 
-async def register_all() -> int:
-    """Discover + register tools from every configured MCP server. Returns the
-    count registered. Non-fatal: a server that fails to start is logged + skipped."""
+async def sync() -> dict:
+    """Rebuild registered MCP tools and status from config + DB overrides.
+
+    Non-fatal: a server that fails to start is kept disconnected with its error.
+    """
+    _clear_registered_mcp_tools()
+    SERVER_STATUS.clear()
     total = 0
-    for name, cfg in load_servers().items():
+    configured = load_configured_servers()
+    for name, cfg in configured.items():
+        if not effective_enabled(name, cfg):
+            SERVER_STATUS[name] = {"connected": False, "tool_count": 0, "error": None}
+            continue
         try:
             mcp_tools = await _discover(cfg)
         except Exception as e:  # a broken server must never break startup
             log.warning("mcp: server '%s' failed to start / list tools: %s", name, e)
+            SERVER_STATUS[name] = {"connected": False, "tool_count": 0, "error": str(e)}
             continue
         for mt in mcp_tools:
             tools.register(tools.Tool(
@@ -118,5 +195,12 @@ async def register_all() -> int:
                 mutates=True,  # unknown external side effects → gate behind approval
             ))
             total += 1
+        SERVER_STATUS[name] = {"connected": True, "tool_count": len(mcp_tools), "error": None}
         log.info("mcp: registered %d tool(s) from '%s'", len(mcp_tools), name)
-    return total
+    return {"servers": list_server_rows(), "total_tools": total}
+
+
+async def register_all() -> int:
+    """Backward-compatible wrapper for older callers/tests."""
+    result = await sync()
+    return int(result["total_tools"])

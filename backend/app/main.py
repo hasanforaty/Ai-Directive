@@ -57,7 +57,7 @@ async def _startup() -> None:
     _cleanup_orphaned_chat_attachments()
     db.seed_library(catalog.CATALOG)  # one-time; user removals persist
     observability.init_observability()  # opt-in Langfuse tracing (no-op if unset)
-    await mcp_client.register_all()  # register MCP-server tools (no-op if unconfigured)
+    await mcp_client.sync()  # register MCP-server tools + status (no-op if unconfigured)
     from . import scheduler
     scheduler.start()  # register cron jobs for scheduled workflows
 
@@ -151,6 +151,10 @@ class AgentRunBody(BaseModel):
     data_files: list[str] | None = None      # host paths (under browse roots) copied into the workspace
 
 
+class McpToggleBody(BaseModel):
+    enabled: bool
+
+
 class ApprovalBody(BaseModel):
     approved: bool = True
 
@@ -176,6 +180,32 @@ async def patterns() -> dict:
 async def list_tools_endpoint() -> dict:
     """All registered tools (builtin + discovered MCP), for the agent-run picker."""
     return {"tools": tools.list_specs()}
+
+
+@app.get("/api/mcp/servers")
+async def list_mcp_servers() -> dict:
+    """Configured MCP servers with effective enabled state and last sync status."""
+    return {"servers": mcp_client.list_server_rows()}
+
+
+@app.put("/api/mcp/servers/{name}")
+async def set_mcp_server(name: str, body: McpToggleBody) -> dict:
+    """Persist the per-server enabled override, resync tools, and return the row."""
+    try:
+        mcp_client.set_enabled(name, body.enabled)
+    except KeyError as exc:
+        raise HTTPException(404, "MCP server not configured") from exc
+    result = await mcp_client.sync()
+    for row in result["servers"]:
+        if row["name"] == name:
+            return row
+    raise HTTPException(404, "MCP server not configured")
+
+
+@app.post("/api/mcp/refresh")
+async def refresh_mcp() -> dict:
+    """Rediscover enabled MCP servers and rebuild registered MCP tools."""
+    return await mcp_client.sync()
 
 
 # --- model manager (Add AI page) -------------------------------------------

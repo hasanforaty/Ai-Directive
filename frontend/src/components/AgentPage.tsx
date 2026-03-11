@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle, CheckCircle2, Clock3, Database, Download, FileText, FolderOpen, Loader2,
-  Paperclip, Play, Plus, Square, X,
+  Paperclip, Play, Plus, Square, Wrench, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { downloadAgentMarkdown } from '@/lib/exportMarkdown'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -14,7 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '../api'
-import type { AgentSession, AgentStep, Model } from '../types'
+import type { AgentSession, AgentStep, Model, ToolSpec } from '../types'
 import { PathPicker } from './PathPicker'
 
 function short(model: string) {
@@ -35,6 +36,12 @@ function statusTone(status: string) {
   if (status === 'cancelled') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
   if (status === 'await_approval') return 'border-primary/50 bg-primary/10 text-primary'
   return 'border-border bg-secondary text-muted-foreground'
+}
+
+function defaultTools(workspace: boolean, team: boolean, hasData: boolean) {
+  return workspace || team || hasData
+    ? ['read_file', 'list_dir', 'write_file', 'run_command', 'delegate']
+    : ['read_file', 'list_dir', 'delegate']
 }
 
 function StatusIcon({ status }: { status: string }) {
@@ -127,6 +134,9 @@ export function AgentPage() {
   const [team, setTeam] = useState(false)
   const [dataFiles, setDataFiles] = useState<string[]>([])
   const [picking, setPicking] = useState(false)
+  const [toolSpecs, setToolSpecs] = useState<ToolSpec[]>([])
+  const [selectedTools, setSelectedTools] = useState<string[]>(defaultTools(false, false, false))
+  const [toolsTouched, setToolsTouched] = useState(false)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [current, setCurrent] = useState<AgentSession | null>(null)
   const [files, setFiles] = useState<{ path: string; size: number }[]>([])
@@ -139,8 +149,13 @@ export function AgentPage() {
       setModels(avail)
       if (avail[0]) setModelId(avail[0].id)
     })
+    void api.tools().then(setToolSpecs)
     void refreshSessions()
   }, [])
+
+  useEffect(() => {
+    if (!toolsTouched) setSelectedTools(defaultTools(workspace, team, dataFiles.length > 0))
+  }, [workspace, team, dataFiles.length, toolsTouched])
 
   async function refreshSessions() {
     setSessions(await api.agentSessions())
@@ -159,6 +174,7 @@ export function AgentPage() {
         goal, model_id: modelId, mode,
         workspace: workspace || team || dataFiles.length > 0, team,
         data_files: dataFiles.length ? dataFiles : undefined,
+        tools: selectedTools,
       })
       setCurrent(s)
       while (s.status === 'running' || s.status === 'await_approval') {
@@ -196,7 +212,25 @@ export function AgentPage() {
     await refreshSessions()
   }
 
+  function toggleTool(name: string, checked: boolean) {
+    setToolsTouched(true)
+    setSelectedTools((prev) => checked
+      ? Array.from(new Set([...prev, name]))
+      : prev.filter((tool) => tool !== name))
+  }
+
   const running = busy && (current?.status === 'running' || current?.status === 'await_approval')
+  const builtinTools = toolSpecs.filter((tool) => tool.source === 'builtin')
+  const mcpGroups = Array.from(
+    toolSpecs
+      .filter((tool) => tool.source === 'mcp')
+      .reduce((groups, tool) => {
+        const server = tool.server || 'mcp'
+        groups.set(server, [...(groups.get(server) ?? []), tool])
+        return groups
+      }, new Map<string, ToolSpec[]>())
+      .entries(),
+  )
 
   const dotCls = (s: string) =>
     s === 'ok' ? 'bg-emerald-400' : s === 'error' ? 'bg-red-400' : s === 'cancelled' ? 'bg-amber-400' : 'bg-primary'
@@ -284,7 +318,7 @@ export function AgentPage() {
             </Button>
             {running
               ? <Button variant="destructive" className="gap-1.5" onClick={stop}><Square className="size-4" /> Stop</Button>
-              : <Button className="gap-1.5" disabled={busy || !goal.trim() || !modelId} onClick={() => void run()}>
+              : <Button className="gap-1.5" disabled={busy || !goal.trim() || !modelId || selectedTools.length === 0} onClick={() => void run()}>
                   <Play className="size-4" />
                   {team ? 'Run team' : 'Run agent'}
                 </Button>}
@@ -302,15 +336,66 @@ export function AgentPage() {
               ))}
             </div>
           )}
-          <p className="text-sm text-muted-foreground">
-            {dataFiles.length > 0
-              ? 'Data analysis: the attached file(s) are copied into a sandboxed workspace; the agent uses pandas/matplotlib to analyze them.'
-              : team
-                ? 'Team: planner → coder → reviewer → tester, each a role agent sharing one sandboxed workspace.'
-                : workspace
-                  ? 'Tools: read_file, list_dir, write_file, run_command — sandboxed in a fresh workspace.'
-                  : 'Tools: read_file, list_dir (read-only). The agent can also delegate to a role.'}
-          </p>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wrench className="size-4 text-primary" />
+                <h2 className="text-sm font-medium">Agent tools</h2>
+                <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+                  {selectedTools.length} selected
+                </Badge>
+              </div>
+              {mcpGroups.length > 0 && (
+                <Badge variant="outline" className="border-amber-900/60 bg-amber-500/10 text-amber-300">
+                  MCP tools require approval
+                </Badge>
+              )}
+            </div>
+            <div className="grid gap-3 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Built-in</div>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {builtinTools.map((tool) => (
+                    <label key={tool.name} className="flex min-w-0 cursor-pointer items-start gap-2 rounded-md border border-border bg-secondary/30 p-2 text-sm hover:bg-secondary/50">
+                      <Checkbox checked={selectedTools.includes(tool.name)} onCheckedChange={(checked) => toggleTool(tool.name, checked === true)} />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{tool.name}</span>
+                        <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{tool.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">MCP</div>
+                {mcpGroups.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-border bg-secondary/20 p-3 text-sm text-muted-foreground">
+                    No MCP tools registered.
+                  </div>
+                ) : (
+                  mcpGroups.map(([server, serverTools]) => (
+                    <div key={server} className="rounded-md border border-border bg-secondary/20 p-2">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="truncate text-sm font-medium">{server}</div>
+                        <Badge variant="secondary">{serverTools.length}</Badge>
+                      </div>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {serverTools.map((tool) => (
+                          <label key={tool.name} className="flex min-w-0 cursor-pointer items-start gap-2 rounded-md border border-border bg-background/40 p-2 text-sm hover:bg-secondary/50">
+                            <Checkbox checked={selectedTools.includes(tool.name)} onCheckedChange={(checked) => toggleTool(tool.name, checked === true)} />
+                            <span className="min-w-0">
+                              <span className="block truncate font-mono text-xs font-medium">{tool.name}</span>
+                              <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{tool.description}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
           {msg && (
             <div className="rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
               {msg}

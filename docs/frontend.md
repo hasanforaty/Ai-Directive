@@ -33,14 +33,16 @@ in `index.css`.
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Models / Workflows / Agent pages directly, else the chat workspace.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
-  data, chat attachment upload (`uploadChatAttachment`), plus two SSE helpers:
-  `streamChat` (chat turns) and `streamSSE` (model
-  pulls, file imports, and URL/Hugging-Face GGUF downloads — `streamPull`/
-  `streamImport`/`streamDownload`). **All server calls go through here** — add a
-  method rather than fetching inline in a component.
+  data, MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
+  `tools`), chat attachment upload (`uploadChatAttachment`), plus two SSE helpers:
+  `streamChat` (chat turns) and `streamSSE` (model pulls, file imports, and
+  URL/Hugging-Face GGUF downloads — `streamPull`/`streamImport`/
+  `streamDownload`). **All server calls go through here** — add a method rather
+  than fetching inline in a component.
 - **`types.ts`** — shared interfaces mirroring the backend payloads (`Model`,
   `Conversation`, `Message`, `StreamEvent`, `Workflow*`, `Agent*`, `Library*`,
-  `Hf*`, …). Keep in sync with the backend response shapes.
+  `Hf*`, `ToolSpec`, `McpServer`, …). Keep in sync with the backend response
+  shapes.
 - **`downloadStore.ts`** — a tiny global store (`useDownloads`) tracking
   in-flight model downloads so progress survives page switches; a completed
   download refreshes the model pickers.
@@ -64,8 +66,8 @@ in `index.css`.
 | `SubStepEditor` | edit one workflow step (incl. nested `map` sub-step) |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
-| `SettingsPage` | full settings page for Ollama host plus encrypted cloud API-key management; key values are write-only and never echoed back |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `SettingsPage` | full settings page for Ollama host, encrypted cloud API-key management, and MCP server management; key values are write-only and never echoed back |
 
 ## Conventions
 - New page = add to the `View` union + `PAGES` in `NavRail.tsx`, render it in
