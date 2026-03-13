@@ -85,8 +85,27 @@ fences / surrounding prose via `_extract_json`), validates against the schema,
 and on failure re-prompts with the validation error appended. Raises `ValueError`
 if still invalid after retries. Also `image_to_url` / `user_content` build
 multimodal (vision) messages. **Reuse this for any "model must return
-well-formed X" — workflow `ai` steps and agent tool selection both depend on
-it.**
+well-formed X" — workflow `ai` steps, council/team verdicts, the planner, and the
+agent's argument-fill all depend on it.**
+
+`_extract_json` has a **json-repair last resort**: after the strict parse and the
+outermost-`{...}` narrowing both fail, it runs `json_repair.loads` to recover the
+common small-model breakage (trailing commas, single quotes, Python
+`True/False/None`, truncated/unterminated structures) rather than failing the
+whole turn; it still raises `ValueError` when nothing parseable is present.
+
+`decide(model_id, instruction, scratchpad, schemas, max_retries=2)` is the
+agent's per-turn choice and the **reason-first** half of the reliability split.
+`schemas` maps every selectable action name (the allowed tools + the synthetic
+`finish`) to its JSON Schema. Phase 1 asks the model to reason and name one tool
+in natural language (`Action: <tool>` — parsed by `_parse_action`, last stated
+action wins, falls back to any named tool, `""` when none); this selection is NOT
+JSON-constrained because small models pick tools more reliably in prose. Phase 2
+reuses `complete_json` to fill **only** the chosen tool's arguments against its
+schema. Returns `{thought, action, action_input}`; an unknown/empty action is
+returned verbatim (the agent loop's recovery handles it) and an arg-fill that
+can't be made valid degrades to `{}` (the loop validates and feeds the error
+back). **Constrain the arg-fill, never the reasoning/selection.**
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,

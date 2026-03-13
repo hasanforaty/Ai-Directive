@@ -60,6 +60,69 @@ def test_extract_json_raises_when_absent():
         structured._extract_json("no json here")
 
 
+# --- structured._extract_json: json-repair fallback for small-model breakage --
+
+@pytest.mark.parametrize("broken,expected", [
+    ('{"a": 1, "b": 2,}', {"a": 1, "b": 2}),               # trailing comma
+    ("{'action': 'finish', 'n': 3}", {"action": "finish", "n": 3}),  # single quotes
+    ('{"a": 1, "b": [1, 2', {"a": 1, "b": [1, 2]}),        # truncated/unterminated
+])
+def test_extract_json_repairs_broken(broken, expected):
+    assert structured._extract_json(broken) == expected
+
+
+# --- structured._parse_action: reason-first NL tool selection ----------------
+
+def test_parse_action_takes_last_explicit_action():
+    thought, action = structured._parse_action(
+        "I should read it first.\nActually let me list.\nAction: list_dir",
+        {"list_dir", "read_file", "finish"})
+    assert action == "list_dir"
+    assert "Action:" not in thought                        # the action line is stripped
+
+
+def test_parse_action_falls_back_to_named_tool():
+    _, action = structured._parse_action(
+        "The best move is to finish now.", {"list_dir", "finish"})
+    assert action == "finish"
+
+
+def test_parse_action_unknown_returns_empty():
+    # An action the agent doesn't allow → "" so the loop's recovery handles it.
+    _, action = structured._parse_action("Action: rm_rf", {"list_dir", "finish"})
+    assert action == ""
+
+
+# --- structured.decide: reason-first select, then schema-constrained arg-fill -
+
+async def test_decide_reasons_then_fills_args(monkeypatch):
+    schemas = {
+        "finish": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]},
+        "list_dir": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    }
+
+    class _Msg:  # minimal litellm response stub
+        content = "I'll list the directory.\nAction: list_dir"
+    class _Resp:
+        choices = [type("C", (), {"message": _Msg()})()]
+
+    async def fake_acompletion(*a, **k):
+        return _Resp()
+
+    async def fake_complete_json(model_id, instruction, data, schema, max_retries=2):
+        assert schema is schemas["list_dir"]              # only the chosen tool's schema
+        return {"path": "."}
+
+    monkeypatch.setattr(structured.litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(structured.registry, "resolve", lambda m: {"model": m})
+    monkeypatch.setattr(structured, "complete_json", fake_complete_json)
+
+    decision = await structured.decide("ollama/dummy", "do it", [], schemas)
+    assert decision["action"] == "list_dir"
+    assert decision["action_input"] == {"path": "."}
+    assert decision["thought"]                            # reasoning preserved
+
+
 # --- catalog.fit: the "fits your machine" verdict ----------------------------
 
 @pytest.mark.parametrize("need,host,expected", [

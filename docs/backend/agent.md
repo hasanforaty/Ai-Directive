@@ -13,10 +13,15 @@ everything else.
 
 ## The loop (`patterns/agent.py`)
 `AgentPattern` (id `agent`) is a normal `Pattern`. Each turn it calls
-`structured.complete_json` with a fixed `DECISION_SCHEMA`
-(`{thought, action, action_input}`), so the chosen `action` is always a known
-tool name or `finish` and the args are shaped right — reliable even on small
-local models. It emits `StreamEvent`s the existing SSE/UI render:
+`structured.decide` (the **reason-first** core in [core.md](core.md)): the model
+reasons and names one tool in natural language, then `complete_json` fills only
+that tool's arguments against its schema. So the chosen `action` is always a
+known tool name or `finish` and the args are shaped right — reliable even on
+small local models, and the tool *selection* is more accurate than forcing the
+whole decision as constrained JSON (it also removes the old
+code-in-`action_input` escaping failure). `_action_schemas(allowed)` builds the
+`{name: schema}` map (allowed tools + the synthetic `finish`/`FINISH_SCHEMA`)
+that `decide` chooses from. It emits `StreamEvent`s the existing SSE/UI render:
 - `status` phases: `thinking` → `action` → (`await_approval`) → `observation`,
 - `finish` → `token` (the answer) + `done`; failures → `error`.
 

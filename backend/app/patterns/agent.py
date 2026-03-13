@@ -1,11 +1,11 @@
 """Single-agent ReAct loop — Phase 4b.
 
 The agent reasons, picks a tool, runs it, observes the result, and repeats
-until it produces a final answer. Reliability comes from reusing
-`structured.complete_json`: every turn the model is forced to emit a JSON
-decision that conforms to DECISION_SCHEMA, so the tool name is always one we
-recognise and the arguments are always shaped right — the same constrain +
-validate + retry discipline that makes the workflow engine dependable.
+until it produces a final answer. Reliability comes from `structured.decide`:
+each turn the model reasons and names its tool in natural language (reason-first
+— small models select tools better in prose than as constrained JSON), then
+`complete_json` fills only that tool's arguments against its schema, so the tool
+name is always one we recognise and the args are always shaped right.
 
 It is a Pattern, so it streams the same StreamEvents the API and UI already
 render. Each reasoning step is a `status` event; the final answer is `token`s
@@ -60,15 +60,22 @@ async def run_and_collect(req: ChatRequest) -> dict:
     return {"answer": "".join(answer_parts).strip(), "steps": steps}
 
 
-DECISION_SCHEMA = {
+# The synthetic `finish` action ends the run; its args are filled like any tool.
+FINISH_SCHEMA = {
     "type": "object",
-    "properties": {
-        "thought": {"type": "string", "description": "brief reasoning about the next step"},
-        "action": {"type": "string", "description": "a tool name, or 'finish'"},
-        "action_input": {"type": "object", "description": "arguments for the action"},
-    },
-    "required": ["thought", "action", "action_input"],
+    "properties": {"answer": {"type": "string", "description": "your final answer to the user"}},
+    "required": ["answer"],
 }
+
+
+def _action_schemas(allowed: list[str]) -> dict[str, dict]:
+    """Map every selectable action name → its arg JSON Schema (for `decide`)."""
+    schemas = {"finish": FINISH_SCHEMA}
+    for name in allowed:
+        t = tools.get(name)
+        if t:
+            schemas[name] = t.input_schema
+    return schemas
 
 
 def _tool_catalog(allowed: list[str]) -> str:
@@ -88,10 +95,8 @@ def _tool_catalog(allowed: list[str]) -> str:
 def _instruction(goal: str, catalog: str) -> str:
     return (
         "You are an autonomous agent that completes a task by choosing one tool at a time.\n"
-        "Think step by step. On each turn output a single decision: a short `thought`, "
-        "the `action` to take (a tool name or 'finish'), and `action_input` for it.\n"
-        "Only use a tool listed below; its action_input must match the tool's input schema.\n"
-        "When the task is complete, use action 'finish' with your answer.\n\n"
+        "Think step by step, then pick exactly one tool from the list below (or 'finish').\n"
+        "Only use a tool listed here. When the task is complete, choose 'finish'.\n\n"
         f"Available tools:\n{catalog}\n\n"
         f"Task:\n{goal}"
     )
@@ -116,6 +121,7 @@ class AgentPattern(base.Pattern):
         started = time.monotonic()
 
         catalog = _tool_catalog(allowed)
+        schemas = _action_schemas(allowed)
         instruction = _instruction(goal, catalog)
         if workspace is not None:
             instruction += (
@@ -131,13 +137,9 @@ class AgentPattern(base.Pattern):
                 return
             yield StreamEvent("status", "agent", data={"phase": "thinking", "step": step})
             try:
-                decision = await structured.complete_json(
-                    req.model_id, instruction,
-                    input_data={"history": scratchpad},
-                    output_schema=DECISION_SCHEMA,
-                    # Writing code into action_input JSON trips small models on
-                    # escaping; give the decision a few extra repair attempts.
-                    max_retries=4,
+                # Reason-first: pick the tool in prose, then schema-fill its args.
+                decision = await structured.decide(
+                    req.model_id, instruction, scratchpad, schemas,
                 )
             except Exception as exc:
                 yield StreamEvent("error", "agent", text=f"agent could not decide: {exc}")

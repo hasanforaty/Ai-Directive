@@ -2,7 +2,7 @@
 covers: .github/dependabot.yml, scripts/setup.sh, docker-compose.yml, backend/pyproject.toml, frontend/package.json
 directive: When you add/upgrade a dependency or an external service, update the
            tables here in the same change. Keep version pins + their reasons current.
-last-verified: 2026-06-24
+last-verified: 2026-06-25
 -->
 
 # Dependency maintenance
@@ -40,6 +40,7 @@ refreshes the lockfile); commit both. The next clone gets it automatically.
 |---|---|---|
 | `langfuse` (backend) | `>=2.60,<3` | LiteLLM's classic `success_callback=["langfuse"]` path targets Langfuse **v2**. v3 needs the OpenTelemetry integration — a separate, larger change. Self-host server must match (`langfuse/langfuse:2`). Also: Langfuse was acquired by ClickHouse (Jan 2026) — watch for roadmap shifts. |
 | `litellm` (backend) | `>=1.55` (currently 1.89.2) | The single gateway to every model + the callback seam. Test chat/council after any major bump. |
+| `json-repair` (backend) | `>=0.30` (currently 0.61) | Last-resort repair in `structured._extract_json` for small-model JSON breakage (trailing commas, single quotes, Python literals, truncation). Pure-Python, no transitive deps. Safe to bump. |
 
 ## External services
 

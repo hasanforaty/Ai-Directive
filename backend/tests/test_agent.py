@@ -11,7 +11,7 @@ from app.patterns.base import ChatRequest
 
 
 def _script(decisions):
-    """Make a fake structured.complete_json that returns scripted decisions."""
+    """Make a fake structured.decide that returns scripted decisions."""
     state = {"i": 0}
 
     async def fake(*a, **k):
@@ -31,7 +31,7 @@ async def _collect(req):
 async def test_agent_runs_tool_then_finishes(monkeypatch):
     ws = Path(tempfile.mkdtemp())
     (ws / "a.txt").write_text("hi")
-    monkeypatch.setattr(structured, "complete_json", _script([
+    monkeypatch.setattr(structured, "decide", _script([
         {"thought": "list", "action": "list_dir", "action_input": {"path": "."}},
         {"thought": "done", "action": "finish", "action_input": {"answer": "found 1 file"}},
     ]))
@@ -46,7 +46,7 @@ async def test_agent_runs_tool_then_finishes(monkeypatch):
 
 
 async def test_agent_rejects_unknown_tool_and_continues(monkeypatch):
-    monkeypatch.setattr(structured, "complete_json", _script([
+    monkeypatch.setattr(structured, "decide", _script([
         {"thought": "?", "action": "nonexistent", "action_input": {}},
         {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
     ]))
@@ -60,7 +60,7 @@ async def test_agent_rejects_unknown_tool_and_continues(monkeypatch):
 
 async def test_agent_step_cap_errors(monkeypatch):
     # Never finishes -> should hit the step cap and emit an error.
-    monkeypatch.setattr(structured, "complete_json", _script(
+    monkeypatch.setattr(structured, "decide", _script(
         [{"thought": "loop", "action": "list_dir", "action_input": {"path": "."}}] * 10))
     req = ChatRequest(messages=[], model_id="ollama/dummy",
                       options={"goal": "x", "tools": ["list_dir"], "max_steps": 3})
