@@ -25,7 +25,7 @@ import json_repair
 import litellm
 from jsonschema import ValidationError, validate
 
-from . import registry
+from . import registry, security
 
 
 def image_to_url(src: str) -> str:
@@ -179,17 +179,23 @@ async def decide(
     arguments. An unknown/empty action is returned verbatim so the caller's
     recovery path handles it; an arg-fill that can't be made valid degrades to
     `{}` (the caller validates and feeds the error back).
+
+    Past tool observations are shown to the model through `security`'s
+    spotlighting envelope so a poisoned tool result can't hijack the next
+    decision (tool-output prompt injection).
     """
     valid = set(schemas)
+    history = security.render_scratchpad(scratchpad)
     system = (
         "You are an autonomous agent that solves a task one tool at a time.\n"
         "Think briefly about the single best next step. Then, on the FINAL line, "
         "name the one tool to use exactly as:\nAction: <tool_name>\n"
-        "Use a tool from the allowed list, or 'finish' when the task is done."
+        "Use a tool from the allowed list, or 'finish' when the task is done.\n\n"
+        + security.UNTRUSTED_TOOL_DIRECTIVE
     )
     user = instruction
-    if scratchpad:
-        user += "\n\nWork so far:\n" + json.dumps(scratchpad, indent=2, default=str)
+    if history:
+        user += "\n\n" + history + "\n\n" + security.CLOSING_REMINDER
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     params = registry.resolve(model_id)
 
@@ -201,13 +207,15 @@ async def decide(
     if not schema or not schema.get("properties"):
         return {"thought": thought, "action": action, "action_input": {}}
 
-    arg_instruction = (
-        f"You chose the tool '{action}'. Your reasoning:\n{thought}\n\n"
-        f"Produce ONLY the JSON arguments for '{action}', matching its schema."
-    )
+    # Arg-fill: the chosen tool's args may depend on what earlier observations
+    # contained (a path, an id), so include the spotlighted history + directive.
+    arg_instruction = f"You chose the tool '{action}'. Your reasoning:\n{thought}\n\n"
+    if history:
+        arg_instruction = f"{security.UNTRUSTED_TOOL_DIRECTIVE}\n\n{arg_instruction}{history}\n\n"
+    arg_instruction += f"Produce ONLY the JSON arguments for '{action}', matching its schema."
     try:
         action_input = await complete_json(
-            model_id, arg_instruction, {"history": scratchpad}, schema, max_retries=max_retries,
+            model_id, arg_instruction, None, schema, max_retries=max_retries,
         )
     except ValueError:
         action_input = {}     # caller validates → feeds the error back as an observation
