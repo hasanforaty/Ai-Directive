@@ -69,6 +69,7 @@ in `index.css`.
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsPage` | full settings page for Ollama host, encrypted cloud API-key management, and MCP server management; key values are write-only and never echoed back |
+| `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |
 
 ## Conventions
 - New page = add to the `View` union + `PAGES` in `NavRail.tsx`, render it in

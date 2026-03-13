@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, Conversation, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -48,6 +48,10 @@ async function streamSSE(
 export const api = {
   async models(): Promise<Model[]> {
     return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
+  },
+
+  async diagnostics(): Promise<Diagnostics> {
+    return json<Diagnostics>(await fetch('/api/diagnostics'))
   },
 
   async tools(): Promise<ToolSpec[]> {

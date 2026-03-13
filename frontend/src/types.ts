@@ -68,6 +68,30 @@ export interface Settings {
   secrets_key_env: string
 }
 
+/** A one-click fix the UI can apply (e.g. repoint Ollama host in Docker). */
+export interface DiagnosticFix {
+  kind: 'set_ollama_host'
+  host: string
+  label: string
+}
+
+export interface DiagnosticCheck {
+  id: string
+  level: 'ok' | 'warn' | 'error'
+  title: string
+  detail: string
+  fix: string | null
+  fix_action: DiagnosticFix | null
+}
+
+export interface Diagnostics {
+  ok: boolean
+  running_in_docker: boolean
+  ollama: { host: string; reachable: boolean; model_count: number }
+  cloud: { available_model_count: number }
+  checks: DiagnosticCheck[]
+}
+
 export interface ToolSpec {
   name: string
   description: string

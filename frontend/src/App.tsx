@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
+import { FirstRunBanner } from './components/FirstRunBanner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import {
@@ -180,7 +181,9 @@ export default function App() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="flex h-full w-full overflow-hidden">
+    <div className="flex h-full w-full flex-col overflow-hidden">
+      <FirstRunBanner onFixed={() => { void refreshModels() }} />
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <NavRail
         view={view}
         onNavigate={navigate}
@@ -275,6 +278,7 @@ export default function App() {
           </main>
         </div>
       )}
+      </div>
       </div>
 
       <Toaster />

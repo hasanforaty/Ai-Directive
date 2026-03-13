@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -133,6 +133,19 @@ path confinement (can't escape the workspace), and approve-mode gating of
 mutating tools (human checkpoint before any write/exec). Practical guidance: for
 autonomous, injection-exposed runs prefer a capable model and/or approve mode;
 never rely on the prompt alone.
+
+## diagnostics.py — first-run readiness
+`collect()` answers "why can't I chat yet?" for the **blank model list** — the #1
+first-run support topic across local-AI tools. It returns
+`{ok, running_in_docker, ollama, cloud, checks[]}` where `ok` is True iff at
+least one model (local or cloud) is usable, and each check is
+`{id, level: ok|warn|error, title, detail, fix?, fix_action?}`. `fix_action` is
+a machine-actionable one-click fix; today the only kind is `set_ollama_host` —
+emitted when the app `running_in_docker()` but is pointed at `localhost` (the
+container itself), suggesting `http://host.docker.internal:11434`. `GET
+/api/diagnostics` is a thin wrapper; the UI's first-run banner consumes it and
+can apply `set_ollama_host` via `PUT /api/settings`. `running_in_docker()` checks
+`AIDIR_IN_DOCKER` or `/.dockerenv`.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,
