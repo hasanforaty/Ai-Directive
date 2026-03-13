@@ -105,5 +105,12 @@ your lane and isolate your checkout:
 - **Isolate with a git worktree + branch**, don't share the main working tree:
   `git worktree add ../ai-directive-<topic> -b <area>/<topic>`. Implement there,
   commit there, and let the owner merge. Don't push or merge to `main` unasked.
+- **Clean up a worktree once its branch is merged.** A worktree is a temporary,
+  isolated checkout — it has no further value after its commits land on `main`,
+  and a stale one pins its branch, duplicates the repo on disk, and clutters
+  `git worktree list`. After a merge, run `git worktree remove
+  ../ai-directive-<topic> && git branch -d <area>/<topic>` (verify the worktree
+  is clean first — `git worktree remove` refuses one with uncommitted changes).
+  Do **not** remove a worktree whose work is unmerged or uncommitted.
 - **Stage only the files in your lane.** Never stage another lane's edits or the
   gitignored planning files (`PROJECT_PLAN.md`, `RESEARCH_FINDINGS.md`).
