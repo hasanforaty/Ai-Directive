@@ -2,8 +2,17 @@
 
 Ask a model for JSON that conforms to a schema, then validate it and, on
 failure, retry with the validation error fed back. This is what makes small
-local models usable for workflows and (later) agent tool calls: the plumbing is
+local models usable for workflows and agent tool calls: the plumbing is
 guaranteed valid even when the model is imperfect.
+
+Two entry points:
+  * `complete_json` — get one schema-valid JSON value (workflow steps, council
+    verdicts, planner output, and the agent's final *argument* fill).
+  * `decide` — the agent's per-turn choice. **Reason-first**: the model reasons
+    and names its tool in natural language (small models pick tools better in
+    prose than when forced to emit a whole decision as constrained JSON), then
+    `complete_json` fills *only* that tool's arguments against its schema. This
+    is the research-backed split — constrain the arg-fill, not the reasoning.
 """
 
 import base64
@@ -12,6 +21,7 @@ import mimetypes
 import re
 from pathlib import Path
 
+import json_repair
 import litellm
 from jsonschema import ValidationError, validate
 
@@ -43,7 +53,7 @@ def user_content(text: str, images: list[str] | None):
 
 
 def _extract_json(text: str):
-    """Pull a JSON value out of a model response (tolerant of fences/prose)."""
+    """Pull a JSON value out of a model response (tolerant of fences/prose/breakage)."""
     text = text.strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
     if fence:
@@ -52,12 +62,23 @@ def _extract_json(text: str):
         return json.loads(text)
     except Exception:
         pass
-    # fall back to the outermost {...} or [...]
+    # Narrow to the outermost {...} or [...] and try strict parse again.
+    candidate = text
     for open_c, close_c in (("{", "}"), ("[", "]")):
         i, j = text.find(open_c), text.rfind(close_c)
         if i != -1 and j > i:
-            return json.loads(text[i:j + 1])
-    raise ValueError("no JSON found in response")
+            candidate = text[i:j + 1]
+            try:
+                return json.loads(candidate)
+            except Exception:
+                break
+    # Last resort: repair the common small-model breakage (trailing commas,
+    # single quotes, Python literals, truncated/unterminated structures) instead
+    # of failing the whole turn. json_repair returns "" when nothing is parseable.
+    repaired = json_repair.loads(candidate)
+    if repaired == "":
+        raise ValueError("no JSON found in response")
+    return repaired
 
 
 async def complete_json(
@@ -110,3 +131,84 @@ async def complete_json(
         messages.append({"role": "user", "content": f"That was invalid: {last_err}. Output only corrected JSON."})
 
     raise ValueError(f"model did not produce valid JSON after {max_retries + 1} attempts: {last_err}")
+
+
+# --- reason-first tool selection (the agent's per-turn decision) -------------
+
+_ACTION_RE = re.compile(r"action\s*:\s*[`'\"]?([a-zA-Z_][a-zA-Z0-9_]*)", re.IGNORECASE)
+
+
+def _parse_action(text: str, valid: set[str]) -> tuple[str, str]:
+    """Pull (thought, action) out of a free-form ReAct response.
+
+    Prefer an explicit `Action: <tool>` line (use the LAST one — models often
+    restate it after reasoning). Fall back to the first valid tool name that
+    appears anywhere. Returns action="" when nothing recognisable is found so
+    the agent loop's existing unknown-tool recovery can handle it. The thought
+    is the reasoning with any trailing `Action:` line stripped.
+    """
+    action = ""
+    matches = _ACTION_RE.findall(text)
+    for cand in reversed(matches):           # last stated action wins
+        if cand in valid:
+            action = cand
+            break
+    if not action:                            # no explicit/valid Action line
+        for name in valid:
+            if re.search(rf"\b{re.escape(name)}\b", text):
+                action = name
+                break
+    thought = _ACTION_RE.sub("", text).strip() or text.strip()
+    return thought, action
+
+
+async def decide(
+    model_id: str,
+    instruction: str,
+    scratchpad: list[dict],
+    schemas: dict[str, dict],
+    max_retries: int = 2,
+) -> dict:
+    """Pick the next agent action reason-first, then fill its args schema-constrained.
+
+    `schemas` maps every selectable action name (tools + `finish`) to its JSON
+    Schema. Returns `{thought, action, action_input}` — the same shape the agent
+    loop consumes. Phase 1 reasons + names a tool in natural language (NOT
+    JSON-constrained — that selection is more reliable in prose for small
+    models); phase 2 reuses `complete_json` to fill ONLY the chosen tool's
+    arguments. An unknown/empty action is returned verbatim so the caller's
+    recovery path handles it; an arg-fill that can't be made valid degrades to
+    `{}` (the caller validates and feeds the error back).
+    """
+    valid = set(schemas)
+    system = (
+        "You are an autonomous agent that solves a task one tool at a time.\n"
+        "Think briefly about the single best next step. Then, on the FINAL line, "
+        "name the one tool to use exactly as:\nAction: <tool_name>\n"
+        "Use a tool from the allowed list, or 'finish' when the task is done."
+    )
+    user = instruction
+    if scratchpad:
+        user += "\n\nWork so far:\n" + json.dumps(scratchpad, indent=2, default=str)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    params = registry.resolve(model_id)
+
+    resp = await litellm.acompletion(messages=messages, stream=False, timeout=180, **params)
+    text = resp.choices[0].message.content or ""
+    thought, action = _parse_action(text, valid)
+
+    schema = schemas.get(action)
+    if not schema or not schema.get("properties"):
+        return {"thought": thought, "action": action, "action_input": {}}
+
+    arg_instruction = (
+        f"You chose the tool '{action}'. Your reasoning:\n{thought}\n\n"
+        f"Produce ONLY the JSON arguments for '{action}', matching its schema."
+    )
+    try:
+        action_input = await complete_json(
+            model_id, arg_instruction, {"history": scratchpad}, schema, max_retries=max_retries,
+        )
+    except ValueError:
+        action_input = {}     # caller validates → feeds the error back as an observation
+    return {"thought": thought, "action": action, "action_input": action_input}
