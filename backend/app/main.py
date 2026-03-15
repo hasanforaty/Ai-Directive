@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, mcp_client, observability, registry, secret_store, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, mcp_client, observability, registry, secret_store, structured, tools, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -164,6 +164,12 @@ class ApprovalBody(BaseModel):
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True, "ollama_reachable": await ollama.is_reachable()}
+
+
+@app.get("/api/diagnostics")
+async def get_diagnostics() -> dict:
+    """First-run diagnostics: can the user chat, and if not, how to fix it."""
+    return await diagnostics.collect()
 
 
 @app.get("/api/models")
