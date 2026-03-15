@@ -80,3 +80,26 @@ def test_group_and_team_are_phase2_and_dont_switch():
 def test_unknown_command_continues():
     s = commands.Session(model_id="m")
     assert commands.handle_command("/bogus", s, _console()) is True
+
+
+# --- repl completer (autocomplete menu) --------------------------------------
+
+def test_completer_suggests_commands_with_meta():
+    from prompt_toolkit.document import Document
+    from aidir.repl import _Completer
+
+    comps = list(_Completer([]).get_completions(Document("/he"), None))
+    texts = [c.text for c in comps]
+    assert "/help" in texts                                  # /he → /help
+    help_c = next(c for c in comps if c.text == "/help")
+    assert help_c.display_meta_text                          # description shown in the menu
+    assert help_c.start_position == -3                       # replaces the typed "/he"
+
+
+def test_completer_completes_model_after_slash_model():
+    from prompt_toolkit.document import Document
+    from aidir.repl import _Completer
+
+    comps = list(_Completer(["ollama/qwen", "openai/gpt-4o"]).get_completions(
+        Document("/model gpt"), None))
+    assert any(c.text == "openai/gpt-4o" for c in comps)

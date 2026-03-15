@@ -33,7 +33,8 @@ class _Completer(Completer):
         if stripped.startswith("/") and " " not in stripped:
             for c in commands.COMMANDS:
                 if c.startswith(stripped):
-                    yield Completion(c, start_position=-len(stripped))
+                    yield Completion(c, start_position=-len(stripped),
+                                     display_meta=commands.COMMAND_META.get(c, ""))
             return
         if stripped.startswith("/model "):
             prefix = stripped[len("/model "):]
@@ -92,6 +93,7 @@ def run() -> None:
     pt = PromptSession(
         history=FileHistory(str(_HISTORY)),
         completer=_Completer([m["id"] for m in models]),
+        complete_while_typing=True,        # pop the menu as you type (e.g. /he → /help)
         enable_open_in_editor=True,
         enable_history_search=True,
     )

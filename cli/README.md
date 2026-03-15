@@ -29,7 +29,8 @@ aidir            # or: aidir chat
 
 Drops you into a streaming chat. Type a message; the reply renders as live
 markdown. `@path` inlines a file. `Ctrl-C` cancels a reply, `Ctrl-D` quits.
-Slash commands:
+Type `/` and a menu of commands pops up as you type (arrow keys to pick, Enter to
+accept). Slash commands:
 
 ```text
 /model [name]     pick the active model (tab-completes)
