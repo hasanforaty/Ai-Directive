@@ -13,13 +13,12 @@ from pathlib import Path
 
 from . import backend
 
-# pattern_id values the REPL can drive via /single, /council (Phase 1).
-# /group and /team need the Phase-2 plumbing (participants / agent poll loop).
-_PATTERNS = {"/single": "single_chat", "/council": "council"}
-_PHASE2 = {"/group", "/team"}
+# Chat patterns set by /single, /council, /group (applied to typed messages).
+_PATTERNS = {"/single": "single_chat", "/council": "council", "/group": "group_chat"}
 
 COMMANDS = [
-    "/help", "/model", "/models", "/single", "/council", "/group", "/team",
+    "/help", "/model", "/models", "/single", "/council", "/group",
+    "/agent", "/team", "/mode", "/workspace", "/tools",
     "/panel", "/members", "/status", "/clear", "/quit", "/exit",
 ]
 
@@ -30,11 +29,15 @@ COMMAND_META = {
     "/models": "list available models",
     "/single": "one model answers",
     "/council": "many models + a judge",
-    "/group": "(arrives in Phase 2)",
-    "/team": "(arrives in Phase 2)",
-    "/panel": "choose council members + judge",
-    "/members": "choose council members + judge",
-    "/status": "show current model / pattern / panel",
+    "/group": "models converse in turn",
+    "/agent": "run an agent on a goal (tools + approval)",
+    "/team": "run the planner→coder→reviewer team on a goal",
+    "/mode": "agent approval mode: auto | approve",
+    "/workspace": "agent sandbox workspace: on | off",
+    "/tools": "choose which tools the agent may use",
+    "/panel": "choose council/group members (+ judge)",
+    "/members": "choose council/group members (+ judge)",
+    "/status": "show current model / pattern / agent config",
     "/clear": "forget the conversation so far",
     "/quit": "leave",
     "/exit": "leave",
@@ -47,10 +50,14 @@ _AT = re.compile(r"@([\w./~-]+)")
 class Session:
     """Everything the REPL remembers across turns."""
     model_id: str
-    pattern: str = "single_chat"          # single_chat | council
-    members: list[str] = field(default_factory=list)
+    pattern: str = "single_chat"          # single_chat | council | group_chat
+    members: list[str] = field(default_factory=list)   # council/group panel
     judge: str | None = None
     messages: list[dict] = field(default_factory=list)
+    # agent config (for /agent and /team)
+    agent_mode: str = "approve"           # approve | auto
+    workspace: bool = False               # sandboxed build/run workspace
+    tools: list[str] = field(default_factory=list)     # [] → backend default set
 
 
 def expand_files(text: str) -> tuple[str, list[str]]:
@@ -88,12 +95,18 @@ def handle_command(line: str, session: Session, console) -> bool:
         _set_model(arg, session, console)
     elif cmd in _PATTERNS:
         session.pattern = _PATTERNS[cmd]
-        if session.pattern == "council" and not session.members:
+        if session.pattern in ("council", "group_chat") and not session.members:
             configure_panel(session, console)
         console.print(f"[dim]pattern → {session.pattern}[/]")
-    elif cmd in _PHASE2:
-        console.print(f"[yellow]{cmd[1:]} arrives in CLI Phase 2[/] "
-                      "(needs the group/agent plumbing). Use /single or /council for now.")
+    elif cmd in ("/agent", "/team"):
+        from . import agent
+        agent.run_agent(arg, session, console, team=(cmd == "/team"))
+    elif cmd == "/mode":
+        _set_mode(arg, session, console)
+    elif cmd == "/workspace":
+        _set_workspace(arg, session, console)
+    elif cmd == "/tools":
+        configure_tools(session, console)
     elif cmd in ("/panel", "/members"):
         configure_panel(session, console)
     elif cmd == "/status":
@@ -106,17 +119,54 @@ def handle_command(line: str, session: Session, console) -> bool:
     return True
 
 
+def _set_mode(arg: str, session: Session, console) -> None:
+    if arg not in ("auto", "approve"):
+        console.print("[yellow]usage:[/] /mode auto | approve   "
+                      "[dim](approve gates writes/commands; auto runs free in the sandbox)[/]")
+        return
+    session.agent_mode = arg
+    console.print(f"[dim]agent mode → {arg}[/]")
+
+
+def _set_workspace(arg: str, session: Session, console) -> None:
+    if arg not in ("on", "off"):
+        console.print("[yellow]usage:[/] /workspace on | off   "
+                      "[dim](on = sandboxed folder the agent can write/run in)[/]")
+        return
+    session.workspace = arg == "on"
+    console.print(f"[dim]agent workspace → {arg}[/]")
+
+
+def configure_tools(session: Session, console) -> None:
+    """Interactively choose which tools the agent may use (builtin + MCP)."""
+    try:
+        specs = backend.list_tools()
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
+        return
+    names = [t["name"] for t in specs]
+    chosen = _pick_many("Agent tools:", [{"id": n} for n in names], session.tools or names)
+    session.tools = chosen
+    console.print(f"[dim]agent tools → {', '.join(session.tools) or '(backend default)'}[/]")
+
+
 def _help(console) -> None:
     console.print(
-        "[bold]Commands[/]\n"
-        "  /model [name]     set the active model (no name → pick from a list)\n"
-        "  /models           list available models\n"
-        "  /single /council  switch how your next message is answered\n"
-        "  /panel /members   choose council members + judge\n"
-        "  /status           show the current model, pattern, panel\n"
-        "  /clear            forget the conversation so far\n"
-        "  /help  /quit      this help · leave\n"
-        "[dim]Type a message to chat. @path includes a file. Ctrl-C cancels a reply.[/]")
+        "[bold]Chat[/]\n"
+        "  /model [name]        set the active model (no name → pick from a list)\n"
+        "  /models              list available models\n"
+        "  /single /council /group   how your next message is answered\n"
+        "  /panel /members      choose council/group members (+ judge)\n"
+        "[bold]Agent[/]\n"
+        "  /agent <goal>        run an agent (tools + step-by-step approval)\n"
+        "  /team <goal>         run the planner→coder→reviewer team\n"
+        "  /mode auto|approve   approve gates writes/commands; auto runs free\n"
+        "  /workspace on|off    give the agent a sandboxed build/run folder\n"
+        "  /tools               choose which tools the agent may use\n"
+        "[bold]Session[/]\n"
+        "  /status   show config    ·   /clear   forget conversation\n"
+        "  /help     this help      ·   /quit    leave\n"
+        "[dim]Type a message to chat. @path includes a file. Ctrl-C cancels a reply/run.[/]")
 
 
 def _list_models(console) -> None:
@@ -151,7 +201,7 @@ def configure_panel(session: Session, console) -> None:
         console.print(f"[red]{exc}[/]")
         return
     ids = [m["id"] for m in models]
-    chosen = _pick_many("Council members:", models, session.members or ids[:3])
+    chosen = _pick_many("Members:", models, session.members or ids[:3])
     if not chosen:
         chosen = ids[:3]
     session.members = chosen
@@ -161,11 +211,14 @@ def configure_panel(session: Session, console) -> None:
 
 def _status(session: Session, console) -> None:
     console.print(
-        f"[bold]model[/]   {session.model_id}\n"
-        f"[bold]pattern[/] {session.pattern}\n"
-        f"[bold]panel[/]   {', '.join(session.members) or '(default: first 3 local)'}\n"
-        f"[bold]judge[/]   {session.judge or '(default: active model)'}\n"
-        f"[bold]turns[/]   {len(session.messages)}")
+        f"[bold]model[/]      {session.model_id}\n"
+        f"[bold]pattern[/]    {session.pattern}\n"
+        f"[bold]panel[/]      {', '.join(session.members) or '(default: first 3 local)'}\n"
+        f"[bold]judge[/]      {session.judge or '(default: active model)'}\n"
+        f"[bold]agent[/]      mode={session.agent_mode} · "
+        f"workspace={'on' if session.workspace else 'off'} · "
+        f"tools={', '.join(session.tools) or '(backend default)'}\n"
+        f"[bold]turns[/]      {len(session.messages)}")
 
 
 # --- questionary pickers (lazy import so the module stays dependency-light) ---

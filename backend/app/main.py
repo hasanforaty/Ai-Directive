@@ -136,8 +136,9 @@ class CompleteBody(BaseModel):
     messages: list[dict]
     model_id: str
     pattern_id: str = "single_chat"
-    members: list[str] | None = None
-    judge: str | None = None
+    members: list[str] | None = None      # council panel
+    judge: str | None = None              # council judge
+    participants: list[str] | None = None  # group_chat speakers
 
 
 class AgentRunBody(BaseModel):
@@ -865,7 +866,8 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     req = ChatRequest(
         messages=body.messages,
         model_id=body.model_id,
-        options={"members": body.members, "judge": body.judge},
+        options={"members": body.members, "judge": body.judge,
+                 "participants": body.participants},
     )
 
     async def event_stream() -> AsyncIterator[str]:

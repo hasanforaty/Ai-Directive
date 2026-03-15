@@ -22,10 +22,12 @@ _MEMBER_COLORS = ["cyan", "yellow", "blue", "magenta", "green", "bright_cyan"]
 def render_stream(events, pattern: str, console: Console = console) -> tuple[str, bool]:
     """Consume the SSE event iterator, render it live, return (final_text, canceled).
 
-    `final_text` is the judge's answer for council, else the single model's. The
-    caller stores it as the assistant turn (unless canceled via Ctrl-C).
+    `final_text` is the judge's answer for council, the joined transcript for a
+    group chat, else the single model's. The caller stores it as the assistant
+    turn (unless canceled via Ctrl-C). Council and group both render as per-source
+    colored panels; only council has a judge.
     """
-    is_council = pattern == "council"
+    is_multi = pattern in ("council", "group_chat")
     by_source: dict[str, str] = {}
     errors: dict[str, str] = {}
     order: list[str] = []
@@ -36,7 +38,7 @@ def render_stream(events, pattern: str, console: Console = console) -> tuple[str
         return _MEMBER_COLORS[idx % len(_MEMBER_COLORS)]
 
     def view():
-        if not is_council:
+        if not is_multi:
             text = errors.get(_only(by_source)) or _only_text(by_source)
             return Markdown(text or "…")
         blocks = []
@@ -72,8 +74,11 @@ def render_stream(events, pattern: str, console: Console = console) -> tuple[str
 
     if canceled:
         console.print("[dim]— canceled —[/]")
-    if is_council and judge_id:
+    if pattern == "council" and judge_id:
         return by_source.get(judge_id, ""), canceled
+    if pattern == "group_chat":
+        transcript = "\n\n".join(f"{src}: {text}" for src, text in by_source.items() if text)
+        return transcript, canceled
     return _only_text(by_source), canceled
 
 

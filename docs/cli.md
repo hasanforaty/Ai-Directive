@@ -19,13 +19,17 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
 - **`render.py`** — `render_stream(events, pattern)` drives a `rich.Live`: single
-  chat is one streaming `Markdown`; **council** renders each member's answer in
-  its own colored `Panel` with the judge below (the per-`source` attribution the
-  backend already emits). Returns `(final_text, canceled)`.
+  chat is one streaming `Markdown`; **council** and **group** render each speaker's
+  answer in its own colored `Panel` (council adds a judge below) — the per-`source`
+  attribution the backend emits. Returns `(final_text, canceled)`.
 - **`commands.py`** — the `Session` dataclass + slash-command dispatch
   (`handle_command`), `@file` expansion (`expand_files`), and questionary-backed
-  pickers (`configure_panel`, model select). Kept free of prompt-toolkit so it's
-  pure and unit-tested.
+  pickers (`configure_panel`, `configure_tools`, model select). Kept free of
+  prompt-toolkit so it's pure and unit-tested.
+- **`agent.py`** — runs an agent in the terminal: `POST /api/agent/run`, then
+  polls `GET /api/agent/{sid}` and prints the growing `steps[]` append-only.
+  Pauses on `await_approval` to ask (yes / no / always-allow-this-tool) and
+  `POST …/approve`; Ctrl-C → `POST …/cancel`. Used by `/agent` and `/team`.
 - **`repl.py`** — the prompt-toolkit `PromptSession` loop + completer
   (`/commands` with `COMMAND_META` descriptions, model ids after `/model `,
   `@paths`). `complete_while_typing=True` pops the menu as you type (e.g. `/he`
@@ -41,19 +45,30 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   (`parse_edits`), shown as colored diffs (`show_diff`), applied atomically
   (`apply_edit`) after a **git checkpoint** (`git_checkpoint`). Safe-by-default.
 
-## REPL (Phase 1)
+## REPL
 Launch with `aidir`. Type a message to chat; the reply streams as live markdown.
-`@path` inlines a file into the message. `Ctrl-C` cancels the current reply (not
-the app); `Ctrl-D` quits. History persists in `~/.aidir_history`; `$EDITOR` opens
-via `Ctrl-X Ctrl-E`. Slash commands (all map to existing endpoints — no new
+`@path` inlines a file. `Ctrl-C` cancels the current reply/run (not the app);
+`Ctrl-D` quits. History persists in `~/.aidir_history`; `$EDITOR` opens via
+`Ctrl-X Ctrl-E`. Slash commands (all map to existing endpoints — no new
 orchestration):
-- `/model [name]` — set the active model (no name → questionary picker; tab-completes).
+
+Chat:
+- `/model [name]` — set the active model (no name → picker; tab-completes).
 - `/models` — list available models.
-- `/single`, `/council` — how the next message is answered. **`/group`, `/team`
-  are Phase 2** (need the `participants` field / agent poll loop) and don't switch yet.
-- `/panel` (`/members`) — choose council members, then the judge (persisted in the session).
-- `/status` — show model · pattern · panel · judge · turn count.
-- `/clear` — drop the conversation buffer. `/help`, `/quit`.
+- `/single`, `/council`, `/group` — how the next message is answered (group =
+  models converse in turn, via `CompleteBody.participants`).
+- `/panel` (`/members`) — choose council/group members, then the judge.
+
+Agent (Phase 2):
+- `/agent <goal>` — run a ReAct agent: tools + step-by-step approval. Steps print
+  as `▸ n action(args) — status` with thought/observation; sub-agents render inline.
+- `/team <goal>` — run the planner→coder→reviewer team (forces a workspace).
+- `/mode auto|approve` — `approve` pauses before each mutating tool (yes / no /
+  always-allow-this-tool); `auto` runs free (safe because the agent is sandboxed).
+- `/workspace on|off` — give the agent a sandboxed build/run folder (write/run tools).
+- `/tools` — pick which tools the agent may use (builtin + MCP, from `GET /api/tools`).
+
+Session: `/status` (model · pattern · panel · agent config) · `/clear` · `/help` · `/quit`.
 
 ## Conventions
 The CLI must not reimplement orchestration — route everything through the backend

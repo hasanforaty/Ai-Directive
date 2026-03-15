@@ -60,6 +60,7 @@ def stream_events(
     pattern_id: str = "single_chat",
     members: list[str] | None = None,
     judge: str | None = None,
+    participants: list[str] | None = None,
 ) -> Iterator[dict]:
     """Yield parsed SSE event dicts from `POST /api/complete`.
 
@@ -72,6 +73,8 @@ def stream_events(
         body["members"] = members
     if judge:
         body["judge"] = judge
+    if participants:
+        body["participants"] = participants
     try:
         with httpx.stream(
             "POST", f"{API}/api/complete", json=body,
@@ -83,3 +86,37 @@ def stream_events(
                     yield json.loads(line[6:])
     except httpx.HTTPError as exc:
         raise BackendError(f"request failed: {exc}") from exc
+
+
+# --- agent (poll-based: run, poll, approve, cancel) --------------------------
+
+def _post(path: str, body: dict | None = None) -> dict:
+    try:
+        r = httpx.post(f"{API}{path}", json=body or {}, timeout=30)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise BackendError(f"request failed: {exc}") from exc
+
+
+def start_agent(body: dict) -> dict:
+    """POST /api/agent/run — returns the new session row (with `id`, `status`)."""
+    return _post("/api/agent/run", body)
+
+
+def get_agent(sid: int) -> dict:
+    """GET /api/agent/{sid} — the session row with the growing `steps[]`."""
+    return get_json(f"/api/agent/{sid}")
+
+
+def approve_agent(sid: int, approved: bool) -> None:
+    _post(f"/api/agent/{sid}/approve", {"approved": approved})
+
+
+def cancel_agent(sid: int) -> None:
+    _post(f"/api/agent/{sid}/cancel")
+
+
+def list_tools() -> list[dict]:
+    """GET /api/tools — builtin + MCP tools, for the agent tool picker."""
+    return get_json("/api/tools")["tools"]
