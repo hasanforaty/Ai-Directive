@@ -103,3 +103,48 @@ def test_completer_completes_model_after_slash_model():
     comps = list(_Completer(["ollama/qwen", "openai/gpt-4o"]).get_completions(
         Document("/model gpt"), None))
     assert any(c.text == "openai/gpt-4o" for c in comps)
+
+
+# --- agent config commands ---------------------------------------------------
+
+def test_mode_and_workspace_commands():
+    s = commands.Session(model_id="m")
+    commands.handle_command("/mode auto", s, _console())
+    assert s.agent_mode == "auto"
+    commands.handle_command("/mode bogus", s, _console())     # invalid → unchanged
+    assert s.agent_mode == "auto"
+    commands.handle_command("/workspace on", s, _console())
+    assert s.workspace is True
+
+
+def test_group_switches_pattern_when_members_set():
+    s = commands.Session(model_id="m", members=["a", "b"])    # preset → no picker
+    commands.handle_command("/group", s, _console())
+    assert s.pattern == "group_chat"
+
+
+# --- agent rendering helpers (pure) ------------------------------------------
+
+def test_args_preview_for_common_tools():
+    from aidir import agent
+    assert "ls" in agent._args_preview("run_command", {"command": "ls -la"})
+    prev = agent._args_preview("write_file", {"path": "a.py", "content": "x\ny\n"})
+    assert "a.py" in prev and "2 lines" in prev
+
+
+def test_obs_text_surfaces_error_and_stdout():
+    from aidir import agent
+    assert "error: boom" in agent._obs_text({"error": "boom"})
+    assert "stdout: hi" in agent._obs_text({"stdout": "hi"})
+
+
+def test_render_new_prints_each_step_once():
+    from aidir import agent
+    console = Console(file=io.StringIO(), force_terminal=False, width=120)
+    shown: dict = {}
+    steps = [{"step": 1, "action": "read_file", "action_input": {"path": "x"},
+              "status": "done", "thought": "peek", "observation": {"content": "data"}}]
+    agent._render_new(steps, shown, console)
+    agent._render_new(steps, shown, console)                  # idempotent on re-poll
+    out = console.file.getvalue()
+    assert out.count("read_file") == 1

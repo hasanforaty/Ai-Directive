@@ -64,11 +64,14 @@ def _prompt(session: commands.Session) -> HTML:
 def _send(line: str, session: commands.Session) -> None:
     body, _files = commands.expand_files(line)
     session.messages.append({"role": "user", "content": body})
-    members = session.members or None
-    judge = session.judge or None
+    is_council = session.pattern == "council"
+    is_group = session.pattern == "group_chat"
+    members = session.members or None if is_council else None
+    judge = session.judge or None if is_council else None
+    participants = session.members or None if is_group else None
     try:
         events = backend.stream_events(
-            session.messages, session.model_id, session.pattern, members, judge)
+            session.messages, session.model_id, session.pattern, members, judge, participants)
         final, canceled = render.render_stream(events, session.pattern)
     except backend.BackendError as exc:
         render.console.print(f"[red]{exc}[/]")
