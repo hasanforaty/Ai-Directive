@@ -27,7 +27,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   pickers (`configure_panel`, model select). Kept free of prompt-toolkit so it's
   pure and unit-tested.
 - **`repl.py`** — the prompt-toolkit `PromptSession` loop + completer
-  (`/commands`, model ids after `/model `, `@paths`). Input and streaming are
+  (`/commands` with `COMMAND_META` descriptions, model ids after `/model `,
+  `@paths`). `complete_while_typing=True` pops the menu as you type (e.g. `/he`
+  → `/help`); arrow keys select, Enter accepts. Input and streaming are
   sequential, so the loop is plain synchronous code.
 - **`main.py`** — Typer app: the one-shot commands plus the REPL entrypoint.
 

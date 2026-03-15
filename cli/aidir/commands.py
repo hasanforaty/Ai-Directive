@@ -23,6 +23,23 @@ COMMANDS = [
     "/panel", "/members", "/status", "/clear", "/quit", "/exit",
 ]
 
+# Short descriptions shown beside each command in the autocomplete menu.
+COMMAND_META = {
+    "/help": "show commands",
+    "/model": "set the active model",
+    "/models": "list available models",
+    "/single": "one model answers",
+    "/council": "many models + a judge",
+    "/group": "(arrives in Phase 2)",
+    "/team": "(arrives in Phase 2)",
+    "/panel": "choose council members + judge",
+    "/members": "choose council members + judge",
+    "/status": "show current model / pattern / panel",
+    "/clear": "forget the conversation so far",
+    "/quit": "leave",
+    "/exit": "leave",
+}
+
 _AT = re.compile(r"@([\w./~-]+)")
 
 
