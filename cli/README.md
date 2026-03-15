@@ -9,15 +9,20 @@ git-checkpointed** — never applied blind.
 The app backend must be running (`./dev.sh` or the backend on `:8000`).
 
 ```bash
-# install once as a global command
-uv tool install /path/to/Ai-Directive/cli
-#   → gives you `aidir` everywhere
+# install once as a global command you can run from any directory
+uv tool install --editable /path/to/Ai-Directive/cli
+#   → gives you `aidir` everywhere (--editable = code changes apply, no reinstall)
 
-# or run without installing
+# if the shell can't find `aidir` afterwards, add uv's bin dir to PATH:
+uv tool update-shell        # then restart the shell
+
+# or run without installing (from the cli/ dir)
 cd /path/to/Ai-Directive/cli && uv run aidir ...
 ```
 
-Point at a non-default backend with `AIDIR_API=http://host:8000`.
+Update or remove the global command later with `uv tool upgrade aidir-cli` /
+`uv tool uninstall aidir-cli`. Point at a non-default backend with
+`AIDIR_API=http://host:8000`.
 
 ## Use
 
