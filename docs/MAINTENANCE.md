@@ -41,6 +41,8 @@ refreshes the lockfile); commit both. The next clone gets it automatically.
 | `langfuse` (backend) | `>=2.60,<3` | LiteLLM's classic `success_callback=["langfuse"]` path targets Langfuse **v2**. v3 needs the OpenTelemetry integration — a separate, larger change. Self-host server must match (`langfuse/langfuse:2`). Also: Langfuse was acquired by ClickHouse (Jan 2026) — watch for roadmap shifts. |
 | `litellm` (backend) | `>=1.55` (currently 1.89.2) | The single gateway to every model + the callback seam. Test chat/council after any major bump. |
 | `json-repair` (backend) | `>=0.30` (currently 0.61) | Last-resort repair in `structured._extract_json` for small-model JSON breakage (trailing commas, single quotes, Python literals, truncation). Pure-Python, no transitive deps. Safe to bump. |
+| `prompt-toolkit` (cli) | `>=3.0` | The REPL substrate (`cli/aidir/repl.py`): line editing, history, completion. **License: BSD-3-Clause** (not MIT/Apache) — permissive and compatible with this project's Apache-2.0; recorded here because it's the one non-MIT/Apache dependency. Same lib Aider uses. |
+| `questionary` (cli) | `>=2.0` | Interactive pickers for `/model` and `/panel` (council members + judge). MIT, built on prompt-toolkit. |
 
 ## External services
 

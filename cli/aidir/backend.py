@@ -1,0 +1,85 @@
+"""HTTP layer for the aidir CLI — the single place that talks to the backend.
+
+The REPL, the one-shot commands, and the tests all go through here. Functions
+raise `BackendError` (never call sys.exit) so the interactive REPL can show a
+message and keep running; the one-shot Typer commands catch it and exit.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Iterator
+
+import httpx
+
+API = os.getenv("AIDIR_API", "http://localhost:8000").rstrip("/")
+
+
+class BackendError(Exception):
+    """The backend is unreachable or returned an error — recoverable in the REPL."""
+
+
+def get_json(path: str) -> dict:
+    try:
+        r = httpx.get(f"{API}{path}", timeout=10)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise BackendError(f"cannot reach backend at {API} ({exc})") from exc
+
+
+def get_models() -> list[dict]:
+    return get_json("/api/models")["models"]
+
+
+def available_models() -> list[dict]:
+    return [m for m in get_models() if m.get("available")]
+
+
+def resolve_model(name: str | None, models: list[dict] | None = None) -> str:
+    """Pick a model id: exact/suffix/label match for `name`, else first local.
+
+    Pure when `models` is supplied (used by tests); otherwise fetches them.
+    """
+    models = models if models is not None else available_models()
+    if not models:
+        raise BackendError("no usable models — start Ollama or add an API key")
+    if name:
+        for m in models:
+            if name in (m["id"], m["label"]) or m["id"].endswith(name):
+                return m["id"]
+        raise BackendError(f"model '{name}' not found / not available")
+    local = [m for m in models if m["type"] == "local"]
+    return (local or models)[0]["id"]
+
+
+def stream_events(
+    messages: list[dict],
+    model_id: str,
+    pattern_id: str = "single_chat",
+    members: list[str] | None = None,
+    judge: str | None = None,
+) -> Iterator[dict]:
+    """Yield parsed SSE event dicts from `POST /api/complete`.
+
+    Fast connect timeout so a dead backend fails quickly; no read timeout so long
+    generations stream freely. The caller may raise `KeyboardInterrupt` to cancel
+    mid-stream — the `with` block closes the connection cleanly.
+    """
+    body: dict = {"messages": messages, "model_id": model_id, "pattern_id": pattern_id}
+    if members:
+        body["members"] = members
+    if judge:
+        body["judge"] = judge
+    try:
+        with httpx.stream(
+            "POST", f"{API}/api/complete", json=body,
+            timeout=httpx.Timeout(10.0, read=None),
+        ) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if line.startswith("data: "):
+                    yield json.loads(line[6:])
+    except httpx.HTTPError as exc:
+        raise BackendError(f"request failed: {exc}") from exc
