@@ -14,20 +14,19 @@ Flags: --council, --model ID, --judge ID, --yes (skip confirm)
 from __future__ import annotations
 
 import difflib
-import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import httpx
 import typer
 from rich.console import Console
 from rich.panel import Panel
 
-API = os.getenv("AIDIR_API", "http://localhost:8000").rstrip("/")
+from . import backend
+
+API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
 console = Console()
 
@@ -43,36 +42,32 @@ EDIT_SYSTEM = (
 )
 
 
-# --- backend ---------------------------------------------------------------
+# --- backend (one-shot commands; the REPL uses backend.py directly) ----------
+
+def _exit_on_error(exc: backend.BackendError):
+    console.print(f"[red]{exc}.[/] Is the app running?")
+    raise typer.Exit(1)
+
 
 def _get(path: str) -> dict:
     try:
-        r = httpx.get(f"{API}{path}", timeout=10)
-        r.raise_for_status()
-        return r.json()
-    except Exception as exc:
-        console.print(f"[red]Cannot reach backend at {API} ({exc}).[/] Is the app running?")
-        raise typer.Exit(1)
+        return backend.get_json(path)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
 
 
 def available_models() -> list[dict]:
-    return [m for m in _get("/api/models")["models"] if m.get("available")]
+    try:
+        return backend.available_models()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
 
 
 def resolve_model(model: str | None) -> str:
-    models = available_models()
-    if not models:
-        console.print("[red]No usable models.[/] Start Ollama or add an API key.")
-        raise typer.Exit(1)
-    if model:
-        for m in models:
-            if m["id"] == model or m["id"].endswith(model) or m["label"] == model:
-                return m["id"]
-        console.print(f"[red]Model '{model}' not found / not available.[/]")
-        raise typer.Exit(1)
-    # default: first local, else first available
-    local = [m for m in models if m["type"] == "local"]
-    return (local or models)[0]["id"]
+    try:
+        return backend.resolve_model(model)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
 
 
 def stream_complete(messages: list[dict], model_id: str, council: bool,
@@ -80,35 +75,28 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
                     live: bool) -> str:
     """POST /api/complete; return the final (judge for council) text.
 
-    If live, print the streaming answer to the terminal as it arrives.
+    If live, print the streaming answer to the terminal as it arrives. (Used by
+    the one-shot `ask`/`edit` commands; the REPL streams via render.py instead.)
     """
-    body = {"messages": messages, "model_id": model_id,
-            "pattern_id": "council" if council else "single_chat"}
-    if council:
-        mem = members or [m["id"] for m in available_models() if m["type"] == "local"][:3]
-        body["members"] = mem
-        body["judge"] = judge or model_id
-    by_source: dict[str, str] = {}
+    pattern = "council" if council else "single_chat"
+    mem = members or ([m["id"] for m in available_models() if m["type"] == "local"][:3]
+                      if council else None)
     final_source = "judge" if council else model_id
+    by_source: dict[str, str] = {}
     try:
-        with httpx.stream("POST", f"{API}/api/complete", json=body, timeout=None) as r:
-            r.raise_for_status()
-            for line in r.iter_lines():
-                if not line.startswith("data: "):
-                    continue
-                ev = json.loads(line[6:])
-                if ev["type"] == "token":
-                    by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
-                    if live and ev["source"] == final_source:
-                        sys.stdout.write(ev["text"]); sys.stdout.flush()
-                elif ev["type"] == "status" and council and live:
-                    phase = ev.get("data", {}).get("phase")
-                    if phase == "judge":
-                        sys.stdout.write("\n\n— judge —\n"); sys.stdout.flush()
-                elif ev["type"] == "error":
-                    console.print(f"\n[red]error ({ev['source']}):[/] {ev['text']}")
-    except Exception as exc:
-        console.print(f"[red]Request failed:[/] {exc}")
+        for ev in backend.stream_events(messages, model_id, pattern, mem,
+                                        judge or (model_id if council else None)):
+            if ev["type"] == "token":
+                by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
+                if live and ev["source"] == final_source:
+                    sys.stdout.write(ev["text"]); sys.stdout.flush()
+            elif ev["type"] == "status" and council and live:
+                if (ev.get("data") or {}).get("phase") == "judge":
+                    sys.stdout.write("\n\n— judge —\n"); sys.stdout.flush()
+            elif ev["type"] == "error":
+                console.print(f"\n[red]error ({ev['source']}):[/] {ev['text']}")
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
         raise typer.Exit(1)
     if live:
         sys.stdout.write("\n")
@@ -301,6 +289,21 @@ def edit(
 
     console.print(f"[green]Applied {applied} change(s) to {len(changed)} file(s).[/]")
     console.print(f"[dim]Review: git diff   ·   Undo: {undo}[/]")
+
+
+@app.callback(invoke_without_command=True)
+def _entry(ctx: typer.Context) -> None:
+    """Run the interactive REPL when called with no subcommand."""
+    if ctx.invoked_subcommand is None:
+        from . import repl
+        repl.run()
+
+
+@app.command()
+def chat() -> None:
+    """Start the interactive REPL (streaming chat, council, slash-commands)."""
+    from . import repl
+    repl.run()
 
 
 def main() -> None:

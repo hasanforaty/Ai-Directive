@@ -21,6 +21,28 @@ Point at a non-default backend with `AIDIR_API=http://host:8000`.
 
 ## Use
 
+### Interactive REPL (default)
+
+```bash
+aidir            # or: aidir chat
+```
+
+Drops you into a streaming chat. Type a message; the reply renders as live
+markdown. `@path` inlines a file. `Ctrl-C` cancels a reply, `Ctrl-D` quits.
+Slash commands:
+
+```text
+/model [name]     pick the active model (tab-completes)
+/single /council  how the next message is answered (council = many models + judge)
+/panel            choose council members + judge
+/status           show the current model / pattern / panel
+/clear  /help  /quit
+```
+
+(`/group` and `/team` arrive in Phase 2.) History persists in `~/.aidir_history`.
+
+### One-shot commands (scripting)
+
 ```bash
 aidir models                              # list available models
 
