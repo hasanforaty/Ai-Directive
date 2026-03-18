@@ -64,6 +64,8 @@ Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
 `web_search` + `web_fetch` (read-only network, via `web.py` — SSRF-guarded,
 size-capped, timeout'd; **not** in the default tool set, so an agent only gets
 web access when the user selects it). See [core.md](core.md) → `web.py`.
+`rag_search` (read-only retrieval over ingested documents, via `rag.py` —
+returns passages with their source for citation; also opt-in, not a default).
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so

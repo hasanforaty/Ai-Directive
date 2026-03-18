@@ -129,6 +129,21 @@ def init_db() -> None:
                 source      TEXT,           -- 'seed' | 'user'
                 created_at  REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS rag_documents (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                title       TEXT NOT NULL,
+                source      TEXT,           -- url / file path / 'text'
+                created_at  REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS rag_chunks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+                ordinal     INTEGER NOT NULL,   -- chunk index within the document
+                text        TEXT NOT NULL,
+                embedding   TEXT NOT NULL,      -- JSON float array (cosine KNN in Python)
+                dims        INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
             """
         )
         # Migrations: add newer columns to a pre-existing conversations table.
@@ -627,3 +642,55 @@ def create_schema(name: str, schema: dict) -> dict:
 def delete_schema(sid: int) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM schemas WHERE id = ?", (sid,))
+
+
+# --- RAG documents + chunks -------------------------------------------------
+
+def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]]) -> dict:
+    """Insert a document and its (text, embedding) chunks in one transaction.
+
+    Returns ingestion observability counts: {id, chunks, dims}.
+    """
+    dims = len(chunks[0][1]) if chunks else 0
+    with _cursor() as cur:
+        cur.execute("INSERT INTO rag_documents(title, source, created_at) VALUES(?, ?, ?)",
+                    (title, source, time.time()))
+        doc_id = cur.lastrowid
+        cur.executemany(
+            "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
+            [(doc_id, i, text, json.dumps(vec), len(vec)) for i, (text, vec) in enumerate(chunks)],
+        )
+    return {"id": doc_id, "chunks": len(chunks), "dims": dims}
+
+
+def list_rag_documents() -> list[dict]:
+    """Documents with their chunk counts (ingestion observability)."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT d.id, d.title, d.source, d.created_at, "
+            "COUNT(c.id) AS chunks, COALESCE(MAX(c.dims), 0) AS dims "
+            "FROM rag_documents d LEFT JOIN rag_chunks c ON c.doc_id = d.id "
+            "GROUP BY d.id ORDER BY d.id DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def all_rag_chunks() -> list[dict]:
+    """Every chunk with its embedding, for in-Python cosine KNN."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, "
+            "d.title, d.source FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["embedding"] = json.loads(d["embedding"])
+        out.append(d)
+    return out
+
+
+def delete_rag_document(doc_id: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM rag_chunks WHERE doc_id = ?", (doc_id,))
+        cur.execute("DELETE FROM rag_documents WHERE id = ?", (doc_id,))

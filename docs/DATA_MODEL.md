@@ -75,3 +75,12 @@ treats it the same way. If multi-agent needs parent/child links, add a
 The persistent, user-editable model list for the "Add AI" page. Seeded once from
 `catalog.CATALOG`; `source` is `seed` | `user`. Columns mirror a catalog entry
 (name, label, params, size_gb, min_ram_gb, family, tags JSON, description).
+
+### rag_documents / rag_chunks
+The RAG corpus (see `rag.py`). `rag_documents(id, title, source, created_at)` is
+one ingested document; `rag_chunks(id, doc_id→documents, ordinal, text,
+embedding, dims)` holds its overlapping text chunks, each with its embedding as a
+**JSON float array** in `embedding` (vectors live in the existing SQLite — no
+second datastore). Retrieval loads chunks and ranks by cosine in Python; the
+sqlite-vec scale path would replace the `embedding` column with a vec0 virtual
+table. `delete_rag_document` removes a doc and its chunks.

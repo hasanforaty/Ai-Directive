@@ -30,6 +30,17 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+# --- RAG (retrieval over your documents) ------------------------------------
+# Ollama embedding model (pull once: `ollama pull nomic-embed-text`). Vectors are
+# stored in the existing SQLite; retrieval is cosine KNN in Python (local scale).
+RAG_EMBED_MODEL = os.getenv("AIDIR_RAG_EMBED_MODEL", "nomic-embed-text")
+RAG_EMBED_TIMEOUT = float(os.getenv("AIDIR_RAG_EMBED_TIMEOUT", "60"))
+# Chunking: ~chars per chunk and overlap between consecutive chunks.
+RAG_CHUNK_CHARS = int(os.getenv("AIDIR_RAG_CHUNK_CHARS", "1200"))
+RAG_CHUNK_OVERLAP = int(os.getenv("AIDIR_RAG_CHUNK_OVERLAP", "150"))
+# Default number of chunks a retrieve returns.
+RAG_TOP_K = int(os.getenv("AIDIR_RAG_TOP_K", "5"))
+
 # --- web access (search + fetch tools) --------------------------------------
 # Self-hosted SearXNG endpoint for web_search (no third-party key). Empty → the
 # search tool reports "not configured". Run `docker compose --profile search up`

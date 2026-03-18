@@ -1,0 +1,86 @@
+"""RAG spine — chunking, ingest counts, cosine retrieval ranking, tool wiring.
+
+Hermetic: a deterministic fake embedder replaces the Ollama call, so these run
+without a model or network. (Live end-to-end is verified separately.)"""
+
+import pytest
+
+from app import config, db, embeddings, rag, tools
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db(tmp_path, monkeypatch):
+    """Point the DB at a temp file so tests don't touch the real app.db.
+
+    `db._connect` resolves the module-global `DB_PATH`, so patching it there
+    redirects every connection while keeping the real row factory + pragmas.
+    """
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "rag_test.db")
+    db.init_db()
+
+
+def _fake_embedder(monkeypatch):
+    """Embed by keyword presence → deterministic, no network.
+
+    Vector dims: [has 'cat', has 'dog', has 'finance']. Cosine then ranks by
+    topical overlap, which is enough to assert ordering.
+    """
+    def fake_embed(texts):
+        out = []
+        for t in texts:
+            low = t.lower()
+            out.append([
+                1.0 if "cat" in low else 0.0,
+                1.0 if "dog" in low else 0.0,
+                1.0 if "finance" in low else 0.0,
+            ])
+        return out
+    monkeypatch.setattr(embeddings, "embed", fake_embed)
+    monkeypatch.setattr(embeddings, "embed_one", lambda t: fake_embed([t])[0])
+
+
+# --- chunking ---------------------------------------------------------------
+
+def test_chunk_short_text_is_one_chunk():
+    assert rag.chunk_text("hello world") == ["hello world"]
+
+
+def test_chunk_long_text_overlaps_and_covers(monkeypatch):
+    text = "\n\n".join(f"Paragraph {i} with some words." for i in range(40))
+    chunks = rag.chunk_text(text, size=200, overlap=40)
+    assert len(chunks) > 1
+    assert "Paragraph 0" in chunks[0] and "Paragraph 39" in chunks[-1]
+
+
+# --- ingest + retrieve ------------------------------------------------------
+
+def test_ingest_returns_observability_counts(monkeypatch):
+    _fake_embedder(monkeypatch)
+    res = rag.ingest("Pets", "All about the cat.\n\nAlso the dog.", source="text")
+    assert res["title"] == "Pets"
+    assert res["chunks"] >= 1
+    assert res["dims"] == 3
+    docs = db.list_rag_documents()
+    assert docs[0]["chunks"] == res["chunks"]      # listing reflects ingest
+
+
+def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("Cats", "The cat sat on the mat.", source="a")
+    rag.ingest("Money", "Quarterly finance report.", source="b")
+    hits = rag.retrieve("tell me about the cat", k=2)
+    assert hits[0]["title"] == "Cats"              # most similar first
+    assert hits[0]["score"] >= hits[-1]["score"]
+    assert "source" in hits[0] and "text" in hits[0]   # citation info present
+
+
+def test_retrieve_empty_when_nothing_ingested(monkeypatch):
+    _fake_embedder(monkeypatch)
+    assert rag.retrieve("anything") == []
+
+
+# --- tool wiring ------------------------------------------------------------
+
+def test_rag_search_tool_registered():
+    assert tools.get("rag_search") is not None
+    assert tools.get("rag_search").mutates is False

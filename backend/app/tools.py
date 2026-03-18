@@ -288,6 +288,28 @@ register(Tool(
 ))
 
 
+def _rag_search(params: dict, ctx: ToolContext) -> dict:
+    from . import rag  # lazy: avoids importing embeddings/db at module load
+    return {"results": rag.retrieve(params["query"], params.get("k"))}
+
+
+register(Tool(
+    name="rag_search",
+    description="Search your ingested documents and return the most relevant "
+                "passages with their source — use to answer from your own files, "
+                "and cite the returned title/source.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "what to look up"},
+            "k": {"type": "integer", "description": "how many passages (default 5)"},
+        },
+        "required": ["query"],
+    },
+    run=_rag_search,
+))
+
+
 def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
     # delegate is control-flow: the agent loop intercepts it and spawns a
     # sub-agent. It must never reach a worker context (e.g. a workflow step).

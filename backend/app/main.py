@@ -156,6 +156,18 @@ class McpToggleBody(BaseModel):
     enabled: bool
 
 
+class RagIngestBody(BaseModel):
+    """Ingest a document into RAG: provide `text`, or a `url` to fetch first."""
+    title: str | None = None
+    text: str | None = None
+    url: str | None = None
+
+
+class RagSearchBody(BaseModel):
+    query: str
+    k: int | None = None
+
+
 class ApprovalBody(BaseModel):
     approved: bool = True
 
@@ -187,6 +199,51 @@ async def patterns() -> dict:
 async def list_tools_endpoint() -> dict:
     """All registered tools (builtin + discovered MCP), for the agent-run picker."""
     return {"tools": tools.list_specs()}
+
+
+# --- RAG (retrieval over your documents) ------------------------------------
+
+@app.get("/api/rag/documents")
+async def rag_documents() -> dict:
+    """List ingested documents with chunk counts (ingestion observability)."""
+    return {"documents": db.list_rag_documents()}
+
+
+@app.post("/api/rag/documents")
+async def rag_ingest(body: RagIngestBody) -> dict:
+    """Ingest a document from raw `text` or a fetched `url`. Returns counts."""
+    from . import rag, web, embeddings
+    title, text, source = body.title, body.text, "text"
+    if body.url:
+        try:
+            page = web.fetch(body.url)
+        except web.WebError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        text = page["text"]
+        title = title or page.get("title") or body.url
+        source = body.url
+    if not text or not text.strip():
+        raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
+    try:
+        return rag.ingest(title or "untitled", text, source)
+    except embeddings.EmbeddingError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/api/rag/search")
+async def rag_search(body: RagSearchBody) -> dict:
+    """Retrieve the most relevant chunks for a query (each with its source)."""
+    from . import rag, embeddings
+    try:
+        return {"results": rag.retrieve(body.query, body.k)}
+    except embeddings.EmbeddingError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.delete("/api/rag/documents/{doc_id}")
+async def rag_delete(doc_id: int) -> dict:
+    db.delete_rag_document(doc_id)
+    return {"ok": True}
 
 
 @app.get("/api/mcp/servers")
