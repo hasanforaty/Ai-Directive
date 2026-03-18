@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -161,6 +161,27 @@ hard `WEB_TIMEOUT` stops slow/hostile pages hanging a turn. Config knobs
 (`config.py`): `SEARXNG_URL`, `WEB_ENABLED` (master off-switch), `WEB_TIMEOUT`,
 `WEB_FETCH_MAX_BYTES`, `WEB_FETCH_MAX_CHARS`. The web tools are **not** in the
 agent's default tool set — they're opt-in via the tool picker.
+
+## embeddings.py — the vector half of RAG
+`embed(texts) -> list[vector]` / `embed_one(text)` via the **Ollama** embeddings
+endpoint (`config.RAG_EMBED_MODEL`, default `nomic-embed-text` — `ollama pull` it
+once). Pluggable: swap the provider (e.g. fastembed) behind `embed()` without
+touching `rag.py`. Raises `EmbeddingError` (model missing / daemon down) with an
+actionable message → endpoints surface it as HTTP 503.
+
+## rag.py — retrieval over your documents (with citations)
+`chunk_text(text)` makes overlapping character windows (prefers paragraph/sentence
+breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `ingest(title, text, source)`
+chunks → embeds → stores via `db.create_rag_document`, returning ingestion
+observability counts `{title, id, chunks, dims}`. `retrieve(query, k)` embeds the
+query and ranks chunks by **cosine similarity in plain Python** (no numpy/second
+datastore — fine for local single-user scale), returning
+`[{doc_id, title, source, ordinal, text, score}]` so answers can cite the source.
+Scale path (documented, isolated to this module): swap cosine for `sqlite-vec`
+KNN and add lexical/BM25 for hybrid search. Exposed as the read-only `rag_search`
+tool and the `/api/rag/*` endpoints; URL ingest reuses `web.fetch` (SSRF-safe).
+Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
+`RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,

@@ -25,6 +25,10 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
+| GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
+| POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; 503 if the embed model isn't installed |
+| POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
+| DELETE | `/api/rag/documents/{id}` | remove a doc + its chunks |
 
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
