@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
+import { RagPage } from './components/RagPage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -197,6 +198,8 @@ export default function App() {
         <WorkflowsPage />
       ) : view === 'agent' ? (
         <AgentPage />
+      ) : view === 'knowledge' ? (
+        <RagPage />
       ) : view === 'settings' ? (
         <SettingsPage onSaved={() => { void refreshModels() }} />
       ) : (

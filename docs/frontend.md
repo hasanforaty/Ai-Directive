@@ -53,7 +53,7 @@ in `index.css`.
 ## Components
 | Component | Role |
 |---|---|
-| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/models/settings) |
+| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/settings) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, and exports the current conversation to Markdown |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
@@ -69,6 +69,7 @@ in `index.css`.
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsPage` | full settings page for Ollama host, encrypted cloud API-key management, and MCP server management; key values are write-only and never echoed back |
+| `RagPage` | the "Knowledge" page (`/api/rag/*` via `api.ragDocuments/ragIngest/ragSearch/ragDelete`): ingest a document from pasted text or a URL, list documents with chunk/dim counts (ingestion observability), delete, and a retrieval test box showing matched passages with their source + score (citations). The same corpus is reachable by agents via the `rag_search` tool |
 | `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |
 
 ## Conventions
