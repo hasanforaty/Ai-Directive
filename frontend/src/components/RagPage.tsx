@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react'
+import { BookOpen, FileText, Link2, Loader2, Plus, Search, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '../api'
+import type { RagDocument, RagHit } from '../types'
+import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+
+/**
+ * Knowledge page — ingest documents (text or URL) into RAG and test retrieval.
+ * Consumes the /api/rag/* endpoints; retrieved passages show their source so the
+ * citation trail is visible. Agents can use the same corpus via the rag_search tool.
+ */
+export function RagPage() {
+  const [docs, setDocs] = useState<RagDocument[]>([])
+  const [mode, setMode] = useState<'text' | 'url'>('text')
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState('')
+  const [url, setUrl] = useState('')
+  const [ingesting, setIngesting] = useState(false)
+
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<RagHit[] | null>(null)
+  const [searching, setSearching] = useState(false)
+
+  async function refresh() {
+    try { setDocs(await api.ragDocuments()) } catch (e) { toast.error((e as Error).message) }
+  }
+  useEffect(() => { void refresh() }, [])
+
+  async function ingest() {
+    const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined }
+                                : { text: text.trim(), title: title.trim() || undefined }
+    if ((mode === 'url' && !body.url) || (mode === 'text' && !body.text)) return
+    setIngesting(true)
+    try {
+      const r = await api.ragIngest(body)
+      toast.success(`Ingested “${r.title}” — ${r.chunks} chunk${r.chunks === 1 ? '' : 's'}`)
+      setText(''); setUrl(''); setTitle('')
+      await refresh()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setIngesting(false)
+    }
+  }
+
+  async function runSearch() {
+    if (!query.trim()) return
+    setSearching(true)
+    try { setHits(await api.ragSearch(query.trim())) }
+    catch (e) { toast.error((e as Error).message) }
+    finally { setSearching(false) }
+  }
+
+  async function remove(id: number) {
+    try { await api.ragDelete(id); await refresh() } catch (e) { toast.error((e as Error).message) }
+  }
+
+  return (
+    <main className="h-full min-w-0 flex-1 overflow-y-auto px-7 py-6 [scrollbar-gutter:stable] max-lg:p-4">
+      <div className="mb-6">
+        <h1 className="text-xl font-semibold">Knowledge</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Add documents, then retrieve cited passages. Agents can search the same
+          corpus with the <code className="text-foreground">rag_search</code> tool.
+        </p>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        {/* Ingest */}
+        <section className="rounded-xl border border-border bg-card p-4">
+          <div className="mb-4 flex items-center gap-2">
+            <Plus className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Add a document</h2>
+          </div>
+          <div className="mb-3 flex gap-1">
+            {(['text', 'url'] as const).map((m) => (
+              <Button
+                key={m}
+                size="sm"
+                variant={mode === m ? 'default' : 'outline'}
+                onClick={() => setMode(m)}
+                className="gap-1.5"
+              >
+                {m === 'text' ? <FileText className="size-3.5" /> : <Link2 className="size-3.5" />}
+                {m === 'text' ? 'Paste text' : 'From URL'}
+              </Button>
+            ))}
+          </div>
+          <Input
+            className="mb-2"
+            placeholder="Title (optional)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {mode === 'text' ? (
+            <Textarea
+              className="mb-3 min-h-[160px]"
+              placeholder="Paste the document text…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          ) : (
+            <Input
+              className="mb-3"
+              placeholder="https://example.com/article"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          )}
+          <Button onClick={() => void ingest()} disabled={ingesting} className="gap-1.5">
+            {ingesting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+            {ingesting ? 'Ingesting…' : 'Ingest'}
+          </Button>
+        </section>
+
+        {/* Search */}
+        <section className="rounded-xl border border-border bg-card p-4">
+          <div className="mb-4 flex items-center gap-2">
+            <Search className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Test retrieval</h2>
+          </div>
+          <div className="mb-3 flex gap-2">
+            <Input
+              placeholder="Ask something about your documents…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void runSearch() }}
+            />
+            <Button onClick={() => void runSearch()} disabled={searching} className="gap-1.5">
+              {searching ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+              Search
+            </Button>
+          </div>
+          {hits && hits.length === 0 && (
+            <p className="text-sm text-muted-foreground">No matches. Ingest some documents first.</p>
+          )}
+          <div className="flex flex-col gap-2">
+            {hits?.map((h, i) => (
+              <div key={i} className="rounded-lg border border-border bg-secondary/40 p-3">
+                <div className="mb-1 flex items-center gap-2 text-xs">
+                  <span className="font-medium text-foreground">{h.title}</span>
+                  {h.source && <span className="truncate text-muted-foreground">· {h.source}</span>}
+                  <Badge variant="outline" className="ml-auto shrink-0">score {h.score.toFixed(3)}</Badge>
+                </div>
+                <p className="line-clamp-4 text-sm text-muted-foreground">{h.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Document list */}
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-4 flex items-center gap-2">
+          <BookOpen className="size-4 text-primary" />
+          <h2 className="text-base font-semibold">Documents</h2>
+          <Badge variant="outline" className="ml-1">{docs.length}</Badge>
+        </div>
+        {docs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No documents yet — add one above.</p>
+        ) : (
+          <div className="flex flex-col divide-y divide-border">
+            {docs.map((d) => (
+              <div key={d.id} className="flex items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{d.title}</div>
+                  {d.source && d.source !== 'text' && (
+                    <div className="truncate text-xs text-muted-foreground">{d.source}</div>
+                  )}
+                </div>
+                <Badge variant="outline" className="shrink-0">
+                  {d.chunks} chunk{d.chunks === 1 ? '' : 's'} · {d.dims}d
+                </Badge>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn('size-8 shrink-0 text-muted-foreground hover:text-destructive')}
+                  aria-label={`Delete ${d.title}`}
+                  onClick={() => void remove(d.id)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}

@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -52,6 +52,26 @@ export const api = {
 
   async diagnostics(): Promise<Diagnostics> {
     return json<Diagnostics>(await fetch('/api/diagnostics'))
+  },
+
+  async ragDocuments(): Promise<RagDocument[]> {
+    return (await json<{ documents: RagDocument[] }>(await fetch('/api/rag/documents'))).documents
+  },
+
+  async ragIngest(body: { title?: string; text?: string; url?: string }): Promise<RagIngestResult> {
+    return json<RagIngestResult>(await fetch('/api/rag/documents', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+
+  async ragSearch(query: string, k?: number): Promise<RagHit[]> {
+    return (await json<{ results: RagHit[] }>(await fetch('/api/rag/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, k }),
+    }))).results
+  },
+
+  async ragDelete(id: number): Promise<void> {
+    await json<{ ok: boolean }>(await fetch(`/api/rag/documents/${id}`, { method: 'DELETE' }))
   },
 
   async tools(): Promise<ToolSpec[]> {

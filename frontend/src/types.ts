@@ -92,6 +92,31 @@ export interface Diagnostics {
   checks: DiagnosticCheck[]
 }
 
+export interface RagDocument {
+  id: number
+  title: string
+  source: string | null
+  created_at: number
+  chunks: number
+  dims: number
+}
+
+export interface RagHit {
+  doc_id: number
+  title: string
+  source: string | null
+  ordinal: number
+  text: string
+  score: number
+}
+
+export interface RagIngestResult {
+  id: number
+  title: string
+  chunks: number
+  dims: number
+}
+
 export interface ToolSpec {
   name: string
   description: string
