@@ -1,0 +1,14 @@
+# SearXNG settings for the optional `search` compose profile.
+# Inherits SearXNG's defaults; we only flip on the JSON output format that
+# AI Directive's web_search tool requests, relax the bot limiter for local use,
+# and set a local-dev secret. See docs/MAINTENANCE.md.
+use_default_settings: true
+
+server:
+  secret_key: "ai-directive-local-dev-change-me"
+  limiter: false
+
+search:
+  formats:
+    - html
+    - json

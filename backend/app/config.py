@@ -30,6 +30,19 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+# --- web access (search + fetch tools) --------------------------------------
+# Self-hosted SearXNG endpoint for web_search (no third-party key). Empty → the
+# search tool reports "not configured". Run `docker compose --profile search up`
+# or point at your own instance.
+SEARXNG_URL = os.getenv("AIDIR_SEARXNG_URL", "").rstrip("/")
+# Master off-switch for the web tools (egress control).
+WEB_ENABLED = os.getenv("AIDIR_WEB_ENABLED", "1") not in ("0", "false", "False", "")
+# Hard timeout (s) so a slow/hostile server can't hang a turn.
+WEB_TIMEOUT = float(os.getenv("AIDIR_WEB_TIMEOUT", "10"))
+# Caps so a huge page can't blow up memory / the model's context.
+WEB_FETCH_MAX_BYTES = int(os.getenv("AIDIR_WEB_FETCH_MAX_BYTES", str(2_000_000)))
+WEB_FETCH_MAX_CHARS = int(os.getenv("AIDIR_WEB_FETCH_MAX_CHARS", "20000"))
+
 # --- sandbox (Phase 4) ------------------------------------------------------
 # The container image agent code / commands run inside. Override with a custom
 # image that has your toolchain (python+node etc.). python:3.11-slim is a safe,
