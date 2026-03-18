@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import {
-  AlertTriangle, ChevronLeft, ChevronRight, Columns2, Download, File, FileImage, FileText, Loader2, Paperclip, Rows3,
-  SendHorizontal, Users, X,
+  AlertTriangle, BookOpen, ChevronLeft, ChevronRight, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
+  Paperclip, Rows3, SendHorizontal, Users, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
-import type { ChatAttachment, Conversation, Message } from '../types'
+import type { ChatAttachment, Conversation, GroundingSource, Message } from '../types'
 import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
@@ -75,6 +75,34 @@ function renderBody(role: string, modelId: string | null | undefined, content: s
 type MessageItem =
   | { kind: 'single'; message: Message; index: number; key: string }
   | { kind: 'group'; messages: { message: Message; index: number }[]; key: string }
+
+function SourcesStrip({ sources }: { sources?: GroundingSource[] }) {
+  if (!sources || sources.length === 0) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {sources.map((s, i) => {
+        if (s.kind === 'error') {
+          return (
+            <span key={i} className="inline-flex items-center gap-1 rounded-md border border-amber-900/60 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300" title={s.text}>
+              <AlertTriangle className="size-3" /> {s.title}
+            </span>
+          )
+        }
+        const Icon = s.kind === 'web' ? Globe : BookOpen
+        const label = `${s.n ? `[${s.n}] ` : ''}${s.title}`
+        const tip = s.kind === 'web' ? s.url : (s.text || s.source || '')
+        const chip = (
+          <span className="inline-flex max-w-[240px] items-center gap-1 rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground" title={tip ?? ''}>
+            <Icon className="size-3 shrink-0" /> <span className="truncate">{label}</span>
+          </span>
+        )
+        return s.kind === 'web' && s.url
+          ? <a key={i} href={s.url} target="_blank" rel="noreferrer">{chip}</a>
+          : <span key={i}>{chip}</span>
+      })}
+    </div>
+  )
+}
 
 function buildItems(messages: Message[]): MessageItem[] {
   const items: MessageItem[] = []
@@ -353,6 +381,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                   <AttachmentList attachments={m.attachments} />
                 </div>
               )}
+              <SourcesStrip sources={m.sources} />
             </div>
           )
         })}

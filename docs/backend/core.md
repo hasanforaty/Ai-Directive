@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py, grounding.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -182,6 +182,16 @@ KNN and add lexical/BM25 for hybrid search. Exposed as the read-only `rag_search
 tool and the `/api/rag/*` endpoints; URL ingest reuses `web.fetch` (SSRF-safe).
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
+
+## grounding.py — grounded chat (retrieve-then-answer)
+`gather(query, use_web, use_docs) -> (context_block, sources)` runs `rag.retrieve`
+and/or `web.search` on the question, folds the hits into a context block the model
+is told to cite by `[n]`, and returns the `sources` for the UI. A provider failure
+degrades to an `error` source (no crash). Used by `/api/chat` (single + council):
+when `use_web`/`use_docs` is set, the block is prepended to the **model's** copy of
+the latest user turn (the persisted message stays clean), a `status` event
+`{phase:"sources"}` is emitted before tokens, and the sources are stored in the
+assistant message `meta` so they reload (see `db._hydrate_message`).
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,

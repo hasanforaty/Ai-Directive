@@ -346,6 +346,8 @@ def _hydrate_message(m: dict) -> dict:
                 },
                 "judge": {"text": m.get("content", ""), "status": "done"},
             }
+        if meta and meta.get("sources"):
+            m["sources"] = meta["sources"]      # grounding sources reload with the turn
     return m
 
 

@@ -31,7 +31,10 @@ in `index.css`.
   group `participants`, and `view`. The active page maps to a pattern
   (`chat→single_chat`, `council→council`, `group→group_chat`); each page keeps
   its own conversation `kind`. `navigate()` swaps page + history. Renders
-  Models / Workflows / Agent pages directly, else the chat workspace.
+  Models / Workflows / Agent / Knowledge pages directly, else the chat workspace.
+  The chat header has **Docs/Web grounding toggles** (`useDocs`/`useWeb`) passed
+  to `streamChat` as `use_docs`/`use_web`; the `status {phase:"sources"}` event is
+  captured onto the assistant message's `sources` for the `SourcesStrip`.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
   `tools`), chat attachment upload (`uploadChatAttachment`), plus two SSE helpers:
@@ -54,7 +57,7 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/settings) |
-| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, and exports the current conversation to Markdown |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, exports the conversation to Markdown, and renders a `SourcesStrip` (doc/web citation chips) under any grounded answer |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |

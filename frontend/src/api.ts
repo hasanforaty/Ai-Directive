@@ -360,6 +360,8 @@ export const api = {
       judge?: string
       participants?: string[]
       attachments?: string[]
+      use_web?: boolean
+      use_docs?: boolean
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

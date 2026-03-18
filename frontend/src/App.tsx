@@ -8,6 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
+import { BookOpen, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
@@ -33,6 +34,8 @@ export default function App() {
   const [participants, setParticipants] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
   const [showParticipants, setShowParticipants] = useState(false)
+  const [useWeb, setUseWeb] = useState(false)
+  const [useDocs, setUseDocs] = useState(false)
   const [view, setView] = useState<View>('chat')
   const dl = useDownloads()
 
@@ -152,7 +155,9 @@ export default function App() {
       const render = () => setActive({ ...conv, messages: [...history, userMsg, structuredClone(assistant)] })
       render()
       onEvent = (ev) => {
-        if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
+        if (ev.type === 'status' && ev.data?.phase === 'sources') {
+          assistant.sources = ev.data.sources as Message['sources']
+        } else if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
         else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
         render()
@@ -161,6 +166,8 @@ export default function App() {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: pattern,
         members: pattern === 'council' ? members : undefined,
         judge: pattern === 'council' ? judge : undefined,
+        use_web: useWeb || undefined,
+        use_docs: useDocs || undefined,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -250,6 +257,26 @@ export default function App() {
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
+                  <div className="ml-auto flex gap-1">
+                    <Button
+                      size="sm"
+                      variant={useDocs ? 'default' : 'outline'}
+                      onClick={() => setUseDocs((v) => !v)}
+                      className="gap-1.5"
+                      title="Ground answers in your ingested documents"
+                    >
+                      <BookOpen className="size-3.5" /> Docs
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={useWeb ? 'default' : 'outline'}
+                      onClick={() => setUseWeb((v) => !v)}
+                      className="gap-1.5"
+                      title="Ground answers in web search results"
+                    >
+                      <Globe className="size-3.5" /> Web
+                    </Button>
+                  </div>
                 </>
               ) : view === 'group' ? (
                 <>
