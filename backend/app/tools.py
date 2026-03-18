@@ -250,6 +250,44 @@ register(Tool(
 ))
 
 
+def _web_search(params: dict, ctx: ToolContext) -> dict:
+    from . import web  # lazy: keeps tools importable without the web deps loaded
+    return {"results": web.search(params["query"], int(params.get("max_results", 5)))}
+
+
+def _web_fetch(params: dict, ctx: ToolContext) -> dict:
+    from . import web
+    return web.fetch(params["url"])
+
+
+register(Tool(
+    name="web_search",
+    description="Search the web and return a list of results (title, url, snippet). "
+                "Use to find current information, then web_fetch a result for detail.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "what to search for"},
+            "max_results": {"type": "integer", "description": "how many results (default 5)"},
+        },
+        "required": ["query"],
+    },
+    run=_web_search,
+))
+
+register(Tool(
+    name="web_fetch",
+    description="Fetch a web page by URL and return its readable text. "
+                "Only public http(s) URLs; internal/private addresses are blocked.",
+    input_schema={
+        "type": "object",
+        "properties": {"url": {"type": "string", "description": "the http(s) URL to fetch"}},
+        "required": ["url"],
+    },
+    run=_web_fetch,
+))
+
+
 def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
     # delegate is control-flow: the agent loop intercepts it and spawns a
     # sub-agent. It must never reach a worker context (e.g. a workflow step).

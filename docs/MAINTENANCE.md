@@ -51,6 +51,19 @@ refreshes the lockfile); commit both. The next clone gets it automatically.
 | **Ollama** | Host daemon (brew services) or `ollama` compose service | `brew upgrade ollama` / `docker pull ollama/ollama` | Local-model runtime. Perf env (`OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`) is set in `docker-compose.yml` and (host) via `launchctl`. Host model store: `OLLAMA_MODELS`. |
 | **Docker sandbox image** | Pulled on first agent run | `docker pull python:3.11-slim` (or your `AIDIR_SANDBOX_IMAGE`) | Confines agent-written code. |
 | **Langfuse** (optional) | `docker compose --profile observability up` | `docker pull langfuse/langfuse:2` | Tracing UI at http://localhost:3000. Seeded local-dev keys below. |
+| **SearXNG** (optional) | `docker compose --profile search up` | `docker pull searxng/searxng:latest` | Self-hosted metasearch for the `web_search` tool. Config in `searxng/settings.yml` (JSON format enabled). Then set `AIDIR_SEARXNG_URL` — `http://searxng:8080` in-compose, `http://localhost:8888` for local dev. |
+
+### Turning on web search (SearXNG)
+
+```bash
+docker compose --profile search up          # starts SearXNG on :8888
+# local dev (app outside Docker):
+echo 'AIDIR_SEARXNG_URL=http://localhost:8888' >> backend/.env
+```
+
+The `web_search`/`web_fetch` tools are opt-in per agent run (tool picker / `/tools`
+in the CLI). `web_fetch` needs no service — it's SSRF-guarded, size-capped, and
+timeout'd. Master off-switch: `AIDIR_WEB_ENABLED=0`.
 
 ### Turning on observability (Langfuse)
 

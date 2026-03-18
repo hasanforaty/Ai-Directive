@@ -60,7 +60,10 @@ touch the app's own tree (`BACKEND_DIR` — source/DB/.env/venv) or credential
 files (`.ssh`/`.aws`/`.env`/`*.pem`…). This closes a CWE-22 traversal where a
 workflow tool could read the DB or overwrite source (RCE under `--reload`).
 Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
-`list_dir`, `write_file` (mutates), `run_command` (mutates, sandbox-only).
+`list_dir`, `write_file` (mutates), `run_command` (mutates, sandbox-only),
+`web_search` + `web_fetch` (read-only network, via `web.py` — SSRF-guarded,
+size-capped, timeout'd; **not** in the default tool set, so an agent only gets
+web access when the user selects it). See [core.md](core.md) → `web.py`.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so

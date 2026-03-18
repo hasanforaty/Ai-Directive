@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py
+covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -146,6 +146,21 @@ container itself), suggesting `http://host.docker.internal:11434`. `GET
 /api/diagnostics` is a thin wrapper; the UI's first-run banner consumes it and
 can apply `set_ollama_host` via `PUT /api/settings`. `running_in_docker()` checks
 `AIDIR_IN_DOCKER` or `/.dockerenv`.
+
+## web.py — web search + SSRF-safe fetch
+Backs the `web_search` and `web_fetch` tools (registered in `tools.py`).
+`search(query, max_results)` calls a **self-hosted SearXNG** (`config.SEARXNG_URL`,
+JSON format) and returns `[{title, url, snippet}]` — the visible sources; raises
+`WebError` (surfaced to the model) when not configured. `fetch(url)` returns
+`{url, title, text, truncated}` and is guarded: `_assert_public` resolves the host
+and rejects any private/loopback/link-local/reserved/multicast address **at every
+redirect hop** (blocks SSRF to `169.254.169.254`/localhost/LAN; residual
+DNS-rebinding TOCTOU noted in code); the body is read up to `WEB_FETCH_MAX_BYTES`
+and text-extracted (BeautifulSoup for HTML) capped at `WEB_FETCH_MAX_CHARS`; a
+hard `WEB_TIMEOUT` stops slow/hostile pages hanging a turn. Config knobs
+(`config.py`): `SEARXNG_URL`, `WEB_ENABLED` (master off-switch), `WEB_TIMEOUT`,
+`WEB_FETCH_MAX_BYTES`, `WEB_FETCH_MAX_CHARS`. The web tools are **not** in the
+agent's default tool set — they're opt-in via the tool picker.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,
