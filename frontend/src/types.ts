@@ -34,6 +34,17 @@ export interface ChatAttachment {
   error?: string
 }
 
+export interface GroundingSource {
+  kind: 'doc' | 'web' | 'error'
+  n?: number
+  title: string
+  source?: string | null
+  url?: string
+  snippet?: string
+  text?: string
+  score?: number
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
@@ -41,6 +52,8 @@ export interface Message {
   attachments?: ChatAttachment[]
   // present only on a live council turn; history renders just `content`
   council?: CouncilState
+  // grounding sources (docs/web) retrieved for this answer, if any
+  sources?: GroundingSource[]
   // transient: a group-chat participant that hasn't produced tokens yet
   pending?: boolean
 }

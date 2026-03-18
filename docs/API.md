@@ -30,6 +30,11 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
 | DELETE | `/api/rag/documents/{id}` | remove a doc + its chunks |
 
+`POST /api/chat` also accepts `use_web` / `use_docs` (single + council): the backend
+retrieves context for the question, prepends a cited block to the model's input,
+emits a `status {phase:"sources", sources:[…]}` SSE event before tokens, and stores
+the sources in the assistant message `meta` (so they reload).
+
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
 |---|---|---|

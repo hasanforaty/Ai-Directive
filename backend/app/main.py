@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, mcp_client, observability, registry, secret_store, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, mcp_client, observability, registry, secret_store, structured, tools, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -129,6 +129,9 @@ class ChatBody(BaseModel):
     judge: str | None = None
     # group-chat only: the AIs in the room.
     participants: list[str] | None = None
+    # grounding: retrieve from your docs / the web before answering (single+council).
+    use_web: bool = False
+    use_docs: bool = False
 
 
 class CompleteBody(BaseModel):
@@ -1273,6 +1276,16 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     if not conv["messages"]:
         db.rename_conversation(body.conversation_id, body.content[:60])
 
+    # Grounding (single + council): retrieve from docs/web on the question and
+    # prepend a cited context block to the MODEL's copy of the latest user turn.
+    # The persisted user message stays clean; only this turn's input is augmented.
+    grounded_content = model_content
+    ground_sources: list[dict] = []
+    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council"):
+        block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs)
+        if block:
+            grounded_content = f"{block}\n\n---\n\nQuestion: {model_content}"
+
     # Build the request per pattern.
     if body.pattern_id == "group_chat" and body.participants:
         # A speaker-labeled transcript (incl. the new user message) for the room.
@@ -1295,16 +1308,20 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
         history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
         if history and history[-1]["role"] == "user":
-            history[-1] = {**history[-1], "content": structured.user_content(model_content, image_paths)}
+            history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         req = ChatRequest(messages=history, model_id=body.model_id,
                           options={"members": body.members, "judge": body.judge})
     else:
         history = await context.build(body.conversation_id, body.model_id)
         if history and history[-1]["role"] == "user":
-            history[-1] = {**history[-1], "content": structured.user_content(model_content, image_paths)}
+            history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
+        # Tell the UI what we retrieved (so it can show the sources) before tokens.
+        if ground_sources:
+            yield _sse({"type": "status", "source": "grounding", "text": "",
+                        "data": {"phase": "sources", "sources": ground_sources}})
         # Accumulate text per source so multi-source patterns (council) work too.
         by_source: dict[str, str] = {}
         async for ev in pattern.stream(req):
@@ -1333,15 +1350,19 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             (only_source, final), = by_source.items()
             final_model = only_source
 
-        # For council, also store the panel so the turn can be re-expanded later.
-        meta = None
+        # For council, also store the panel so the turn can be re-expanded later;
+        # for any grounded turn, store the sources so they reload with the message.
+        meta_obj: dict = {}
         if body.pattern_id == "council" and body.members:
-            meta = json.dumps({
+            meta_obj = {
                 "pattern": "council",
                 "memberOrder": body.members,
                 "judgeId": body.judge,
                 "members": {m: by_source.get(m, "") for m in body.members},
-            })
+            }
+        if ground_sources:
+            meta_obj["sources"] = ground_sources
+        meta = json.dumps(meta_obj) if meta_obj else None
         if final:
             db.add_message(body.conversation_id, "assistant", final, final_model, meta=meta)
 
