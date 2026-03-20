@@ -17,6 +17,12 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
   marks embedding-only encoders (family `bert`/`nomic-bert`, an `embed` in the
   name, or the configured `RAG_EMBED_MODEL`) as `chat: False` so chat selectors
   and the workflow planner skip them. RAG still embeds with them via config.
+- `list_cloud_models(api_key)` — list **Ollama Cloud** models via the OpenAI-
+  compatible `GET {OLLAMA_CLOUD_BASE}/v1/models` with the key. Returns entries
+  `{id: "ollamacloud/<name>", provider: "ollama", type: "cloud", …}`; `[]` on no
+  key or any error (never raises — must not break the model list). `registry`
+  appends these when the `ollama` key is set and routes `ollamacloud/*` to
+  ollama.com (see core.md → `resolve`).
 - `pull(name)` — async-iterates pull progress (streamed to the UI as SSE).
 - `delete(name)`, `show(name)` — uninstall / fetch metadata (used to backfill
   params/family after install).

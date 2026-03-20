@@ -23,6 +23,11 @@ const SOURCE_LABEL: Record<string, string> = {
   none: 'not set',
 }
 
+// Optional per-provider hint shown under the key field.
+const PROVIDER_HINT: Record<string, string> = {
+  ollama: 'Ollama Cloud (ollama.com) — paste your key to use hosted models, no `ollama signin` needed. Local Ollama uses the host above and needs no key.',
+}
+
 function sourceTone(source: string) {
   if (source === 'env' || source === 'encrypted' || source === 'keychain') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
   if (source === 'locked' || source === 'invalid') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
@@ -264,6 +269,9 @@ export function SettingsPage({ onSaved }: Props) {
                   <div className="min-w-0 flex-1">
                     <div className="font-medium capitalize">{provider}</div>
                     <div className="text-xs text-muted-foreground">{status.env_name}</div>
+                    {PROVIDER_HINT[provider] && (
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">{PROVIDER_HINT[provider]}</div>
+                    )}
                   </div>
                   <Badge variant="outline" className={sourceTone(status.source)}>{SOURCE_LABEL[status.source]}</Badge>
                 </div>

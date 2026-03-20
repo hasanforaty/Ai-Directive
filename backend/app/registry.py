@@ -47,13 +47,27 @@ def _cloud_models() -> list[dict]:
 
 
 async def list_models() -> list[dict]:
-    """All models, local first. Includes unavailable cloud ones (greyed out in UI)."""
+    """All models, local first. Includes unavailable cloud ones (greyed out in UI).
+
+    Ollama **Cloud** models (typed `cloud`, provider `ollama`) are listed when an
+    Ollama API key is set — so they appear without `ollama signin` or a local pull.
+    """
     local = await ollama.list_local_models()
-    return local + _cloud_models()
+    ollama_cloud: list[dict] = []
+    ollama_key = config.cloud_api_keys().get("ollama")
+    if ollama_key:
+        ollama_cloud = await ollama.list_cloud_models(ollama_key)
+    return local + ollama_cloud + _cloud_models()
 
 
 def resolve(model_id: str) -> dict:
     """Map a model id to LiteLLM acompletion kwargs."""
+    if model_id.startswith("ollamacloud/"):
+        # Ollama Cloud via the OpenAI-compatible endpoint + the Ollama API key.
+        name = model_id[len("ollamacloud/"):]
+        key = config.cloud_api_keys().get("ollama")
+        return {"model": f"openai/{name}", "api_base": config.OLLAMA_CLOUD_BASE,
+                **({"api_key": key} if key else {})}
     if model_id.startswith("ollama/"):
         name = model_id[len("ollama/"):]
         return {

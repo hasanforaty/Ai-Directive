@@ -47,6 +47,35 @@ def ollama_host() -> str:
     return db.get_setting("ollama_host", DEFAULT_OLLAMA_HOST) or DEFAULT_OLLAMA_HOST
 
 
+async def list_cloud_models(api_key: str) -> list[dict]:
+    """List Ollama **Cloud** models available to this API key (OpenAI-compatible
+    `/v1/models`). Returns [] if no key or the call fails — never raises, so it
+    can't break the model list. ids are prefixed `ollamacloud/` so `resolve`
+    routes them to ollama.com (not the local daemon); they're typed `cloud` so
+    the UI shows them apart from on-device models."""
+    if not api_key:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{config.OLLAMA_CLOUD_BASE}/models",
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        return []
+    out = []
+    for m in data.get("data", []):
+        name = m.get("id")
+        if name:
+            out.append({
+                "id": f"ollamacloud/{name}", "label": name,
+                "provider": "ollama", "type": "cloud", "available": True, "chat": True,
+            })
+    return out
+
+
 async def list_local_models() -> list[dict]:
     """Return installed Ollama models, or [] if the daemon isn't reachable."""
     host = ollama_host()
