@@ -23,6 +23,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |
 | PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
+| GET | `/api/mcp/catalog` | curated "recommended" MCP servers for one-click add, each with `installed` state |
+| POST | `/api/mcp/install` | `{key, env?}` adds a catalog server to the config (400 if a required env value is missing), resyncs → `{servers,total_tools}` |
+| DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
 | GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |

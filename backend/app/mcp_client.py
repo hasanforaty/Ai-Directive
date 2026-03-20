@@ -59,6 +59,45 @@ def load_configured_servers() -> dict[str, dict]:
     }
 
 
+def _writable_config_path() -> Path:
+    """The config file path for writes (unlike `_config_path`, returns it even when
+    the file doesn't exist yet, so a first add can create it)."""
+    raw = os.getenv("AIDIR_MCP_CONFIG", "").strip()
+    return Path(raw).expanduser() if raw else config.BACKEND_DIR / "mcp_servers.json"
+
+
+def _read_config_raw() -> dict:
+    path = _writable_config_path()
+    if path.is_file():
+        try:
+            return json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
+def add_server(name: str, cfg: dict) -> None:
+    """Write a stdio server entry into the MCP config (create the file if needed)."""
+    data = _read_config_raw()
+    key = "servers" if "servers" in data and "mcpServers" not in data else "mcpServers"
+    data.setdefault(key, {})[name] = cfg
+    path = _writable_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2))
+
+
+def remove_server(name: str) -> None:
+    """Remove a server from the MCP config (both possible map keys)."""
+    data = _read_config_raw()
+    changed = False
+    for key in ("mcpServers", "servers"):
+        if key in data and name in data[key]:
+            del data[key][name]
+            changed = True
+    if changed:
+        _writable_config_path().write_text(json.dumps(data, indent=2))
+
+
 def _setting_key(name: str) -> str:
     return f"{MCP_ENABLED_PREFIX}{name}"
 

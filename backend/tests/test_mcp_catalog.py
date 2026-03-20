@@ -1,0 +1,50 @@
+"""MCP catalog → config conversion + add/remove config writes (no servers run)."""
+
+import json
+
+from app import mcp_catalog, mcp_client
+
+
+def test_to_config_plain_entry():
+    git = mcp_catalog.get("git")
+    cfg = mcp_catalog.to_config(git)
+    assert cfg == {"command": "uvx", "args": ["mcp-server-git"]}
+    assert "env" not in cfg
+
+
+def test_to_config_with_env_and_version():
+    gh = mcp_catalog.get("github")
+    cfg = mcp_catalog.to_config(gh, {"GITHUB_PERSONAL_ACCESS_TOKEN": "tok123"})
+    assert cfg["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"] == "tok123"
+    # version pinning appends @version to the package spec
+    pinned = mcp_catalog.to_config(mcp_catalog.CatalogEntry(
+        key="x", name="X", description="", category="dev",
+        command="npx", args=["-y", "pkg"], version="1.2.3"))
+    assert pinned["args"][-1] == "pkg@1.2.3"
+
+
+def test_add_then_remove_server_roundtrip(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "mcp_servers.json"
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(cfg_path))
+
+    mcp_client.add_server("git", mcp_catalog.to_config(mcp_catalog.get("git")))
+    assert "git" in mcp_client.load_configured_servers()          # discoverable now
+    data = json.loads(cfg_path.read_text())
+    assert data["mcpServers"]["git"]["command"] == "uvx"
+
+    # a second add doesn't clobber the first
+    mcp_client.add_server("time", mcp_catalog.to_config(mcp_catalog.get("time")))
+    assert set(mcp_client.load_configured_servers()) == {"git", "time"}
+
+    mcp_client.remove_server("git")
+    assert set(mcp_client.load_configured_servers()) == {"time"}
+
+
+def test_add_respects_existing_servers_key(tmp_path, monkeypatch):
+    # If the file already uses the 'servers' key, keep using it (don't fork into mcpServers).
+    cfg_path = tmp_path / "mcp_servers.json"
+    cfg_path.write_text(json.dumps({"servers": {"existing": {"command": "echo"}}}))
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(cfg_path))
+    mcp_client.add_server("time", mcp_catalog.to_config(mcp_catalog.get("time")))
+    data = json.loads(cfg_path.read_text())
+    assert "mcpServers" not in data and set(data["servers"]) == {"existing", "time"}

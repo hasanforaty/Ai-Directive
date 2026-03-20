@@ -151,6 +151,20 @@ export interface McpServer {
   error: string | null
 }
 
+export interface McpCatalogEntry {
+  key: string
+  name: string
+  description: string
+  category: string
+  command: string
+  args: string[]
+  env: string[]
+  version: string | null
+  homepage: string
+  note: string
+  installed: boolean
+}
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean
