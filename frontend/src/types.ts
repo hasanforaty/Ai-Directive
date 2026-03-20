@@ -4,6 +4,9 @@ export interface Model {
   provider: 'ollama' | 'openai' | 'anthropic' | 'gemini'
   type: 'local' | 'cloud'
   available: boolean
+  /** False for embedding-only local models, which can't do chat completions.
+   *  Chat/council/group/agent selectors filter these out; RAG uses them. */
+  chat: boolean
 }
 
 export type SourceStatus = 'streaming' | 'done' | 'error'

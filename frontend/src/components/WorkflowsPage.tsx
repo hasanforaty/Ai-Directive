@@ -108,7 +108,7 @@ export function WorkflowsPage() {
 
   useEffect(() => {
     void api.workflows().then(setList)
-    void api.models().then((m) => setModels(m.filter((x) => x.available)))
+    void api.models().then((m) => setModels(m.filter((x) => x.available && x.chat)))
     void api.schemas().then(setSavedSchemas)
     void api.tools().then(setToolSpecs)
   }, [])

@@ -17,7 +17,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 |---|---|---|
 | GET | `/api/health` | liveness + ollama reachability |
 | GET | `/api/diagnostics` | first-run readiness: `{ok, running_in_docker, ollama, cloud, checks[]}` — each check is `{id, level: ok\|warn\|error, title, detail, fix?, fix_action?}`; `fix_action` (e.g. `set_ollama_host` → `host.docker.internal`) is one-click-applicable |
-| GET | `/api/models` | local + cloud models with availability |
+| GET | `/api/models` | local + cloud models, each `{id,label,provider,type,available,chat}` (`chat:false` = embedding-only model, hidden from chat selectors & planner) |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |

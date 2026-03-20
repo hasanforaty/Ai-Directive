@@ -132,6 +132,21 @@ def test_catalog_fit(need, host, expected):
     assert catalog.fit(need, host) == expected
 
 
+# --- embedding-only models are flagged non-chat -----------------------------
+
+@pytest.mark.parametrize("name,details,is_embed", [
+    ("nomic-embed-text:latest", {"family": "nomic-bert"}, True),
+    ("mxbai-embed-large:latest", {"family": "bert"}, True),
+    ("snowflake-arctic-embed:latest", {"families": ["bert"]}, True),
+    ("nomic-embed-text", {}, True),                 # matches config.RAG_EMBED_MODEL
+    ("llama3.1:8b", {"family": "llama"}, False),
+    ("qwen2.5-coder:7b", {"family": "qwen2"}, False),
+])
+def test_is_embedding_model(name, details, is_embed):
+    from app.providers import ollama
+    assert ollama._is_embedding_model(name, details) is is_embed
+
+
 # --- the tool registry is wired ---------------------------------------------
 
 def test_core_tools_registered():

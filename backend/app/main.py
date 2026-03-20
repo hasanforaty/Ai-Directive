@@ -480,7 +480,8 @@ async def plan_workflow_ep(body: PlanBody) -> dict:
     Returns a validated {name, steps} draft — it is NOT saved or executed.
     """
     from . import planner
-    ids = [m["id"] for m in await registry.list_models() if m.get("available")]
+    ids = [m["id"] for m in await registry.list_models()
+           if m.get("available") and m.get("chat", True)]
     if not ids:
         raise HTTPException(400, "no models available to plan with")
     try:
