@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, mcp_client, observability, registry, secret_store, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, structured, tools, workflow
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -159,6 +159,11 @@ class McpToggleBody(BaseModel):
     enabled: bool
 
 
+class McpInstallBody(BaseModel):
+    key: str                          # a catalog entry key
+    env: dict[str, str] | None = None  # values for the entry's required env vars
+
+
 class RagIngestBody(BaseModel):
     """Ingest a document into RAG: provide `text`, or a `url` to fetch first."""
     title: str | None = None
@@ -272,6 +277,36 @@ async def set_mcp_server(name: str, body: McpToggleBody) -> dict:
 @app.post("/api/mcp/refresh")
 async def refresh_mcp() -> dict:
     """Rediscover enabled MCP servers and rebuild registered MCP tools."""
+    return await mcp_client.sync()
+
+
+@app.get("/api/mcp/catalog")
+async def mcp_catalog_list() -> dict:
+    """Curated 'recommended' MCP servers for one-click add, with installed state."""
+    from dataclasses import asdict
+    installed = set(mcp_client.load_configured_servers())
+    return {"entries": [
+        {**asdict(e), "installed": e.key in installed} for e in mcp_catalog.CATALOG
+    ]}
+
+
+@app.post("/api/mcp/install")
+async def mcp_install(body: McpInstallBody) -> dict:
+    """Add a recommended server from the catalog to the config, then resync."""
+    entry = mcp_catalog.get(body.key)
+    if entry is None:
+        raise HTTPException(404, f"unknown catalog entry '{body.key}'")
+    missing = [k for k in entry.env if not (body.env or {}).get(k)]
+    if missing:
+        raise HTTPException(400, f"missing required value(s): {', '.join(missing)}")
+    mcp_client.add_server(entry.key, mcp_catalog.to_config(entry, body.env))
+    return await mcp_client.sync()
+
+
+@app.delete("/api/mcp/servers/{name}")
+async def mcp_remove(name: str) -> dict:
+    """Remove a server from the MCP config, then resync."""
+    mcp_client.remove_server(name)
     return await mcp_client.sync()
 
 

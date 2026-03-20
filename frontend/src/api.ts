@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -94,6 +94,21 @@ export const api = {
 
   async refreshMcp(): Promise<{ servers: McpServer[]; total_tools: number }> {
     return json<{ servers: McpServer[]; total_tools: number }>(await fetch('/api/mcp/refresh', { method: 'POST' }))
+  },
+
+  async mcpCatalog(): Promise<McpCatalogEntry[]> {
+    return (await json<{ entries: McpCatalogEntry[] }>(await fetch('/api/mcp/catalog'))).entries
+  },
+
+  async mcpInstall(key: string, env?: Record<string, string>): Promise<{ servers: McpServer[]; total_tools: number }> {
+    return json<{ servers: McpServer[]; total_tools: number }>(await fetch('/api/mcp/install', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, env }),
+    }))
+  },
+
+  async removeMcpServer(name: string): Promise<{ servers: McpServer[]; total_tools: number }> {
+    return json<{ servers: McpServer[]; total_tools: number }>(
+      await fetch(`/api/mcp/servers/${encodeURIComponent(name)}`, { method: 'DELETE' }))
   },
 
   async conversations(kind?: string): Promise<Conversation[]> {
