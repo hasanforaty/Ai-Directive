@@ -145,7 +145,7 @@ export function AgentPage() {
 
   useEffect(() => {
     void api.models().then((m) => {
-      const avail = m.filter((x) => x.available)
+      const avail = m.filter((x) => x.available && x.chat)
       setModels(avail)
       if (avail[0]) setModelId(avail[0].id)
     })

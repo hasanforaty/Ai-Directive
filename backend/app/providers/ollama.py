@@ -14,8 +14,32 @@ from typing import AsyncIterator
 
 import httpx
 
-from .. import db
+from .. import config, db
 from ..config import DEFAULT_OLLAMA_HOST
+
+# Encoder families that produce embeddings, not chat completions. Selecting one
+# for chat fails with Ollama's "does not support chat" — so we flag them
+# `chat: False` and the chat UIs / planner filter them out (RAG still uses them
+# via config.RAG_EMBED_MODEL, not the registry).
+_EMBEDDING_FAMILIES = {"bert", "nomic-bert"}
+
+
+def _is_embedding_model(name: str, details: dict) -> bool:
+    """Heuristic: is this an embedding-only model (no chat completion)?
+
+    Trust three cheap signals from `/api/tags`: a known encoder family, an
+    "embed" in the name, or an exact match on the configured RAG embed model
+    (covers a custom embed model whose name/family give nothing away).
+    """
+    fams = {(details.get("family") or "").lower(), *(
+        (f or "").lower() for f in (details.get("families") or [])
+    )}
+    if fams & _EMBEDDING_FAMILIES:
+        return True
+    base = name.split(":")[0].lower()
+    if "embed" in base:
+        return True
+    return base == config.RAG_EMBED_MODEL.split(":")[0].lower()
 
 
 def ollama_host() -> str:
@@ -39,6 +63,7 @@ async def list_local_models() -> list[dict]:
         name = m.get("name")  # e.g. "llama3.1:8b"
         if not name:
             continue
+        details = m.get("details", {}) or {}
         models.append(
             {
                 # Our stable id. resolve() in registry.py maps it for LiteLLM.
@@ -47,6 +72,8 @@ async def list_local_models() -> list[dict]:
                 "provider": "ollama",
                 "type": "local",
                 "available": True,
+                # False for embedding-only models so chat selectors skip them.
+                "chat": not _is_embedding_model(name, details),
             }
         )
     return models

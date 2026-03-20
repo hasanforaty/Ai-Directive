@@ -41,7 +41,10 @@ export default function App() {
 
   // The active page decides which interaction pattern a turn uses.
   const pattern = view === 'council' ? 'council' : view === 'group' ? 'group_chat' : 'single_chat'
-  const availableModels = useMemo(() => models.filter((m) => m.available), [models])
+  // Chat-capable only: embedding models (chat === false) can't do completions.
+  const chatModels = useMemo(() => models.filter((m) => m.chat), [models])
+  const availableModels = useMemo(() => chatModels.filter((m) => m.available), [chatModels])
+  const localChatModels = useMemo(() => chatModels.filter((m) => m.type === 'local'), [chatModels])
 
   useEffect(() => {
     void refreshModels()
@@ -229,7 +232,7 @@ export default function App() {
                     <SelectContent>
                       <SelectGroup>
                         <SelectLabel>Local (Ollama)</SelectLabel>
-                        {models.filter((m) => m.type === 'local').map((m) => (
+                        {localChatModels.map((m) => (
                           <SelectItem key={m.id} value={m.id}>
                             <span className="min-w-0">
                               <span className="block truncate">{m.label}</span>
@@ -237,7 +240,7 @@ export default function App() {
                             </span>
                           </SelectItem>
                         ))}
-                        {models.every((m) => m.type !== 'local') && (
+                        {localChatModels.length === 0 && (
                           <div className="px-2 py-1.5 text-sm text-muted-foreground">no local models — start Ollama</div>
                         )}
                       </SelectGroup>

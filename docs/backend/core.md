@@ -69,8 +69,11 @@ the database. `encrypt_secret` raises when the env key is missing, and
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
 - `list_models()` — local (from Ollama) + cloud catalog, each `{id,label,
-  provider,type,available}`. Cloud entries are `available` only when their key
-  is set.
+  provider,type,available,chat}`. Cloud entries are `available` only when their
+  key is set. `chat` is `False` for embedding-only local models (detected in
+  `ollama.list_local_models` via family/name — see providers.md); the chat,
+  council, group and agent selectors plus the workflow planner skip non-chat
+  models, while RAG keeps using them through `config.RAG_EMBED_MODEL`.
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
   ids (`ollama/<name>`) → `ollama_chat/<name>` + `api_base` + `num_ctx`; cloud
   ids are already valid LiteLLM strings and include the resolved `api_key` when

@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-06-23
+last-verified: 2026-06-25
 -->
 
 # Providers
@@ -13,6 +13,10 @@ Adapters to the outside model world. Cloud models go through LiteLLM directly
 ## ollama.py — the local daemon
 Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
 - `list_local_models()` / `installed()` — installed models + sizes; `is_reachable()`.
+  Each `list_local_models` entry carries a `chat` flag; `_is_embedding_model`
+  marks embedding-only encoders (family `bert`/`nomic-bert`, an `embed` in the
+  name, or the configured `RAG_EMBED_MODEL`) as `chat: False` so chat selectors
+  and the workflow planner skip them. RAG still embeds with them via config.
 - `pull(name)` — async-iterates pull progress (streamed to the UI as SSE).
 - `delete(name)`, `show(name)` — uninstall / fetch metadata (used to backfill
   params/family after install).
