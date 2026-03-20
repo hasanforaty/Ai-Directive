@@ -115,7 +115,19 @@ def browse_roots() -> list[Path]:
 
 
 KEYCHAIN_SERVICE = "ai-directive"
-_PROVIDER_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+# Providers that authenticate with an API key (encrypted in secret_store, managed
+# in Settings). `ollama` is the cloud key (ollama.com): local Ollama still uses the
+# host setting, but Ollama Cloud models — via the same daemon or the cloud API
+# directly — need this key. Same plumbing as the other providers, for free.
+_PROVIDER_ENV = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "ollama": "OLLAMA_API_KEY",
+}
+
+# OpenAI-compatible base URL for Ollama Cloud (used with OLLAMA_API_KEY).
+OLLAMA_CLOUD_BASE = os.getenv("AIDIR_OLLAMA_CLOUD_BASE", "https://ollama.com/v1")
 
 
 def provider_env(provider: str) -> str | None:

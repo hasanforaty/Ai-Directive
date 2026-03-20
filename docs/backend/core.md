@@ -50,11 +50,14 @@ the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted
-SQLite secret → OS keychain fallback → None**. Encrypted SQLite secrets require
-`AI_DIRECTIVE_SECRETS_KEY` in the backend environment; without it, saved keys are
-reported as locked and are not usable. `provider_key_status()` returns only
-safe metadata for the UI (`present`, `source`, `stored`, `env_name`, `editable`)
-and never returns plaintext keys.
+SQLite secret → OS keychain fallback → None**. The key providers live in one map,
+`_PROVIDER_ENV` (`openai`, `anthropic`, `gemini`, **`ollama`** = `OLLAMA_API_KEY`),
+so adding a provider gives it the full encrypted-key + Settings-UI + validation
+path for free — that's how Ollama Cloud became a first-class key provider (local
+Ollama still uses the host setting; `OLLAMA_CLOUD_BASE` is the cloud endpoint).
+Encrypted SQLite secrets require `AI_DIRECTIVE_SECRETS_KEY`; without it, saved keys
+are reported as locked. `provider_key_status()` returns only safe metadata for the
+UI (`present`, `source`, `stored`, `env_name`, `editable`) — never plaintext keys.
 `langfuse_settings()` / `observability_enabled()` resolve the optional Langfuse
 keys the same way (env → keychain → None) plus `LANGFUSE_HOST` (default
 `http://localhost:3000`); enabled only when both keys are present.
@@ -68,17 +71,20 @@ the database. `encrypt_secret` raises when the env key is missing, and
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
-- `list_models()` — local (from Ollama) + cloud catalog, each `{id,label,
-  provider,type,available,chat}`. Cloud entries are `available` only when their
-  key is set. `chat` is `False` for embedding-only local models (detected in
-  `ollama.list_local_models` via family/name — see providers.md); the chat,
-  council, group and agent selectors plus the workflow planner skip non-chat
-  models, while RAG keeps using them through `config.RAG_EMBED_MODEL`.
+- `list_models()` — local (from Ollama) + **Ollama Cloud** (when the `ollama` key
+  is set) + cloud catalog, each `{id,label,provider,type,available,chat}`. Cloud
+  catalog entries are `available` only when their key is set. **Ollama Cloud**
+  models (provider `ollama`, type `cloud`, id `ollamacloud/<name>`) are live-listed
+  from `ollama.list_cloud_models` so they appear without `ollama signin` or a local
+  pull — and being typed `cloud` they show apart from on-device models. `chat` is
+  `False` for embedding-only local models; chat/council/group/agent selectors +
+  the workflow planner skip non-chat models, while RAG keeps using them.
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
-  ids (`ollama/<name>`) → `ollama_chat/<name>` + `api_base` + `num_ctx`; cloud
-  ids are already valid LiteLLM strings and include the resolved `api_key` when
-  one is available. **Everything that calls a model goes through `resolve` —
-  never build provider kwargs elsewhere.**
+  ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx`;
+  **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +
+  `config.OLLAMA_CLOUD_BASE` (ollama.com `/v1`, OpenAI-compatible) + the resolved
+  `ollama` key; other cloud ids are already valid LiteLLM strings + the resolved
+  `api_key`. **Everything that calls a model goes through `resolve`.**
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
 
 ## structured.py — the reliability core
