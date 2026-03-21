@@ -11,8 +11,42 @@ resolve(model_id) turns our stable id into the keyword args LiteLLM needs,
 so the rest of the app never has to know provider-specific details.
 """
 
-from . import config
+import json
+
+from . import config, db
 from .providers import ollama
+
+# Cloud models the user has deactivated (so they don't clutter the pickers) are
+# remembered here as a JSON id-list in the settings table.
+_CLOUD_DISABLED_KEY = "cloud_models_disabled"
+
+
+def _disabled_cloud() -> set[str]:
+    try:
+        raw = db.get_setting(_CLOUD_DISABLED_KEY)
+        return set(json.loads(raw)) if raw else set()
+    except Exception:
+        return set()
+
+
+def cloud_model_enabled(model_id: str) -> bool:
+    return model_id not in _disabled_cloud()
+
+
+def set_cloud_model_enabled(model_id: str, enabled: bool) -> None:
+    disabled = _disabled_cloud()
+    disabled.discard(model_id) if enabled else disabled.add(model_id)
+    db.set_setting(_CLOUD_DISABLED_KEY, json.dumps(sorted(disabled)))
+
+
+async def list_cloud_catalog() -> list[dict]:
+    """Every Ollama Cloud model (incl. deactivated) + its `enabled` flag — for the
+    Models-page management view. Empty when no Ollama key is set."""
+    key = config.cloud_api_keys().get("ollama")
+    if not key:
+        return []
+    return [{**m, "enabled": cloud_model_enabled(m["id"])}
+            for m in await ollama.list_cloud_models(key)]
 
 # Curated cloud catalog. Edit freely — these are just the defaults that show up
 # when the matching API key is present. ids double as LiteLLM model strings.
@@ -56,7 +90,9 @@ async def list_models() -> list[dict]:
     ollama_cloud: list[dict] = []
     ollama_key = config.cloud_api_keys().get("ollama")
     if ollama_key:
-        ollama_cloud = await ollama.list_cloud_models(ollama_key)
+        # Only the activated cloud models reach the pickers (manage on Models page).
+        ollama_cloud = [m for m in await ollama.list_cloud_models(ollama_key)
+                        if cloud_model_enabled(m["id"])]
     return local + ollama_cloud + _cloud_models()
 
 

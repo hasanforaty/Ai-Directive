@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentSession, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -48,6 +48,16 @@ async function streamSSE(
 export const api = {
   async models(): Promise<Model[]> {
     return (await json<{ models: Model[] }>(await fetch('/api/models'))).models
+  },
+
+  async cloudModels(): Promise<CloudModel[]> {
+    return (await json<{ models: CloudModel[] }>(await fetch('/api/models/cloud'))).models
+  },
+
+  async setCloudModel(id: string, enabled: boolean): Promise<void> {
+    await json<{ ok: boolean }>(await fetch('/api/models/cloud', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, enabled }),
+    }))
   },
 
   async diagnostics(): Promise<Diagnostics> {
