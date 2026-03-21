@@ -15,11 +15,9 @@ import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
 import { RagPage } from './components/RagPage'
 import { FirstRunBanner } from './components/FirstRunBanner'
+import { ModelSelector } from './components/ModelSelector'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import {
-  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
-} from '@/components/ui/select'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
@@ -44,8 +42,6 @@ export default function App() {
   // Chat-capable only: embedding models (chat === false) can't do completions.
   const chatModels = useMemo(() => models.filter((m) => m.chat), [models])
   const availableModels = useMemo(() => chatModels.filter((m) => m.available), [chatModels])
-  const localChatModels = useMemo(() => chatModels.filter((m) => m.type === 'local'), [chatModels])
-
   useEffect(() => {
     void refreshModels()
     void refreshConversations()
@@ -225,38 +221,13 @@ export default function App() {
             <header className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3 max-lg:px-4">
               {view === 'chat' ? (
                 <>
-                  <Select value={modelId || ''} onValueChange={pickModel}>
-                    <SelectTrigger className="w-full min-w-0 sm:w-[280px] *:data-[slot=select-value]:truncate">
-                      <SelectValue placeholder="Select a model" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectLabel>Local (Ollama)</SelectLabel>
-                        {localChatModels.map((m) => (
-                          <SelectItem key={m.id} value={m.id}>
-                            <span className="min-w-0">
-                              <span className="block truncate">{m.label}</span>
-                              <span className="block truncate text-xs text-muted-foreground">{m.provider} · {m.id.split('/').pop()}</span>
-                            </span>
-                          </SelectItem>
-                        ))}
-                        {localChatModels.length === 0 && (
-                          <div className="px-2 py-1.5 text-sm text-muted-foreground">no local models — start Ollama</div>
-                        )}
-                      </SelectGroup>
-                      <SelectGroup>
-                        <SelectLabel>Cloud</SelectLabel>
-                        {models.filter((m) => m.type === 'cloud').map((m) => (
-                          <SelectItem key={m.id} value={m.id} disabled={!m.available}>
-                            <span className="min-w-0">
-                              <span className="block truncate">{m.label}{m.available ? '' : ' — add API key'}</span>
-                              <span className="block truncate text-xs text-muted-foreground">{m.provider} · {m.id.split('/').pop()}</span>
-                            </span>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  <ModelSelector
+                    value={modelId || ''}
+                    onChange={pickModel}
+                    models={chatModels}
+                    placeholder="Select a model"
+                    className="w-full sm:w-[300px]"
+                  />
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
@@ -288,7 +259,7 @@ export default function App() {
                   </Button>
                   <ParticipantPicker
                     open={showParticipants} onOpenChange={setShowParticipants}
-                    title="Group room" models={availableModels}
+                    title="Group room" models={chatModels}
                     selected={participants} onToggle={toggleParticipant}
                   />
                 </>
@@ -299,7 +270,7 @@ export default function App() {
                   </Button>
                   <ParticipantPicker
                     open={showParticipants} onOpenChange={setShowParticipants}
-                    title="Council panel" models={availableModels}
+                    title="Council panel" models={chatModels}
                     selected={members} onToggle={toggleMember}
                     judge={judge} onJudge={setJudge}
                   />

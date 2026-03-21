@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '../api'
 import type { AgentSession, AgentStep, Model, ToolSpec } from '../types'
+import { ModelSelector } from './ModelSelector'
 import { PathPicker } from './PathPicker'
 
 function short(model: string) {
@@ -291,12 +292,13 @@ export function AgentPage() {
             onChange={(e) => setGoal(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={modelId || ''} onValueChange={setModelId}>
-              <SelectTrigger className="w-[240px] max-lg:w-full"><SelectValue placeholder="Pick a model" /></SelectTrigger>
-              <SelectContent>
-                {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <ModelSelector
+              value={modelId || ''}
+              onChange={setModelId}
+              models={models}
+              placeholder="Pick a model"
+              className="w-[260px] max-lg:w-full"
+            />
             <Select value={mode} onValueChange={(v) => setMode(v as 'auto' | 'approve')}>
               <SelectTrigger className="w-[190px] max-lg:w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
