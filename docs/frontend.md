@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-06-25
+last-verified: 2026-06-26
 -->
 
 # Frontend
@@ -59,7 +59,8 @@ in `index.css`.
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/settings) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, exports the conversation to Markdown, and renders a `SourcesStrip` (doc/web citation chips) under any grounded answer |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
-| `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and opens a searchable local/cloud grouped model list; Council also picks the judge. Replaces the old inline CouncilControls/GroupControls |
+| `ModelSelector` | reusable searchable grouped model picker for chat contexts: popover trigger, Local/Cloud filter chips, provider sections, keyboard navigation, and disabled unavailable cloud rows; also exports the multi-select list used by Council/Group |
+| `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and reuses `ModelSelector`'s searchable grouped multi-list; Council also picks the judge with the same searchable single-model selector. Replaces the old inline CouncilControls/GroupControls |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |
@@ -70,7 +71,7 @@ in `index.css`.
 | `WorkflowToolFields` | shared workflow tool-step controls: grouped built-in/MCP tool select, file-path params for built-in file tools, and JSON params for MCP tools |
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
-| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
+| `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, searchable grouped `ModelSelector`, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsPage` | full settings page for Ollama host, encrypted cloud API-key management (the generic provider list now includes **Ollama** → its cloud key, with a `PROVIDER_HINT` explaining it unlocks Ollama Cloud models with no `ollama signin`), and MCP server management — list/toggle/**remove** servers plus a **Recommended servers** catalog (`api.mcpCatalog`/`mcpInstall`/`removeMcpServer`) for one-click add (inline token fields where required); key values are write-only and never echoed back |
 | `RagPage` | the "Knowledge" page (`/api/rag/*` via `api.ragDocuments/ragIngest/ragSearch/ragDelete`): ingest a document from pasted text or a URL, list documents with chunk/dim counts (ingestion observability), delete, and a retrieval test box showing matched passages with their source + score (citations). The same corpus is reachable by agents via the `rag_search` tool |
 | `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |

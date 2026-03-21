@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
+import { Check, ChevronDown, Cloud, Cpu, Search } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { Model } from '../types'
+import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ScrollArea } from '@/components/ui/scroll-area'
+
+type TypeFilter = 'all' | 'local' | 'cloud'
+
+function shortId(id: string) {
+  return id.split('/').pop()?.split(':')[0] ?? id
+}
+
+function providerLabel(provider: string) {
+  if (provider === 'ollama') return 'Ollama'
+  return provider.charAt(0).toUpperCase() + provider.slice(1)
+}
+
+function selectableModels(models: Model[]) {
+  return models.filter((m) => m.chat !== false)
+}
+
+function filteredModels(models: Model[], query: string, typeFilter: TypeFilter) {
+  const q = query.trim().toLowerCase()
+  return selectableModels(models).filter((m) => {
+    if (typeFilter !== 'all' && m.type !== typeFilter) return false
+    if (!q) return true
+    return `${m.label} ${m.id} ${m.provider} ${m.type}`.toLowerCase().includes(q)
+  })
+}
+
+function groupedModels(models: Model[]) {
+  const local = models.filter((m) => m.type === 'local')
+  const cloudMap = models
+    .filter((m) => m.type === 'cloud')
+    .reduce((groups, model) => {
+      groups.set(model.provider, [...(groups.get(model.provider) ?? []), model])
+      return groups
+    }, new Map<string, Model[]>())
+
+  return {
+    local,
+    cloudGroups: Array.from(cloudMap.entries()).sort(([a], [b]) => a.localeCompare(b)),
+  }
+}
+
+function FilterChip({
+  active,
+  children,
+  onClick,
+}: {
+  active: boolean
+  children: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+        active ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function ModelRow({
+  model,
+  selected,
+  active,
+  multi,
+  onSelect,
+}: {
+  model: Model
+  selected: boolean
+  active: boolean
+  multi?: boolean
+  onSelect: (id: string) => void
+}) {
+  const disabled = !model.available
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-selected={selected}
+      onClick={() => onSelect(model.id)}
+      className={cn(
+        'flex w-full items-center gap-3 border-b border-border px-3 py-2.5 text-left last:border-b-0',
+        'outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        active ? 'bg-accent text-foreground' : selected ? 'bg-primary/10 text-foreground' : 'bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+      )}
+    >
+      <span className={cn(
+        'flex size-5 shrink-0 items-center justify-center rounded border',
+        selected ? 'border-primary bg-primary/20 text-primary' : 'border-border bg-secondary',
+      )}>
+        {selected && <Check className="size-3.5" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">
+          {model.label}{disabled ? ' — add API key' : ''}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {providerLabel(model.provider)} · {shortId(model.id)}
+        </span>
+      </span>
+      {multi && selected && (
+        <Badge variant="outline" className="shrink-0 border-primary/40 bg-primary/10 text-primary">selected</Badge>
+      )}
+    </button>
+  )
+}
+
+function ModelList({
+  models,
+  selected,
+  onSelect,
+  multi = false,
+  autoFocus = true,
+}: {
+  models: Model[]
+  selected: string[]
+  onSelect: (id: string) => void
+  multi?: boolean
+  autoFocus?: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const visible = useMemo(() => filteredModels(models, query, typeFilter), [models, query, typeFilter])
+  const enabled = visible.filter((m) => m.available)
+  const [activeId, setActiveId] = useState('')
+  const groups = groupedModels(visible)
+
+  useEffect(() => {
+    if (autoFocus) queueMicrotask(() => inputRef.current?.focus())
+  }, [autoFocus])
+
+  useEffect(() => {
+    if (!enabled.length) {
+      setActiveId('')
+      return
+    }
+    if (!enabled.some((m) => m.id === activeId)) setActiveId(enabled[0].id)
+  }, [activeId, enabled])
+
+  function moveActive(delta: number) {
+    if (!enabled.length) return
+    const i = Math.max(0, enabled.findIndex((m) => m.id === activeId))
+    setActiveId(enabled[(i + delta + enabled.length) % enabled.length].id)
+  }
+
+  function keyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      moveActive(1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      moveActive(-1)
+    } else if (e.key === 'Enter' && activeId) {
+      e.preventDefault()
+      onSelect(activeId)
+    }
+  }
+
+  const renderSection = (key: string, label: string, Icon: LucideIcon, items: Model[]) => {
+    if (!items.length) return null
+    return (
+      <section key={key} className="space-y-1.5">
+        <div className="flex items-center gap-1.5 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <Icon className="size-3.5" />
+          {label}
+        </div>
+        <div className="overflow-hidden rounded-lg border border-border">
+          {items.map((model) => (
+            <ModelRow
+              key={model.id}
+              model={model}
+              selected={selected.includes(model.id)}
+              active={activeId === model.id}
+              multi={multi}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          ref={inputRef}
+          className="h-9 pl-9"
+          placeholder="Search models..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={keyDown}
+        />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <FilterChip active={typeFilter === 'all'} onClick={() => setTypeFilter('all')}>All</FilterChip>
+        <FilterChip active={typeFilter === 'local'} onClick={() => setTypeFilter('local')}>Local</FilterChip>
+        <FilterChip active={typeFilter === 'cloud'} onClick={() => setTypeFilter('cloud')}>Cloud</FilterChip>
+      </div>
+      <ScrollArea className="max-h-80">
+        <div className="space-y-4 p-1">
+          {models.length === 0 && (
+            <p className="px-1 py-4 text-sm text-muted-foreground">No models available.</p>
+          )}
+          {models.length > 0 && visible.length === 0 && (
+            <p className="px-1 py-4 text-sm text-muted-foreground">No models match "{query}".</p>
+          )}
+          {renderSection('local', 'Local', Cpu, groups.local)}
+          {groups.cloudGroups.map(([provider, items]) =>
+            renderSection(`cloud-${provider}`, `Cloud · ${providerLabel(provider)}`, Cloud, items),
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  )
+}
+
+export function ModelSelector({
+  value,
+  onChange,
+  models,
+  placeholder = 'Select a model',
+  className,
+}: {
+  value: string
+  onChange: (id: string) => void
+  models: Model[]
+  placeholder?: string
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const current = selectableModels(models).find((m) => m.id === value)
+
+  function select(id: string) {
+    onChange(id)
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          className={cn('h-9 min-w-0 justify-between px-3 font-normal', className)}
+        >
+          <span className="min-w-0 text-left">
+            <span className={cn('block truncate', !current && 'text-muted-foreground')}>
+              {current?.label || placeholder}
+            </span>
+            {current && (
+              <span className="block truncate text-xs text-muted-foreground">
+                {providerLabel(current.provider)} · {shortId(current.id)}
+              </span>
+            )}
+          </span>
+          <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[min(420px,calc(100vw-2rem))] p-3">
+        <ModelList models={models} selected={value ? [value] : []} onSelect={select} />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function ModelMultiList({
+  models,
+  selected,
+  onToggle,
+}: {
+  models: Model[]
+  selected: string[]
+  onToggle: (id: string) => void
+}) {
+  return <ModelList models={models} selected={selected} onSelect={onToggle} multi />
+}
+
+export { shortId as shortModelId }
