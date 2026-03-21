@@ -75,6 +75,7 @@ export function ModelsPage({ onChanged }: Props) {
 
   const [cloud, setCloud] = useState<CloudModel[]>([])
   const [togglingCloud, setTogglingCloud] = useState<string | null>(null)
+  const [showCloud, setShowCloud] = useState(false)
 
   async function load() { setLib(await api.library()) }
   async function loadCloud() {
@@ -285,35 +286,6 @@ export function ModelsPage({ onChanged }: Props) {
         hostRamGb={lib.host_ram_gb}
         onChanged={onChanged}
       />
-
-      {cloud.length > 0 && (
-        <section className="mb-5 rounded-xl border border-amber-900/40 bg-amber-500/[0.04] p-4">
-          <div className="mb-1 flex items-center gap-2">
-            <Cloud className="size-4 text-amber-400" />
-            <h2 className="text-base font-semibold">Ollama Cloud</h2>
-            <Pill className="bg-amber-500/15 text-amber-400">{cloud.filter((c) => c.enabled).length} active</Pill>
-          </div>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Run on Ollama’s servers via your API key — nothing to download. Toggle which ones appear in the model pickers.
-          </p>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {cloud.map((m) => (
-              <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{m.label}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
-                </span>
-                <Switch
-                  checked={m.enabled}
-                  disabled={togglingCloud === m.id}
-                  aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
-                  onCheckedChange={() => void toggleCloud(m)}
-                />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {(activeDownloadCount > 0 || pausedDownloadCount > 0) && (
         <div className="mb-5 rounded-xl border border-primary/40 bg-primary/10 p-3">
@@ -597,6 +569,45 @@ export function ModelsPage({ onChanged }: Props) {
             ))}
           </div>
         </>
+      )}
+
+      {cloud.length > 0 && (
+        <section className="mt-6 rounded-xl border border-border bg-card">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-4 py-3 text-left"
+            onClick={() => setShowCloud((v) => !v)}
+          >
+            {showCloud ? <ChevronDown className="size-4 text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+            <Cloud className="size-4 text-amber-400" />
+            <span className="text-base font-semibold">Ollama Cloud</span>
+            <Pill className="bg-amber-500/15 text-amber-400">{cloud.filter((c) => c.enabled).length} active</Pill>
+            <span className="ml-auto text-xs text-muted-foreground">{cloud.length} models · no download</span>
+          </button>
+          {showCloud && (
+            <div className="border-t border-border p-4">
+              <p className="mb-3 text-xs text-muted-foreground">
+                Run on Ollama’s servers via your API key — nothing to download. Toggle which ones appear in the model pickers.
+              </p>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {cloud.map((m) => (
+                  <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{m.label}</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
+                    </span>
+                    <Switch
+                      checked={m.enabled}
+                      disabled={togglingCloud === m.id}
+                      aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
+                      onCheckedChange={() => void toggleCloud(m)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
     </div>
   )
