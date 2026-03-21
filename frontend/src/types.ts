@@ -175,6 +175,16 @@ export interface ProviderKeyStatus {
 
 export type Fit = 'ok' | 'tight' | 'over' | 'unknown'
 
+export interface CloudModel {
+  id: string
+  label: string
+  provider: string
+  type: string
+  available: boolean
+  chat: boolean
+  enabled: boolean
+}
+
 export interface LibraryModel {
   name: string
   label: string

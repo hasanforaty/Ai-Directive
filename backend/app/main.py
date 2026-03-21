@@ -164,6 +164,11 @@ class McpInstallBody(BaseModel):
     env: dict[str, str] | None = None  # values for the entry's required env vars
 
 
+class CloudModelToggleBody(BaseModel):
+    id: str
+    enabled: bool
+
+
 class RagIngestBody(BaseModel):
     """Ingest a document into RAG: provide `text`, or a `url` to fetch first."""
     title: str | None = None
@@ -196,6 +201,20 @@ async def get_diagnostics() -> dict:
 @app.get("/api/models")
 async def models() -> dict:
     return {"models": await registry.list_models()}
+
+
+@app.get("/api/models/cloud")
+async def cloud_models() -> dict:
+    """All Ollama Cloud models (incl. deactivated) with `enabled` — for the Models
+    page. Empty when no Ollama key is set."""
+    return {"models": await registry.list_cloud_catalog()}
+
+
+@app.put("/api/models/cloud")
+async def set_cloud_model(body: CloudModelToggleBody) -> dict:
+    """Activate/deactivate a cloud model — deactivated ones drop out of the pickers."""
+    registry.set_cloud_model_enabled(body.id, body.enabled)
+    return {"ok": True}
 
 
 @app.get("/api/patterns")

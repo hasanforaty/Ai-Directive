@@ -1,0 +1,59 @@
+"""Cloud-model activate/deactivate: persistence + picker filtering."""
+
+import pytest
+
+from app import config, db, registry
+from app.providers import ollama
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "cloud.db")
+    db.init_db()
+
+
+def test_enabled_by_default_then_toggle_persists():
+    mid = "ollamacloud/glm-4.7"
+    assert registry.cloud_model_enabled(mid) is True          # default: on
+    registry.set_cloud_model_enabled(mid, False)
+    assert registry.cloud_model_enabled(mid) is False         # persisted off
+    registry.set_cloud_model_enabled(mid, True)
+    assert registry.cloud_model_enabled(mid) is True          # back on
+
+
+async def test_deactivated_cloud_model_drops_out_of_list_models(monkeypatch):
+    async def fake_local():
+        return []
+
+    async def fake_cloud(key):
+        return [
+            {"id": "ollamacloud/keep", "label": "keep", "provider": "ollama", "type": "cloud", "available": True, "chat": True},
+            {"id": "ollamacloud/hide", "label": "hide", "provider": "ollama", "type": "cloud", "available": True, "chat": True},
+        ]
+
+    monkeypatch.setattr(ollama, "list_local_models", fake_local)
+    monkeypatch.setattr(ollama, "list_cloud_models", fake_cloud)
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": "KEY"})
+
+    registry.set_cloud_model_enabled("ollamacloud/hide", False)
+    ids = [m["id"] for m in await registry.list_models()]
+    assert "ollamacloud/keep" in ids and "ollamacloud/hide" not in ids
+
+
+async def test_cloud_catalog_lists_all_with_enabled_flag(monkeypatch):
+    async def fake_cloud(key):
+        return [{"id": "ollamacloud/a", "label": "a", "provider": "ollama", "type": "cloud", "available": True, "chat": True},
+                {"id": "ollamacloud/b", "label": "b", "provider": "ollama", "type": "cloud", "available": True, "chat": True}]
+
+    monkeypatch.setattr(ollama, "list_cloud_models", fake_cloud)
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": "KEY"})
+    registry.set_cloud_model_enabled("ollamacloud/b", False)
+
+    catalog = await registry.list_cloud_catalog()
+    by_id = {m["id"]: m["enabled"] for m in catalog}
+    assert by_id == {"ollamacloud/a": True, "ollamacloud/b": False}   # disabled still listed
+
+
+async def test_cloud_catalog_empty_without_key(monkeypatch):
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": None})
+    assert await registry.list_cloud_catalog() == []
