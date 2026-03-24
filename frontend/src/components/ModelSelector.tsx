@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ScrollArea } from '@/components/ui/scroll-area'
 
 type TypeFilter = 'all' | 'local' | 'cloud'
 
@@ -35,7 +34,8 @@ function filteredModels(models: Model[], query: string, typeFilter: TypeFilter) 
 }
 
 function groupedModels(models: Model[]) {
-  const local = models.filter((m) => m.type === 'local')
+  const byAvailability = (items: Model[]) => [...items].sort((a, b) => Number(b.available) - Number(a.available) || a.label.localeCompare(b.label))
+  const local = byAvailability(models.filter((m) => m.type === 'local'))
   const cloudMap = models
     .filter((m) => m.type === 'cloud')
     .reduce((groups, model) => {
@@ -45,7 +45,9 @@ function groupedModels(models: Model[]) {
 
   return {
     local,
-    cloudGroups: Array.from(cloudMap.entries()).sort(([a], [b]) => a.localeCompare(b)),
+    cloudGroups: Array.from(cloudMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([provider, items]) => [provider, byAvailability(items)] as [string, Model[]]),
   }
 }
 
@@ -63,7 +65,7 @@ function FilterChip({
       type="button"
       onClick={onClick}
       className={cn(
-        'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+        'rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
         active ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
     >
@@ -93,19 +95,25 @@ function ModelRow({
       aria-selected={selected}
       onClick={() => onSelect(model.id)}
       className={cn(
-        'flex w-full items-center gap-3 border-b border-border px-3 py-2.5 text-left last:border-b-0',
+        'flex w-full items-center gap-2.5 border-b border-border px-2.5 py-2 text-left last:border-b-0',
         'outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45',
         active ? 'bg-accent text-foreground' : selected ? 'bg-primary/10 text-foreground' : 'bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground',
       )}
     >
-      <span className={cn(
-        'flex size-5 shrink-0 items-center justify-center rounded border',
-        selected ? 'border-primary bg-primary/20 text-primary' : 'border-border bg-secondary',
-      )}>
-        {selected && <Check className="size-3.5" />}
-      </span>
+      {multi ? (
+        <span className={cn(
+          'flex size-4 shrink-0 items-center justify-center rounded border',
+          selected ? 'border-primary bg-primary/20 text-primary' : 'border-border bg-secondary',
+        )}>
+          {selected && <Check className="size-3" />}
+        </span>
+      ) : (
+        <span className="flex size-4 shrink-0 items-center justify-center text-primary">
+          {selected && <Check className="size-4" />}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">
+        <span className="block truncate text-sm font-medium leading-5">
           {model.label}{disabled ? ' — add API key' : ''}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
@@ -174,12 +182,12 @@ function ModelList({
   const renderSection = (key: string, label: string, Icon: LucideIcon, items: Model[]) => {
     if (!items.length) return null
     return (
-      <section key={key} className="space-y-1.5">
+      <section key={key} className="space-y-1">
         <div className="flex items-center gap-1.5 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
           <Icon className="size-3.5" />
           {label}
         </div>
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="overflow-hidden rounded-md border border-border">
           {items.map((model) => (
             <ModelRow
               key={model.id}
@@ -196,7 +204,7 @@ function ModelList({
   }
 
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-2.5">
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -213,8 +221,8 @@ function ModelList({
         <FilterChip active={typeFilter === 'local'} onClick={() => setTypeFilter('local')}>Local</FilterChip>
         <FilterChip active={typeFilter === 'cloud'} onClick={() => setTypeFilter('cloud')}>Cloud</FilterChip>
       </div>
-      <ScrollArea className="max-h-80">
-        <div className="space-y-4 p-1">
+      <div className="max-h-[min(420px,calc(100vh-180px))] overflow-y-auto overscroll-contain pr-1">
+        <div className="space-y-3 p-1">
           {models.length === 0 && (
             <p className="px-1 py-4 text-sm text-muted-foreground">No models available.</p>
           )}
@@ -226,7 +234,7 @@ function ModelList({
             renderSection(`cloud-${provider}`, `Cloud · ${providerLabel(provider)}`, Cloud, items),
           )}
         </div>
-      </ScrollArea>
+      </div>
     </div>
   )
 }
