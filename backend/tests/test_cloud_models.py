@@ -57,3 +57,23 @@ async def test_cloud_catalog_lists_all_with_enabled_flag(monkeypatch):
 async def test_cloud_catalog_empty_without_key(monkeypatch):
     monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": None})
     assert await registry.list_cloud_catalog() == []
+
+
+async def test_other_providers_are_listed_and_disableable(monkeypatch):
+    # With an OpenAI key (no Ollama key), curated OpenAI models show in the
+    # management catalog and can be deactivated like Ollama Cloud ones.
+    async def fake_local():
+        return []
+
+    monkeypatch.setattr(ollama, "list_local_models", fake_local)
+    monkeypatch.setattr(config, "cloud_api_keys",
+                        lambda: {"ollama": None, "openai": "sk-x", "anthropic": None, "gemini": None})
+
+    catalog = await registry.list_cloud_catalog()
+    openai_ids = [m["id"] for m in catalog if m["provider"] == "openai"]
+    assert "gpt-4o" in openai_ids                              # keyed provider surfaced
+
+    registry.set_cloud_model_enabled("gpt-4o", False)
+    ids = [m["id"] for m in await registry.list_models()]
+    assert "gpt-4o" not in ids                                 # deactivated → out of pickers
+    assert "gpt-4o-mini" in ids                                # siblings unaffected
