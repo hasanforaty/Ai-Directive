@@ -23,6 +23,10 @@ const FIT_CLASS: Record<string, string> = {
   unknown: 'bg-secondary text-muted-foreground',
 }
 
+const CLOUD_PROVIDER_LABEL: Record<string, string> = {
+  ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
+}
+
 // A small pill (tags, provenance, cloud markers).
 function Pill({ className, title, children }: { className?: string; title?: string; children: React.ReactNode }) {
   return (
@@ -63,6 +67,7 @@ export function ModelsPage({ onChanged }: Props) {
   const [dlStatus, setDlStatus] = useState<string | null>(null)
   const [dlActive, setDlActive] = useState<string | null>(null) // URL currently downloading
   const [showRawUrl, setShowRawUrl] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
 
   // Hugging Face GGUF discovery
   const [hfQuery, setHfQuery] = useState('')
@@ -76,6 +81,10 @@ export function ModelsPage({ onChanged }: Props) {
   const [cloud, setCloud] = useState<CloudModel[]>([])
   const [togglingCloud, setTogglingCloud] = useState<string | null>(null)
   const [showCloud, setShowCloud] = useState(false)
+  const cloudByProvider = useMemo(
+    () => cloud.reduce((acc, m) => { (acc[m.provider] ||= []).push(m); return acc }, {} as Record<string, CloudModel[]>),
+    [cloud],
+  )
 
   async function load() { setLib(await api.library()) }
   async function loadCloud() {
@@ -339,10 +348,11 @@ export function ModelsPage({ onChanged }: Props) {
           )}
           {results && results.length > 0 && (
             <div className="overflow-hidden rounded-lg border border-border">
-              <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-2">
-                <span className="text-sm font-medium">Ollama results</span>
-                <span className="text-xs text-muted-foreground">{results.length} found</span>
+              <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-2">
+                <span className="text-sm font-medium">Ollama results <span className="font-normal text-muted-foreground">· {results.length} found</span></span>
+                <button onClick={() => setResults(null)} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>
               </div>
+              <div className="max-h-[60vh] overflow-y-auto">
               {results.map((r) => (
                 <div key={r.name} className="flex items-center justify-between gap-3 border-b border-border bg-secondary/30 px-3 py-3 last:border-b-0">
                   <div className="min-w-0">
@@ -365,6 +375,7 @@ export function ModelsPage({ onChanged }: Props) {
                   )}
                 </div>
               ))}
+              </div>
             </div>
           )}
           {results && results.length === 0 && !searchError && !searching && (
@@ -373,6 +384,15 @@ export function ModelsPage({ onChanged }: Props) {
             </div>
           )}
 
+          <button
+            type="button"
+            className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            {showAdvanced ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            Advanced: import a file or download from Hugging Face
+          </button>
+          {showAdvanced && (<>
           <div className="rounded-lg border border-border p-3.5">
             <div className="mb-2 text-sm font-medium">Or import a model file (.gguf)</div>
             <div className="flex flex-wrap items-center gap-2">
@@ -508,6 +528,7 @@ export function ModelsPage({ onChanged }: Props) {
               </div>
             )}
           </div>
+          </>)}
         </div>
       )}
 
@@ -580,31 +601,38 @@ export function ModelsPage({ onChanged }: Props) {
           >
             {showCloud ? <ChevronDown className="size-4 text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
             <Cloud className="size-4 text-amber-400" />
-            <span className="text-base font-semibold">Ollama Cloud</span>
+            <span className="text-base font-semibold">Cloud models</span>
             <Pill className="bg-amber-500/15 text-amber-400">{cloud.filter((c) => c.enabled).length} active</Pill>
             <span className="ml-auto text-xs text-muted-foreground">{cloud.length} models · no download</span>
           </button>
           {showCloud && (
-            <div className="border-t border-border p-4">
+            <div className="max-h-[60vh] overflow-y-auto border-t border-border p-4">
               <p className="mb-3 text-xs text-muted-foreground">
-                Run on Ollama’s servers via your API key — nothing to download. Toggle which ones appear in the model pickers.
+                Hosted models from your cloud providers (via their API keys) — nothing to download. Toggle which ones appear in the model pickers.
               </p>
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {cloud.map((m) => (
-                  <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{m.label}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
-                    </span>
-                    <Switch
-                      checked={m.enabled}
-                      disabled={togglingCloud === m.id}
-                      aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
-                      onCheckedChange={() => void toggleCloud(m)}
-                    />
+              {Object.entries(cloudByProvider).map(([prov, models]) => (
+                <div key={prov} className="mb-4 last:mb-0">
+                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {CLOUD_PROVIDER_LABEL[prov] ?? prov}
                   </div>
-                ))}
-              </div>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {models.map((m) => (
+                      <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{m.label}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
+                        </span>
+                        <Switch
+                          checked={m.enabled}
+                          disabled={togglingCloud === m.id}
+                          aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
+                          onCheckedChange={() => void toggleCloud(m)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>

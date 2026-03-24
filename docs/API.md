@@ -17,9 +17,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 |---|---|---|
 | GET | `/api/health` | liveness + ollama reachability |
 | GET | `/api/diagnostics` | first-run readiness: `{ok, running_in_docker, ollama, cloud, checks[]}` — each check is `{id, level: ok\|warn\|error, title, detail, fix?, fix_action?}`; `fix_action` (e.g. `set_ollama_host` → `host.docker.internal`) is one-click-applicable |
-| GET | `/api/models` | local + cloud models, each `{id,label,provider,type,available,chat}` (`chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated Ollama Cloud models excluded) |
-| GET | `/api/models/cloud` | all Ollama Cloud models (incl. deactivated) with `enabled` — for the Models page; empty without an Ollama key |
-| PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate a cloud model (deactivated → out of the pickers) |
+| GET | `/api/models` | local + cloud models, each `{id,label,provider,type,available,chat}` (`chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated cloud models excluded) |
+| GET | `/api/models/cloud` | every available cloud model (Ollama Cloud + keyed providers OpenAI/Anthropic/Gemini), incl. deactivated, with `enabled` — for the Models page; empty without any cloud key |
+| PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate any cloud model (deactivated → out of the pickers) |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |

@@ -41,12 +41,15 @@ def set_cloud_model_enabled(model_id: str, enabled: bool) -> None:
 
 async def list_cloud_catalog() -> list[dict]:
     """Every Ollama Cloud model (incl. deactivated) + its `enabled` flag — for the
-    Models-page management view. Empty when no Ollama key is set."""
+    Models-page management view: every **available** cloud model — Ollama Cloud
+    (when its key is set) plus the curated catalog models whose provider key is
+    set (OpenAI/Anthropic/Gemini) — each with its `enabled` flag. Empty when no
+    cloud key is configured at all."""
     key = config.cloud_api_keys().get("ollama")
-    if not key:
-        return []
+    ollama_cloud = await ollama.list_cloud_models(key) if key else []
+    curated = [m for m in _cloud_models() if m["available"]]
     return [{**m, "enabled": cloud_model_enabled(m["id"])}
-            for m in await ollama.list_cloud_models(key)]
+            for m in (ollama_cloud + curated)]
 
 # Curated cloud catalog. Edit freely — these are just the defaults that show up
 # when the matching API key is present. ids double as LiteLLM model strings.
@@ -90,10 +93,12 @@ async def list_models() -> list[dict]:
     ollama_cloud: list[dict] = []
     ollama_key = config.cloud_api_keys().get("ollama")
     if ollama_key:
-        # Only the activated cloud models reach the pickers (manage on Models page).
-        ollama_cloud = [m for m in await ollama.list_cloud_models(ollama_key)
-                        if cloud_model_enabled(m["id"])]
-    return local + ollama_cloud + _cloud_models()
+        ollama_cloud = await ollama.list_cloud_models(ollama_key)
+    # Any deactivated cloud model (Ollama Cloud OR a keyed provider's catalog
+    # model) is hidden from the pickers — manage on the Models page.
+    disabled = _disabled_cloud()
+    cloud = [m for m in (ollama_cloud + _cloud_models()) if m["id"] not in disabled]
+    return local + cloud
 
 
 def resolve(model_id: str) -> dict:

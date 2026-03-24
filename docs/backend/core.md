@@ -86,12 +86,15 @@ The single source of truth for "what can I chat with" and how to call it.
   `ollama` key; other cloud ids are already valid LiteLLM strings + the resolved
   `api_key`. **Everything that calls a model goes through `resolve`.**
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
-- **Cloud-model activation** — Ollama Cloud exposes many models, so the user can
-  deactivate ones they don't want cluttering the pickers. `set_cloud_model_enabled`
-  persists a deactivated-id JSON set in `settings` (`cloud_models_disabled`);
-  `cloud_model_enabled` reads it; `list_models` filters deactivated cloud models out
-  (default = enabled). `list_cloud_catalog()` returns **all** cloud models + an
-  `enabled` flag for the Models-page management view (`GET/PUT /api/models/cloud`).
+- **Cloud-model activation (all providers)** — cloud lists can get large, so the
+  user can deactivate any cloud model they don't want cluttering the pickers —
+  Ollama Cloud **and** the curated catalog models of any keyed provider
+  (OpenAI/Anthropic/Gemini). `set_cloud_model_enabled` persists a deactivated-id
+  JSON set in `settings` (`cloud_models_disabled`); `cloud_model_enabled` reads it;
+  `list_models` filters deactivated entries out of the combined cloud list
+  (default = enabled). `list_cloud_catalog()` returns **every available** cloud
+  model (Ollama Cloud + keyed-provider catalog) with an `enabled` flag for the
+  Models-page management view (`GET/PUT /api/models/cloud`).
 
 ## structured.py — the reliability core
 `complete_json(model_id, instruction, input_data, output_schema, max_retries=2,
