@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { CloudModel, HfFile, HfRepo, Library, LibraryModel, SearchResult } from '../types'
 
 const FIT_LABEL: Record<string, string> = {
@@ -48,7 +49,7 @@ export function ModelsPage({ onChanged }: Props) {
   const [purpose, setPurpose] = useState<string | null>(null)
   const [family, setFamily] = useState<string | null>(null)
 
-  const [showAdd, setShowAdd] = useState(false)
+  const [showMemory, setShowMemory] = useState(false)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [results, setResults] = useState<SearchResult[] | null>(null)
@@ -80,7 +81,6 @@ export function ModelsPage({ onChanged }: Props) {
 
   const [cloud, setCloud] = useState<CloudModel[]>([])
   const [togglingCloud, setTogglingCloud] = useState<string | null>(null)
-  const [showCloud, setShowCloud] = useState(false)
   const cloudByProvider = useMemo(
     () => cloud.reduce((acc, m) => { (acc[m.provider] ||= []).push(m); return acc }, {} as Record<string, CloudModel[]>),
     [cloud],
@@ -282,19 +282,14 @@ export function ModelsPage({ onChanged }: Props) {
             {!lib.ollama_reachable && <span className="text-red-400"> · Ollama not reachable — start it to download</span>}
           </p>
         </div>
-        <Button variant={showAdd ? 'secondary' : 'default'} onClick={() => setShowAdd((v) => !v)}>
-          {showAdd ? 'Close' : '+ Add models'}
-        </Button>
       </div>
 
-      <MemoryPanel
-        installed={[
-          ...lib.models.filter((m) => m.installed).map((m) => ({ name: m.name, label: m.label })),
-          ...lib.extra_installed.map((m) => ({ name: m.name, label: m.name })),
-        ]}
-        hostRamGb={lib.host_ram_gb}
-        onChanged={onChanged}
-      />
+      <Tabs defaultValue="installed">
+        <TabsList className="mb-4">
+          <TabsTrigger value="installed">My models</TabsTrigger>
+          <TabsTrigger value="add">Add</TabsTrigger>
+          {cloud.length > 0 && <TabsTrigger value="cloud">Cloud</TabsTrigger>}
+        </TabsList>
 
       {(activeDownloadCount > 0 || pausedDownloadCount > 0) && (
         <div className="mb-5 rounded-xl border border-primary/40 bg-primary/10 p-3">
@@ -319,8 +314,8 @@ export function ModelsPage({ onChanged }: Props) {
         </div>
       )}
 
-      {showAdd && (
-        <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4">
+        <TabsContent value="add" className="mt-0">
+        <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap gap-2">
             <Input
               value={query}
@@ -530,9 +525,10 @@ export function ModelsPage({ onChanged }: Props) {
           </div>
           </>)}
         </div>
-      )}
+        </TabsContent>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <TabsContent value="installed" className="mt-0">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
         <FilterChip on={!purpose} onClick={() => setPurpose(null)}>All purposes</FilterChip>
         {lib.tags.map((t) => (
           <FilterChip key={t} on={purpose === t} onClick={() => setPurpose(t)}>{t}</FilterChip>
@@ -592,51 +588,68 @@ export function ModelsPage({ onChanged }: Props) {
         </>
       )}
 
-      {cloud.length > 0 && (
         <section className="mt-6 rounded-xl border border-border bg-card">
           <button
             type="button"
             className="flex w-full items-center gap-2 px-4 py-3 text-left"
-            onClick={() => setShowCloud((v) => !v)}
+            onClick={() => setShowMemory((v) => !v)}
           >
-            {showCloud ? <ChevronDown className="size-4 text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+            {showMemory ? <ChevronDown className="size-4 text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+            <span className="text-base font-semibold">Loaded in memory</span>
+            <span className="ml-auto text-xs text-muted-foreground">resident models · warm / unload</span>
+          </button>
+          {showMemory && (
+            <div className="border-t border-border p-4">
+              <MemoryPanel
+                installed={[
+                  ...lib.models.filter((m) => m.installed).map((m) => ({ name: m.name, label: m.label })),
+                  ...lib.extra_installed.map((m) => ({ name: m.name, label: m.name })),
+                ]}
+                hostRamGb={lib.host_ram_gb}
+                onChanged={onChanged}
+              />
+            </div>
+          )}
+        </section>
+        </TabsContent>
+
+        {cloud.length > 0 && (
+        <TabsContent value="cloud" className="mt-0">
+          <div className="mb-3 flex items-center gap-2">
             <Cloud className="size-4 text-amber-400" />
             <span className="text-base font-semibold">Cloud models</span>
             <Pill className="bg-amber-500/15 text-amber-400">{cloud.filter((c) => c.enabled).length} active</Pill>
             <span className="ml-auto text-xs text-muted-foreground">{cloud.length} models · no download</span>
-          </button>
-          {showCloud && (
-            <div className="max-h-[60vh] overflow-y-auto border-t border-border p-4">
-              <p className="mb-3 text-xs text-muted-foreground">
-                Hosted models from your cloud providers (via their API keys) — nothing to download. Toggle which ones appear in the model pickers.
-              </p>
-              {Object.entries(cloudByProvider).map(([prov, models]) => (
-                <div key={prov} className="mb-4 last:mb-0">
-                  <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {CLOUD_PROVIDER_LABEL[prov] ?? prov}
+          </div>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Hosted models from your cloud providers (via their API keys) — nothing to download. Toggle which ones appear in the model pickers.
+          </p>
+          {Object.entries(cloudByProvider).map(([prov, models]) => (
+            <div key={prov} className="mb-4 last:mb-0">
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {CLOUD_PROVIDER_LABEL[prov] ?? prov}
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {models.map((m) => (
+                  <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{m.label}</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
+                    </span>
+                    <Switch
+                      checked={m.enabled}
+                      disabled={togglingCloud === m.id}
+                      aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
+                      onCheckedChange={() => void toggleCloud(m)}
+                    />
                   </div>
-                  <div className="grid gap-1.5 sm:grid-cols-2">
-                    {models.map((m) => (
-                      <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{m.label}</span>
-                          <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
-                        </span>
-                        <Switch
-                          checked={m.enabled}
-                          disabled={togglingCloud === m.id}
-                          aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
-                          onCheckedChange={() => void toggleCloud(m)}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          )}
-        </section>
-      )}
+          ))}
+        </TabsContent>
+        )}
+      </Tabs>
     </div>
   )
 }
