@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, 
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-25
+last-verified: 2026-06-27
 -->
 
 # Backend core modules
@@ -45,7 +45,9 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
-`WORKSPACES_DIR`), `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
+`WORKSPACES_DIR`), `AGENT_ROLES_DIR` (optional user-editable markdown personas
+that override/add to the built-in `agents/personas/*.md` roles),
+`MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
 `CHAT_ATTACHMENT_RETENTION_DAYS`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.

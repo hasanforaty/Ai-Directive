@@ -192,6 +192,10 @@ schema-constrained, so small local models call tools reliably.
   a read-only root filesystem, and CPU/memory/pid limits — only the workspace is
   writable, and the backend's API keys are never visible inside it.
 - **Approve mode**: pause before every write/command and approve or reject it.
+- **Personas**: delegated/team roles are markdown files. Built-ins live in
+  `backend/app/agents/personas/`; put local role files in `AIDIR_AGENT_ROLES_DIR`
+  to add or override personas without editing Python. Settings also includes a
+  reviewed starter-role catalog you can install locally before editing.
 
 Cloud keys resolve as **env var → OS keychain → none** and are never passed into the
 sandbox. Prefer the keychain over plaintext `.env`:
@@ -233,10 +237,15 @@ covers and is kept in sync with the code. Start with
 - [x] Typed workflow engine + scheduler + AI planner
 - [x] Agent: ReAct loop, Docker sandbox, role delegation, team pipeline
 - [x] UI redesign onto Tailwind + shadcn/ui
-- [ ] Faster local inference (speculative decoding)
-- [ ] Observability + evals
-- [ ] MCP tool integration
-- [ ] Web search & retrieval (RAG) + long-term memory
+- [x] Observability via opt-in Langfuse tracing
+- [x] MCP tool integration: stdio discovery, Settings UI, catalog, and tool pickers
+- [x] Web search + retrieval-augmented chat: SearXNG/web fetch, local RAG, Knowledge page, sources
+- [x] CI + security gate: tests/build on PRs, gitleaks + pip-audit blocking, Semgrep/Trivy report-only
+- [ ] Compare N models side-by-side
+- [ ] No-Docker / desktop-style first-run launcher
+- [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations
+- [ ] Evaluation harness for single vs council/group/team quality and cost
+- [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
 ## Contributing
 

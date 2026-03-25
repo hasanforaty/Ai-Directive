@@ -65,7 +65,7 @@ class TeamPattern(base.Pattern):
             yield StreamEvent("status", "team", data={"phase": "action", "step": step,
                                                       "action": role_name, "action_input": {"goal": member_goal[:160]}})
             result = await run_and_collect(ChatRequest(
-                messages=[], model_id=req.model_id,
+                messages=[], model_id=role.model or req.model_id,
                 options={**member_opts, "goal": f"{role.system}\n\nTask:\n{member_goal}", "tools": list(role.tools)},
             ))
             last = {"role": role_name, **result}

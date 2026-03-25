@@ -232,7 +232,7 @@ class AgentPattern(base.Pattern):
         its steps into the parent's log; they live in this step's observation.
         """
         sub_goal = f"{role.system}\n\nTask: {subgoal}"
-        sub_req = ChatRequest(messages=[], model_id=parent.model_id, options={
+        sub_req = ChatRequest(messages=[], model_id=role.model or parent.model_id, options={
             "goal": sub_goal, "tools": list(role.tools), "mode": mode, "workspace": workspace,
             "approver": approver, "depth": depth, "max_depth": int(parent.options.get("max_depth", MAX_DEPTH)),
             "max_steps": max_steps, "max_seconds": max_seconds,

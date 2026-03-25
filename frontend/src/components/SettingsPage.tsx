@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, Server, Trash2, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
+import type { AgentRoleCatalogEntry, AgentRolesResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -56,6 +56,10 @@ export function SettingsPage({ onSaved }: Props) {
   const [catalog, setCatalog] = useState<McpCatalogEntry[]>([])
   const [installing, setInstalling] = useState<string | null>(null)
   const [envDrafts, setEnvDrafts] = useState<Record<string, Record<string, string>>>({})
+  const [roles, setRoles] = useState<AgentRolesResponse | null>(null)
+  const [roleCatalog, setRoleCatalog] = useState<AgentRoleCatalogEntry[]>([])
+  const [rolesLoading, setRolesLoading] = useState(false)
+  const [installingRole, setInstallingRole] = useState<string | null>(null)
 
   async function load() {
     const s = await api.settings()
@@ -77,6 +81,19 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
+  async function loadRoles() {
+    setRolesLoading(true)
+    try {
+      const [installed, cat] = await Promise.all([api.agentRoles(), api.agentRoleCatalog()])
+      setRoles(installed)
+      setRoleCatalog(cat)
+    } catch (e) {
+      toast.error('Could not load agent roles', { description: (e as Error).message })
+    } finally {
+      setRolesLoading(false)
+    }
+  }
+
   async function installFromCatalog(entry: McpCatalogEntry) {
     setInstalling(entry.key)
     try {
@@ -89,6 +106,20 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
     } finally {
       setInstalling(null)
+    }
+  }
+
+  async function installRole(entry: AgentRoleCatalogEntry) {
+    setInstallingRole(entry.key)
+    try {
+      const installed = await api.installAgentRole(entry.key)
+      setRoles(installed)
+      setRoleCatalog(await api.agentRoleCatalog())
+      toast.success(`Added ${entry.name}`)
+    } catch (e) {
+      toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
+    } finally {
+      setInstallingRole(null)
     }
   }
 
@@ -109,6 +140,7 @@ export function SettingsPage({ onSaved }: Props) {
   useEffect(() => {
     void load()
     void loadMcp()
+    void loadRoles()
   }, [])
 
   async function saveHost() {
@@ -315,6 +347,103 @@ export function SettingsPage({ onSaved }: Props) {
           </div>
         </section>
       </div>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <UserRound className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Agent roles</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {roles?.roles.length ?? 0} installed
+            </Badge>
+          </div>
+          <Button variant="outline" size="sm" className="gap-1.5" disabled={rolesLoading} onClick={() => void loadRoles()}>
+            <RefreshCw className={cn('size-3.5', rolesLoading && 'animate-spin')} />
+            Refresh
+          </Button>
+        </div>
+
+        <p className="mb-3 text-xs text-muted-foreground">
+          Roles are markdown personas for delegation and team runs. Curated roles install into <code>{roles?.roles_dir ?? 'AIDIR_AGENT_ROLES_DIR'}</code>.
+        </p>
+
+        {rolesLoading && !roles ? (
+          <p className="text-sm text-muted-foreground">Loading roles…</p>
+        ) : roles ? (
+          <div className="space-y-4">
+            {Object.keys(roles.errors).length > 0 && (
+              <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
+                <div className="mb-1 flex items-center gap-2 font-medium">
+                  <AlertTriangle className="size-4" />
+                  Some local role files did not load
+                </div>
+                <div className="space-y-1 text-xs">
+                  {Object.entries(roles.errors).map(([path, error]) => (
+                    <div key={path}><span className="font-mono">{path}</span>: {error}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-1.5">
+              {roles.roles.map((role) => (
+                <Badge key={role.name} variant="outline" className="max-w-full">
+                  <span className="truncate">{role.name}</span>
+                  <span className="ml-1 text-muted-foreground">· {role.tools.length} tools</span>
+                </Badge>
+              ))}
+            </div>
+
+            {roleCatalog.length > 0 && (
+              <div>
+                <h3 className="mb-1 text-sm font-medium">Reviewed starter roles</h3>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  Project-reviewed personas inspired by common open-source agent workflows. Installed roles can be edited locally.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {roleCatalog.map((entry) => (
+                    <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{entry.name}</span>
+                          <span className="block text-xs text-muted-foreground">{entry.description}</span>
+                        </span>
+                        <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+                      </div>
+                      {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
+                      <div className="flex flex-wrap gap-1">
+                        {entry.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                      </div>
+                      <div className="mt-auto flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
+                          {entry.license}
+                        </span>
+                        {entry.installed ? (
+                          <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
+                        ) : (
+                          <Button
+                            size="sm"
+                            className="gap-1.5"
+                            disabled={installingRole === entry.key}
+                            onClick={() => void installRole(entry)}
+                          >
+                            {installingRole === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                            Add
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
+            Could not load roles.
+          </div>
+        )}
+      </section>
 
       <section className="mt-4 rounded-xl border border-border bg-card p-4">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">

@@ -1,8 +1,8 @@
 <!-- AI-DOC
-covers: .github/dependabot.yml, scripts/setup.sh, docker-compose.yml, backend/pyproject.toml, frontend/package.json
+covers: .github/dependabot.yml, .github/workflows/*.yml, scripts/setup.sh, docker-compose.yml, backend/pyproject.toml, frontend/package.json
 directive: When you add/upgrade a dependency or an external service, update the
            tables here in the same change. Keep version pins + their reasons current.
-last-verified: 2026-06-25
+last-verified: 2026-06-27
 -->
 
 # Dependency maintenance

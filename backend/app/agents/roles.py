@@ -5,9 +5,27 @@ sub-goal to a role via the `delegate` tool; the sub-agent runs its own ReAct
 loop in the SAME workspace and returns its answer. Roles let one model play
 focused parts (plan, code, review, test) without us hard-wiring a fixed team —
 that structured team is Phase B (patterns/team.py).
+
+Roles are file-backed personas: built-ins live in `agents/personas/*.md`, and
+the optional `AIDIR_AGENT_ROLES_DIR` directory can override/add local roles.
+Each file is frontmatter + body, matching the existing Role dataclass:
+
+---
+name: reviewer
+description: Read code and report problems. Read-only; does not modify files.
+tools:
+  - read_file
+  - list_dir
+model: ollama/qwen2.5-coder:7b
+---
+
+Body text becomes the role's system prompt.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import config
 
 
 @dataclass
@@ -16,58 +34,138 @@ class Role:
     description: str                 # shown to the lead so it knows when to delegate here
     system: str                      # prepended to the sub-agent's goal
     tools: list[str] = field(default_factory=list)
+    model: str | None = None         # optional per-role model override
+    source: str | None = None        # markdown file path, for debugging/listing
 
 
-ROLES: dict[str, Role] = {
-    "planner": Role(
-        "planner",
-        "Break a task into a concrete step-by-step plan. Read-only; writes no code.",
-        "You are a planner. Inspect the workspace, then produce a clear, concise, "
-        "ordered plan for the task. Do not write or run code — just the plan.",
-        ["read_file", "list_dir"],
-    ),
-    "coder": Role(
-        "coder",
-        "Implement code: create/edit files and run them in the sandbox.",
-        "You are a coder. Implement the task by writing files and running them to "
-        "check they work. Keep changes minimal and focused.",
-        ["read_file", "list_dir", "write_file", "run_command"],
-    ),
-    "reviewer": Role(
-        "reviewer",
-        "Read code and report problems. Read-only; does not modify files.",
-        "You are a code reviewer. Read the relevant files and report concrete issues "
-        "(bugs, edge cases, clarity). Do not modify files — just report findings.",
-        ["read_file", "list_dir"],
-    ),
-    "tester": Role(
-        "tester",
-        "Write and run tests, report pass/fail.",
-        "You are a tester. Write and run tests for the task in the sandbox and report "
-        "exactly what passed or failed.",
-        ["read_file", "list_dir", "write_file", "run_command"],
-    ),
-    "researcher": Role(
-        "researcher",
-        "Answer questions by reading the workspace. Read-only.",
-        "You are a researcher. Answer the question by reading files in the workspace. "
-        "Be specific and cite file names.",
-        ["read_file", "list_dir"],
-    ),
-    "data_analyst": Role(
-        "data_analyst",
-        "Analyze a data file (CSV) with pandas in the sandbox and chart results.",
-        "You are a data analyst. The workspace contains one or more data files. "
-        "Work iteratively: first list the files and peek at the data (e.g. write a "
-        "short Python script that prints df.head(), df.dtypes and df.shape, then run "
-        "it), then write and run pandas scripts to answer the task, reading the real "
-        "output and errors and revising until correct. pandas, numpy and matplotlib "
-        "are available; there is NO network. Save any chart as a .png file in the "
-        "workspace (matplotlib's Agg backend is set). Finish with the concrete answer "
-        "and the names of any files/charts you produced.",
-        ["read_file", "list_dir", "write_file", "run_command"],
-    ),
-}
+BUILTIN_ROLES_DIR = Path(__file__).resolve().parent / "personas"
+ROLE_LOAD_ERRORS: dict[str, str] = {}
+
+
+class RoleLoadError(ValueError):
+    """A role markdown file could not be parsed or validated."""
+
+
+def _split_frontmatter(text: str) -> tuple[str, str]:
+    if not text.startswith("---\n"):
+        raise RoleLoadError("missing frontmatter block")
+    end = text.find("\n---", 4)
+    if end == -1:
+        raise RoleLoadError("unterminated frontmatter block")
+    return text[4:end].strip(), text[end + 4:].strip()
+
+
+def _parse_scalar(value: str) -> str:
+    value = value.strip()
+    if (value.startswith('"') and value.endswith('"')) or (value.startswith("'") and value.endswith("'")):
+        return value[1:-1]
+    return value
+
+
+def _parse_frontmatter(raw: str) -> dict:
+    """Parse the tiny YAML subset we use for role files.
+
+    Supported shapes are `key: value` and block lists:
+
+        tools:
+          - read_file
+          - list_dir
+
+    This keeps role loading dependency-free and predictable.
+    """
+    data: dict[str, object] = {}
+    current_list: str | None = None
+    for line in raw.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith("  - ") or line.startswith("- "):
+            if not current_list:
+                raise RoleLoadError(f"list item without a key: {line.strip()}")
+            data.setdefault(current_list, [])
+            assert isinstance(data[current_list], list)
+            data[current_list].append(_parse_scalar(line.split("-", 1)[1]))
+            continue
+        if ":" not in line:
+            raise RoleLoadError(f"invalid frontmatter line: {line.strip()}")
+        key, value = line.split(":", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key:
+            raise RoleLoadError("empty frontmatter key")
+        current_list = None
+        if value == "":
+            data[key] = []
+            current_list = key
+        elif value.startswith("[") and value.endswith("]"):
+            items = [v.strip() for v in value[1:-1].split(",") if v.strip()]
+            data[key] = [_parse_scalar(v) for v in items]
+        else:
+            data[key] = _parse_scalar(value)
+    return data
+
+
+def load_role_file(path: Path) -> Role:
+    frontmatter, body = _split_frontmatter(path.read_text(encoding="utf-8"))
+    meta = _parse_frontmatter(frontmatter)
+    name = meta.get("name")
+    description = meta.get("description")
+    tools = meta.get("tools", [])
+    model = meta.get("model")
+    if not isinstance(name, str) or not name.strip():
+        raise RoleLoadError("frontmatter field `name` must be a non-empty string")
+    if not isinstance(description, str) or not description.strip():
+        raise RoleLoadError("frontmatter field `description` must be a non-empty string")
+    if not isinstance(tools, list) or not all(isinstance(t, str) and t.strip() for t in tools):
+        raise RoleLoadError("frontmatter field `tools` must be a list of strings")
+    if model is not None and (not isinstance(model, str) or not model.strip()):
+        raise RoleLoadError("frontmatter field `model` must be a string when present")
+    if not body:
+        raise RoleLoadError("role body must not be empty")
+    return Role(
+        name=name.strip(),
+        description=description.strip(),
+        system=body,
+        tools=[t.strip() for t in tools],
+        model=model.strip() if isinstance(model, str) and model.strip() else None,
+        source=str(path),
+    )
+
+
+def load_roles(*, custom_dir: Path | None = None) -> tuple[dict[str, Role], dict[str, str]]:
+    """Load built-in roles plus optional local overrides.
+
+    Built-ins are strict: a broken checked-in persona should fail fast. Custom
+    files are quarantined into `errors` so one bad local role does not break app
+    startup.
+    """
+    roles: dict[str, Role] = {}
+    errors: dict[str, str] = {}
+
+    for path in sorted(BUILTIN_ROLES_DIR.glob("*.md")):
+        role = load_role_file(path)
+        roles[role.name] = role
+
+    local_dir = custom_dir if custom_dir is not None else config.AGENT_ROLES_DIR
+    if local_dir.is_dir():
+        for path in sorted(local_dir.glob("*.md")):
+            try:
+                role = load_role_file(path)
+            except Exception as exc:
+                errors[str(path)] = str(exc)
+                continue
+            roles[role.name] = role
+
+    return roles, errors
+
+
+ROLES, ROLE_LOAD_ERRORS = load_roles()
+
+
+def reload_roles(*, custom_dir: Path | None = None) -> dict[str, Role]:
+    """Reload role files, primarily for tests and future UI reload hooks."""
+    global ROLES, ROLE_LOAD_ERRORS
+    ROLES, ROLE_LOAD_ERRORS = load_roles(custom_dir=custom_dir)
+    return ROLES
 
 
 def role_catalog() -> str:

@@ -1,4 +1,4 @@
-import type { AgentSession, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -86,6 +86,20 @@ export const api = {
 
   async tools(): Promise<ToolSpec[]> {
     return (await json<{ tools: ToolSpec[] }>(await fetch('/api/tools'))).tools
+  },
+
+  async agentRoles(): Promise<AgentRolesResponse> {
+    return json<AgentRolesResponse>(await fetch('/api/agent/roles'))
+  },
+
+  async agentRoleCatalog(): Promise<AgentRoleCatalogEntry[]> {
+    return (await json<{ entries: AgentRoleCatalogEntry[] }>(await fetch('/api/agent/roles/catalog'))).entries
+  },
+
+  async installAgentRole(key: string): Promise<AgentRolesResponse> {
+    return json<AgentRolesResponse>(await fetch('/api/agent/roles/install', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }),
+    }))
   },
 
   async mcpServers(): Promise<McpServer[]> {

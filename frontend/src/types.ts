@@ -165,6 +165,32 @@ export interface McpCatalogEntry {
   installed: boolean
 }
 
+export interface AgentRole {
+  name: string
+  description: string
+  tools: string[]
+  model: string | null
+  source: string | null
+}
+
+export interface AgentRolesResponse {
+  roles: AgentRole[]
+  errors: Record<string, string>
+  roles_dir: string
+}
+
+export interface AgentRoleCatalogEntry {
+  key: string
+  name: string
+  description: string
+  category: string
+  tools: string[]
+  source_url: string
+  license: string
+  note: string
+  installed: boolean
+}
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean

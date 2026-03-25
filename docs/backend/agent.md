@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-06-25
+last-verified: 2026-06-27
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -127,13 +127,24 @@ Sessions/steps persist in `agent_sessions` (see [DATA_MODEL.md](../DATA_MODEL.md
 
 ## Multi-agent: delegation (Phase A)
 The agent can split work by delegating a sub-task to a focused **role**. Roles
-live in `agents/roles.py` (`ROLES`: name → system prompt + allowed tools:
-planner, coder, reviewer, tester, researcher). The `delegate` tool is registered
-in `tools.py` for discovery/schema (`{role, goal}`), but the agent loop
+are file-backed personas loaded by `agents/roles.py`: built-ins live in
+`agents/personas/*.md`, and local overrides/additions can be placed in
+`AIDIR_AGENT_ROLES_DIR` (default `agent-roles/` at the project root). Each role
+file is frontmatter plus a body system prompt:
+`name`, `description`, `tools`, and optional `model`. `ROLES` remains the
+in-memory public registry (`name → Role`) used by the agent and team code. The
+curated role catalog (`agents/role_catalog.py` + `agents/role_catalog/*.md`)
+is a reviewed seed library exposed through `/api/agent/roles/catalog`; installing
+one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`. This is
+deliberately safer than arbitrary GitHub import: catalog entries are reviewed and
+project-authored, with source/license metadata for provenance. The
+`delegate` tool is registered in `tools.py` for discovery/schema (`{role, goal}`),
+but the agent loop
 **intercepts** `action == "delegate"` (it can't run via `tool.run` — it spawns
 another async loop): `_run_subagent` runs a fresh `AgentPattern` with the role's
 prompt + tools, the **same workspace**, the same `mode`/`approver` (so sub-agent
-mutations still pause for approval), and `depth+1`. It returns
+mutations still pause for approval), `role.model` when set or the parent model
+otherwise, and `depth+1`. It returns
 `{role, answer, steps}` as the delegate step's observation — sub-steps are nested
 in that observation, not the parent log. `MAX_DEPTH` (2) caps nesting. Delegation
 is enabled by including `delegate` in the agent's tool list (the API adds it by
@@ -147,7 +158,8 @@ team pattern (each member's turn).
 `patterns/team.py` (`TeamPattern`, id `team`) runs a fixed role pipeline —
 planner → (coder ↔ reviewer)×rounds → tester → summary — over one shared
 workspace, threading each member's answer into the next member's prompt. Each
-member is an `AgentPattern` sub-loop via `run_and_collect`; after each review a
+member is an `AgentPattern` sub-loop via `run_and_collect` using that role's
+optional model override; after each review a
 `structured.complete_json` verdict (`APPROVE_SCHEMA`) decides whether to loop
 (bounded by `max_rounds`). It emits the same `{role, answer, steps}` observation
 shape as a delegate step, so `/api/agent/run` (with `team:true`, which forces a
@@ -156,7 +168,7 @@ workspace) and the Agent UI render it unchanged.
 ## Data-analysis agent
 Attaching `data_files` to `POST /api/agent/run` (host paths under the browse
 roots) copies them into the workspace and primes a single agent with the
-`data_analyst` role (in `agents/roles.py`): inspect the CSV with pandas, write +
+`data_analyst` role: inspect the CSV with pandas, write +
 run analysis scripts in the sandbox, read real output/errors and iterate, and
 save charts as `.png` in the workspace. This is the build/run loop aimed at data
 — it needs the data-capable image (`default_image()` → `aidir-sandbox`). Charts
@@ -165,5 +177,11 @@ are served by `GET /api/agent/{id}/file?path=` and previewed inline in the UI.
 ## Extending
 - **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's
   instantly available to both the agent and the workflow tool step.
-- **New role:** add a `Role` to `agents/roles.ROLES`; it's immediately
-  delegatable (shown in the lead's `delegate` catalog). Update this doc.
+- **New role:** add a markdown file to `AIDIR_AGENT_ROLES_DIR` (or to
+  `agents/personas/` for a built-in). It is immediately delegatable after the
+  next backend start/reload and is shown in the lead's `delegate` catalog.
+  Role markdown can narrow tools and optionally request a model, but it cannot
+  create new tools. Update this doc when changing the role file schema.
+- **New curated catalog role:** add reviewed markdown under
+  `agents/role_catalog/` and metadata in `agents/role_catalog.py`; the Settings
+  page can then install it into the user's local role directory.

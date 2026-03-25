@@ -73,6 +73,9 @@ SANDBOX_USER = os.getenv("AIDIR_SANDBOX_USER", "")
 SANDBOX_CODE_STEP = os.getenv("AIDIR_SANDBOX_CODE_STEP", "0") == "1"
 # Where agent build/run workspaces live (one folder per session).
 WORKSPACES_DIR = Path(os.getenv("AIDIR_WORKSPACES_DIR", str(BACKEND_DIR.parent / "workspaces")))
+# Optional user-editable persona/role definitions. Built-in role markdown lives
+# in app/agents/personas; files in this directory override built-ins by name.
+AGENT_ROLES_DIR = Path(os.getenv("AIDIR_AGENT_ROLES_DIR", str(BACKEND_DIR.parent / "agent-roles")))
 
 # Where GGUFs downloaded from a URL are saved before being imported into Ollama.
 # A plain, movable folder (like ./models) — back it up or relocate it freely.

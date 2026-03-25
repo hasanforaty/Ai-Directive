@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, structured, tools, workflow
+from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
 
@@ -164,6 +165,10 @@ class McpInstallBody(BaseModel):
     env: dict[str, str] | None = None  # values for the entry's required env vars
 
 
+class RoleInstallBody(BaseModel):
+    key: str                          # a curated role catalog entry key
+
+
 class CloudModelToggleBody(BaseModel):
     id: str
     enabled: bool
@@ -226,6 +231,50 @@ async def patterns() -> dict:
 async def list_tools_endpoint() -> dict:
     """All registered tools (builtin + discovered MCP), for the agent-run picker."""
     return {"tools": tools.list_specs()}
+
+
+def _role_rows() -> list[dict]:
+    return [
+        {
+            "name": r.name,
+            "description": r.description,
+            "tools": r.tools,
+            "model": r.model,
+            "source": r.source,
+        }
+        for r in agent_roles.ROLES.values()
+    ]
+
+
+@app.get("/api/agent/roles")
+def agent_roles_list() -> dict:
+    """Installed delegated/team personas plus local role-load errors."""
+    return {
+        "roles": _role_rows(),
+        "errors": agent_roles.ROLE_LOAD_ERRORS,
+        "roles_dir": str(config.AGENT_ROLES_DIR),
+    }
+
+
+@app.get("/api/agent/roles/catalog")
+def agent_roles_catalog() -> dict:
+    """Reviewed starter personas the user can install into AIDIR_AGENT_ROLES_DIR."""
+    return {"entries": role_catalog.list_entries()}
+
+
+@app.post("/api/agent/roles/install")
+def agent_role_install(body: RoleInstallBody) -> dict:
+    try:
+        role_catalog.install(body.key)
+    except KeyError:
+        raise HTTPException(404, f"unknown role catalog entry: {body.key}") from None
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "roles": _role_rows(),
+        "errors": agent_roles.ROLE_LOAD_ERRORS,
+        "roles_dir": str(config.AGENT_ROLES_DIR),
+    }
 
 
 # --- RAG (retrieval over your documents) ------------------------------------
