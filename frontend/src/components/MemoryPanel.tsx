@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cpu, Loader2, MemoryStick, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, Cpu, Loader2, MemoryStick, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
@@ -49,6 +49,7 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
   const [warmName, setWarmName] = useState('')
   const [keepAlive, setKeepAlive] = useState('30m')
   const [busy, setBusy] = useState<string | null>(null) // resident name being unloaded, or 'warm'
+  const [expanded, setExpanded] = useState(false)       // compact summary by default
 
   async function refresh() {
     try { setLoaded(await api.loadedModels()) } catch { /* daemon down — keep last */ }
@@ -87,22 +88,29 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
   }
 
   return (
-    <div className="mb-6 rounded-xl border border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <MemoryStick className="size-4 text-primary" />
-          <h2 className="font-medium">Loaded in memory</h2>
+    <div className="mb-5 rounded-xl border border-border bg-card">
+      {/* Compact, always-visible summary — glanceable memory status. */}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center gap-3 px-4 py-2.5 text-left"
+      >
+        <MemoryStick className="size-4 shrink-0 text-primary" />
+        <span className="shrink-0 text-sm font-medium">Loaded in memory</span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {loaded.length === 0 ? 'none' : `${loaded.length} model${loaded.length === 1 ? '' : 's'} · ${totalGb.toFixed(1)}/${hostRamGb}GB`}
+        </span>
+        <div className="mx-1 h-1.5 min-w-[48px] flex-1 overflow-hidden rounded-full bg-secondary" title={`${pct}% of RAM held by loaded models`}>
+          <div
+            className={cn('h-full rounded-full transition-all', pct > 85 ? 'bg-red-400' : pct > 60 ? 'bg-amber-400' : 'bg-primary')}
+            style={{ width: `${pct}%` }}
+          />
         </div>
-        <span className="text-xs text-muted-foreground">{totalGb.toFixed(1)} / {hostRamGb}GB RAM</span>
-      </div>
+        {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+      </button>
 
-      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-secondary" title={`${pct}% of RAM held by loaded models`}>
-        <div
-          className={cn('h-full rounded-full transition-all', pct > 85 ? 'bg-red-400' : pct > 60 ? 'bg-amber-400' : 'bg-primary')}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-
+      {expanded && (
+      <div className="border-t border-border p-4 pt-3">
       {loaded.length === 0 ? (
         <p className="text-sm text-muted-foreground">No models loaded.</p>
       ) : (
@@ -151,6 +159,8 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
         Warming removes load time, not model weight — an over-budget model still offloads/swaps and stays slow.
         Ollama auto-unloads after an idle timer; “Until I unload” holds it resident.
       </p>
+      </div>
+      )}
     </div>
   )
 }

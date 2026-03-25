@@ -49,7 +49,6 @@ export function ModelsPage({ onChanged }: Props) {
   const [purpose, setPurpose] = useState<string | null>(null)
   const [family, setFamily] = useState<string | null>(null)
 
-  const [showMemory, setShowMemory] = useState(false)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [results, setResults] = useState<SearchResult[] | null>(null)
@@ -528,6 +527,14 @@ export function ModelsPage({ onChanged }: Props) {
         </TabsContent>
 
         <TabsContent value="installed" className="mt-0">
+        <MemoryPanel
+          installed={[
+            ...lib.models.filter((m) => m.installed).map((m) => ({ name: m.name, label: m.label })),
+            ...lib.extra_installed.map((m) => ({ name: m.name, label: m.name })),
+          ]}
+          hostRamGb={lib.host_ram_gb}
+          onChanged={onChanged}
+        />
         <div className="mb-4 flex flex-wrap items-center gap-2">
         <FilterChip on={!purpose} onClick={() => setPurpose(null)}>All purposes</FilterChip>
         {lib.tags.map((t) => (
@@ -588,29 +595,6 @@ export function ModelsPage({ onChanged }: Props) {
         </>
       )}
 
-        <section className="mt-6 rounded-xl border border-border bg-card">
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-4 py-3 text-left"
-            onClick={() => setShowMemory((v) => !v)}
-          >
-            {showMemory ? <ChevronDown className="size-4 text-muted-foreground" /> : <ChevronRight className="size-4 text-muted-foreground" />}
-            <span className="text-base font-semibold">Loaded in memory</span>
-            <span className="ml-auto text-xs text-muted-foreground">resident models · warm / unload</span>
-          </button>
-          {showMemory && (
-            <div className="border-t border-border p-4">
-              <MemoryPanel
-                installed={[
-                  ...lib.models.filter((m) => m.installed).map((m) => ({ name: m.name, label: m.label })),
-                  ...lib.extra_installed.map((m) => ({ name: m.name, label: m.name })),
-                ]}
-                hostRamGb={lib.host_ram_gb}
-                onChanged={onChanged}
-              />
-            </div>
-          )}
-        </section>
         </TabsContent>
 
         {cloud.length > 0 && (
