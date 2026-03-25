@@ -1,8 +1,17 @@
 # Automated dependency-update PRs. Reviewed weekly; grouped to reduce noise.
-# Ecosystems are listed only where a manifest exists today. Add `github-actions`
-# once a workflow is added under .github/workflows. See docs/MAINTENANCE.md.
+# Ecosystems are listed only where a manifest exists today. See docs/MAINTENANCE.md.
 version: 2
 updates:
+  # GitHub Actions used by the CI / Security workflows (keep action pins current)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+
   # Backend (Python, managed by uv via pyproject.toml + uv.lock)
   - package-ecosystem: "pip"
     directory: "/backend"

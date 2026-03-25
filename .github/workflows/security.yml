@@ -1,0 +1,62 @@
+name: Security
+
+# Security gate. `secrets` and `deps` are BLOCKING (baseline is clean). `sast`
+# and `filesystem` are REPORT-ONLY for now (continue-on-error) — review their
+# first findings, add ignores/fixes, then flip them to blocking (remove the
+# continue-on-error line). Also runs weekly to catch newly-published advisories.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:                       # gitleaks — no committed secrets, ever (blocking)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0         # scan full history, not just the tip
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          # gitleaks-action is free for personal/public repos; orgs need
+          # GITLEAKS_LICENSE in repo secrets.
+
+  deps:                          # pip-audit — Python dependency CVEs (blocking; baseline clean)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Audit backend deps
+        working-directory: backend
+        run: uv run --with pip-audit pip-audit
+      - name: Audit CLI deps
+        working-directory: cli
+        run: uv run --with pip-audit pip-audit
+
+  sast:                          # Semgrep static analysis (report-only until triaged)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Semgrep
+        run: uvx semgrep scan --config p/python --config p/security-audit --error backend cli
+
+  filesystem:                    # Trivy — npm deps, misconfig, secrets (report-only until triaged)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

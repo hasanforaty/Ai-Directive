@@ -85,17 +85,36 @@ Then open http://localhost:3000 (login `admin@local` / `langfuse-local`) and
 watch traces appear as you chat. These keys are **dev-only** — rotate for any
 shared/real deployment.
 
+## Continuous integration (`.github/workflows/`)
+
+Two workflows run on every push to `main` and every PR (and Security also runs
+weekly to catch new advisories):
+
+- **`ci.yml`** — the **hard gate**: `backend` (`uv sync` → import check →
+  `uv run pytest`), `cli` (`uv run pytest`), `frontend` (`npm ci` → `npm run
+  build`, i.e. `tsc -b` + vite). Keep these green to merge. (Docker sandbox tests
+  auto-skip on the runner.)
+- **`security.yml`** — `secrets` (**gitleaks**, full history) and `deps`
+  (**pip-audit** on backend + CLI) are **blocking** (baseline is clean).
+  `sast` (**Semgrep** `p/python` + `p/security-audit`) and `filesystem`
+  (**Trivy** fs, HIGH/CRITICAL) are **report-only** (`continue-on-error: true`)
+  until their first findings are triaged — then remove that line to make them
+  blocking too.
+
+Caveats: `gitleaks-action` is free for personal/public repos; a GitHub *org*
+needs `GITLEAKS_LICENSE` in repo secrets. To run a scan locally:
+`cd backend && uv run --with pip-audit pip-audit`, or
+`uvx semgrep scan --config p/python --config p/security-audit backend cli`.
+
 ## Automated updates
 
 `.github/dependabot.yml` opens grouped update PRs **weekly** for: backend (pip),
-CLI (pip), frontend (npm), and Docker base images. Review cadence:
+CLI (pip), frontend (npm), Docker base images, and **github-actions** (the CI
+action pins). Review cadence:
 
 - **Weekly** — merge green Dependabot PRs after CI (`uv run pytest`, `npm run build`).
 - **Monthly** — `docker pull` the service/base images; re-run the app smoke test.
 - **Quarterly** — revisit the pin table above; attempt to lift a pin (e.g. Langfuse v3).
-
-> `github-actions` is intentionally absent from Dependabot until a workflow
-> exists under `.github/workflows/`. Add that ecosystem when CI lands.
 
 ## Update checklist (paste into a PR)
 
