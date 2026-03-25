@@ -58,6 +58,31 @@ async def test_agent_rejects_unknown_tool_and_continues(monkeypatch):
     assert events[-1].type == "done"                  # loop recovered and finished
 
 
+async def test_agent_use_skill_narrows_available_tools(monkeypatch, tmp_path):
+    monkeypatch.setattr(structured, "decide", _script([
+        {
+            "thought": "review first",
+            "action": "use_skill",
+            "action_input": {"skill": "code_review", "arguments": {"scope": "a.txt"}},
+        },
+        {"thought": "try write", "action": "write_file", "action_input": {"path": "x.txt", "content": "x"}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy", options={
+        "goal": "review",
+        "tools": ["read_file", "list_dir", "write_file"],
+        "workspace": tmp_path,
+    })
+
+    events = await _collect(req)
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+
+    assert obs[0].data["result"]["loaded"] is True
+    assert obs[0].data["result"]["allowed_tools"] == ["read_file", "list_dir"]
+    assert "unknown tool 'write_file'" in obs[1].data["result"]["error"]
+    assert events[-1].type == "done"
+
+
 async def test_agent_step_cap_errors(monkeypatch):
     # Never finishes -> should hit the step cap and emit an error.
     monkeypatch.setattr(structured, "decide", _script(

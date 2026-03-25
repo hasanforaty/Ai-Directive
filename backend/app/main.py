@@ -4,6 +4,7 @@ Endpoints:
   GET    /api/health
   GET    /api/models                 list local + cloud models
   GET    /api/patterns               available interaction patterns
+  GET    /api/agent/skills           installed agent SKILL.md instruction packs
   GET    /api/settings               current ollama host + which keys are set
   PUT    /api/settings               update ollama host
   GET    /api/conversations          list
@@ -33,7 +34,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, skills, structured, tools, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -274,6 +275,27 @@ def agent_role_install(body: RoleInstallBody) -> dict:
         "roles": _role_rows(),
         "errors": agent_roles.ROLE_LOAD_ERRORS,
         "roles_dir": str(config.AGENT_ROLES_DIR),
+    }
+
+
+@app.get("/api/agent/skills")
+def agent_skills_list() -> dict:
+    """Installed SKILL.md instruction packs plus local skill-load errors."""
+    return {
+        "skills": skills.list_specs(),
+        "errors": skills.LOAD_ERRORS,
+        "skills_dir": str(config.SKILLS_DIR),
+    }
+
+
+@app.post("/api/agent/skills/reload")
+def agent_skills_reload() -> dict:
+    """Reload local SKILL.md files without restarting the backend."""
+    skills.reload()
+    return {
+        "skills": skills.list_specs(),
+        "errors": skills.LOAD_ERRORS,
+        "skills_dir": str(config.SKILLS_DIR),
     }
 
 

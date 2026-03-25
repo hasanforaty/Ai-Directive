@@ -25,6 +25,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |
 | GET | `/api/agent/roles/catalog` | reviewed starter personas the user can install into `AIDIR_AGENT_ROLES_DIR`, each with category, tools, source/license metadata, and `installed` |
 | POST | `/api/agent/roles/install` | `{key}` copies a reviewed catalog role into `AIDIR_AGENT_ROLES_DIR`, reloads roles, and returns the installed roles response |
+| GET | `/api/agent/skills` | installed SKILL.md instruction packs: `{skills:[{name,description,allowed_tools,arguments,source}], errors, skills_dir}`; `errors` reports malformed local skills that were skipped |
+| POST | `/api/agent/skills/reload` | reloads local SKILL.md files from `AIDIR_SKILLS_DIR` and returns the installed skills response |
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |
 | PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
