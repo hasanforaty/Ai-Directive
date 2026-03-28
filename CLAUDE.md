@@ -39,6 +39,7 @@ the reminder is a backstop, the directive above is the rule.
 | Doc | Read it when working on… |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the big picture, request/data flow, the extension seams |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | active next-phase order, ownership, and cross-session coordination |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | anything touching `db.py` / the SQLite schema |
 | [docs/API.md](docs/API.md) | adding/changing HTTP or SSE endpoints (`main.py`) |
 | [docs/backend/core.md](docs/backend/core.md) | `main`, `config`, `registry`, `structured`, `context`, `catalog` |
