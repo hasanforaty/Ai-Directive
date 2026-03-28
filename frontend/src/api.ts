@@ -1,4 +1,4 @@
-import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -100,6 +100,14 @@ export const api = {
     return json<AgentRolesResponse>(await fetch('/api/agent/roles/install', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }),
     }))
+  },
+
+  async agentSkills(): Promise<AgentSkillsResponse> {
+    return json<AgentSkillsResponse>(await fetch('/api/agent/skills'))
+  },
+
+  async reloadAgentSkills(): Promise<AgentSkillsResponse> {
+    return json<AgentSkillsResponse>(await fetch('/api/agent/skills/reload', { method: 'POST' }))
   },
 
   async mcpServers(): Promise<McpServer[]> {

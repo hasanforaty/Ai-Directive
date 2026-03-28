@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, Server, Trash2, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentRoleCatalogEntry, AgentRolesResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
+import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +60,8 @@ export function SettingsPage({ onSaved }: Props) {
   const [roleCatalog, setRoleCatalog] = useState<AgentRoleCatalogEntry[]>([])
   const [rolesLoading, setRolesLoading] = useState(false)
   const [installingRole, setInstallingRole] = useState<string | null>(null)
+  const [skills, setSkills] = useState<AgentSkillsResponse | null>(null)
+  const [skillsLoading, setSkillsLoading] = useState(false)
 
   async function load() {
     const s = await api.settings()
@@ -91,6 +93,31 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not load agent roles', { description: (e as Error).message })
     } finally {
       setRolesLoading(false)
+    }
+  }
+
+  async function loadSkills() {
+    setSkillsLoading(true)
+    try {
+      setSkills(await api.agentSkills())
+    } catch (e) {
+      toast.error('Could not load agent skills', { description: (e as Error).message })
+    } finally {
+      setSkillsLoading(false)
+    }
+  }
+
+  async function reloadSkills() {
+    setSkillsLoading(true)
+    try {
+      const updated = await api.reloadAgentSkills()
+      setSkills(updated)
+      const count = updated.skills.length
+      toast.success('Agent skills reloaded', { description: `${count} skill${count === 1 ? '' : 's'} available.` })
+    } catch (e) {
+      toast.error('Could not reload agent skills', { description: (e as Error).message })
+    } finally {
+      setSkillsLoading(false)
     }
   }
 
@@ -138,9 +165,13 @@ export function SettingsPage({ onSaved }: Props) {
   }
 
   useEffect(() => {
-    void load()
-    void loadMcp()
-    void loadRoles()
+    const id = window.setTimeout(() => {
+      void load()
+      void loadMcp()
+      void loadRoles()
+      void loadSkills()
+    }, 0)
+    return () => window.clearTimeout(id)
   }, [])
 
   async function saveHost() {
@@ -441,6 +472,84 @@ export function SettingsPage({ onSaved }: Props) {
         ) : (
           <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
             Could not load roles.
+          </div>
+        )}
+      </section>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ScrollText className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Agent skills</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {skills?.skills.length ?? 0} available
+            </Badge>
+          </div>
+          <Button variant="outline" size="sm" className="gap-1.5" disabled={skillsLoading} onClick={() => void reloadSkills()}>
+            <RefreshCw className={cn('size-3.5', skillsLoading && 'animate-spin')} />
+            Reload
+          </Button>
+        </div>
+
+        <p className="mb-3 text-xs text-muted-foreground">
+          Skills are focused SKILL.md instruction packs the agent can load with <code>use_skill</code>. Local skills live in <code>{skills?.skills_dir ?? 'AIDIR_SKILLS_DIR'}</code>.
+        </p>
+
+        {skillsLoading && !skills ? (
+          <p className="text-sm text-muted-foreground">Loading skills…</p>
+        ) : skills ? (
+          <div className="space-y-4">
+            {Object.keys(skills.errors).length > 0 && (
+              <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
+                <div className="mb-1 flex items-center gap-2 font-medium">
+                  <AlertTriangle className="size-4" />
+                  Some local skill files did not load
+                </div>
+                <div className="space-y-1 text-xs">
+                  {Object.entries(skills.errors).map(([path, error]) => (
+                    <div key={path}><span className="font-mono">{path}</span>: {error}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {skills.skills.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
+                No skills are available. Add a SKILL.md folder, then reload.
+              </div>
+            ) : (
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {skills.skills.map((skill) => (
+                  <div key={skill.name} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{skill.name}</div>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{skill.description}</p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap gap-1">
+                        {skill.allowed_tools.length > 0
+                          ? skill.allowed_tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)
+                          : <Badge variant="secondary" className="text-[10px]">does not narrow tools</Badge>}
+                      </div>
+                      {skill.arguments.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {skill.arguments.map((arg) => <Badge key={arg} variant="outline" className="font-mono text-[10px]">${arg}</Badge>)}
+                        </div>
+                      )}
+                    </div>
+                    {skill.source && (
+                      <div className="mt-auto truncate font-mono text-[11px] text-muted-foreground" title={skill.source}>
+                        {skill.source}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
+            Could not load skills.
           </div>
         )}
       </section>

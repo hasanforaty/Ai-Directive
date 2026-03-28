@@ -191,6 +191,20 @@ export interface AgentRoleCatalogEntry {
   installed: boolean
 }
 
+export interface AgentSkill {
+  name: string
+  description: string
+  allowed_tools: string[]
+  arguments: string[]
+  source: string | null
+}
+
+export interface AgentSkillsResponse {
+  skills: AgentSkill[]
+  errors: Record<string, string>
+  skills_dir: string
+}
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean
