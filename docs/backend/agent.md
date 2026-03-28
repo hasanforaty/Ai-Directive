@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py, agents/roles.py, mcp_client.py, mcp_catalog.py
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, backend/skills/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
 last-verified: 2026-06-27
@@ -20,8 +20,9 @@ known tool name or `finish` and the args are shaped right — reliable even on
 small local models, and the tool *selection* is more accurate than forcing the
 whole decision as constrained JSON (it also removes the old
 code-in-`action_input` escaping failure). `_action_schemas(allowed)` builds the
-`{name: schema}` map (allowed tools + the synthetic `finish`/`FINISH_SCHEMA`)
-that `decide` chooses from. It emits `StreamEvent`s the existing SSE/UI render:
+`{name: schema}` map (allowed tools + the synthetic `use_skill` and
+`finish`/`FINISH_SCHEMA`) that `decide` chooses from. It emits `StreamEvent`s the
+existing SSE/UI render:
 - `status` phases: `thinking` → `action` → (`await_approval`) → `observation`,
 - `finish` → `token` (the answer) + `done`; failures → `error`.
 
@@ -41,6 +42,28 @@ mutating tools.
 `req.options`: `goal`, `tools` (allowed names), `mode` (`auto`|`approve`),
 `workspace` (a `Path` or `None`), `approver` (async fn, set by the API),
 `max_steps`, `max_seconds`.
+
+## Skills (`skills.py` + `backend/skills/*/SKILL.md`)
+Agent skills are reviewed, file-backed instruction packs loaded progressively by
+the synthetic `use_skill` action. Built-ins live under `backend/skills/<name>/SKILL.md`;
+local overrides/additions live in `AIDIR_SKILLS_DIR` (default `./skills`).
+Each file has frontmatter plus a body:
+`name`, `description`, `allowed_tools`, and optional `arguments`. The body can
+use `$argument_name`, `$ARGUMENTS`, and `$SKILL_DIR` placeholders.
+
+At runtime, `use_skill` renders exactly one skill into the agent prompt. Skills
+are trusted project guidance, but they are still lower priority than system,
+developer, and user instructions, and they **cannot grant tools**: if a skill
+declares `allowed_tools`, the loop narrows the current tool list to the
+intersection. This means a review skill can remove `write_file` from a run that
+started with it, but it cannot add `run_command` to a read-only run. Loading a
+skill is recorded as a normal agent step with observation
+`{skill, loaded, allowed_tools, source}`.
+
+`load_skills()` fails fast for broken checked-in built-ins and quarantines broken
+local skills into `LOAD_ERRORS`. `GET /api/agent/skills` exposes installed skill
+metadata and local errors; `POST /api/agent/skills/reload` reloads local files
+without a backend restart.
 
 ## Tools (`tools.py`)
 One registry shared by the agent **and** the workflow `tool` step.
@@ -185,3 +208,6 @@ are served by `GET /api/agent/{id}/file?path=` and previewed inline in the UI.
 - **New curated catalog role:** add reviewed markdown under
   `agents/role_catalog/` and metadata in `agents/role_catalog.py`; the Settings
   page can then install it into the user's local role directory.
+- **New skill:** add `SKILL.md` under `AIDIR_SKILLS_DIR` for local use or
+  `backend/skills/<name>/SKILL.md` for a reviewed built-in. Keep `allowed_tools`
+  as narrow as practical; skills are for focused guidance, not broad personas.

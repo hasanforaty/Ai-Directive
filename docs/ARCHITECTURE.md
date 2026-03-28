@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-06-24
+last-verified: 2026-06-27
 -->
 
 # Architecture
@@ -19,6 +19,7 @@ FastAPI (backend/app/main.py)
       ├── patterns/        interaction concepts (single_chat, council, group_chat, agent)
       ├── workflow.py      typed step pipeline (+ scheduler.py cron)
       ├── tools.py         shared tool registry (read/write/list/run_command)
+      ├── skills.py        file-backed SKILL.md registry for agent guidance
       ├── sandbox.py       Docker isolation for agent-run code
       ├── structured.py    constrained-JSON reliability core
       ├── context.py       per-model history budgeting + rolling summary
@@ -70,6 +71,9 @@ Reuse it instead of parsing model text by hand. See
 | Docs | [workflow.md](backend/workflow.md) | [agent.md](backend/agent.md) |
 
 Both share `tools.py` (the action space) and `structured.py` (reliability).
+Agent runs can also load reviewed SKILL.md instruction packs through
+`skills.py`; a skill adds focused guidance and can narrow, but never widen, the
+agent's current tool set.
 
 ## Request flow — a chat turn (SSE)
 

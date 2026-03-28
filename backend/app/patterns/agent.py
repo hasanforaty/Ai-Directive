@@ -27,7 +27,7 @@ from jsonschema import ValidationError, validate
 
 from . import base
 from .base import ChatRequest, StreamEvent
-from .. import structured, tools
+from .. import skills, structured, tools
 from ..agents import roles as agent_roles
 
 MAX_STEPS = 12       # hard cap so a confused agent can't loop forever
@@ -68,9 +68,30 @@ FINISH_SCHEMA = {
 }
 
 
+def _use_skill_schema() -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "skill": {
+                "type": "string",
+                "enum": sorted(skills.REGISTRY),
+                "description": "the skill to load into this run",
+            },
+            "arguments": {
+                "type": "object",
+                "description": "optional skill arguments keyed by the skill's declared argument names",
+                "additionalProperties": True,
+            },
+        },
+        "required": ["skill"],
+    }
+
+
 def _action_schemas(allowed: list[str]) -> dict[str, dict]:
     """Map every selectable action name → its arg JSON Schema (for `decide`)."""
     schemas = {"finish": FINISH_SCHEMA}
+    if skills.REGISTRY:
+        schemas["use_skill"] = _use_skill_schema()
     for name in allowed:
         t = tools.get(name)
         if t:
@@ -88,18 +109,29 @@ def _tool_catalog(allowed: list[str]) -> str:
         if name == "delegate":
             entry += "\n  roles:\n" + agent_roles.role_catalog()
         lines.append(entry)
+    if skills.REGISTRY:
+        lines.append(
+            "- use_skill: load one reviewed SKILL.md instruction pack for this run. "
+            "Loading a skill may narrow the available tools, but never grants new ones.\n"
+            f"  skills:\n{skills.catalog()}\n"
+            f"  input schema: {json.dumps(_use_skill_schema())}"
+        )
     lines.append('- finish: end the task. input: {"answer": "<your final answer to the user>"}')
     return "\n".join(lines)
 
 
-def _instruction(goal: str, catalog: str) -> str:
-    return (
+def _instruction(goal: str, catalog: str, skill_blocks: list[str] | None = None) -> str:
+    text = (
         "You are an autonomous agent that completes a task by choosing one tool at a time.\n"
         "Think step by step, then pick exactly one tool from the list below (or 'finish').\n"
-        "Only use a tool listed here. When the task is complete, choose 'finish'.\n\n"
+        "Only use a tool listed here. Use `use_skill` when a listed skill is directly relevant.\n"
+        "When the task is complete, choose 'finish'.\n\n"
         f"Available tools:\n{catalog}\n\n"
         f"Task:\n{goal}"
     )
+    if skill_blocks:
+        text += "\n\nLoaded skills:\n" + "\n\n".join(skill_blocks)
+    return text
 
 
 class AgentPattern(base.Pattern):
@@ -110,7 +142,7 @@ class AgentPattern(base.Pattern):
     async def stream(self, req: ChatRequest) -> AsyncIterator[StreamEvent]:
         opts = req.options or {}
         goal = opts.get("goal") or (req.messages[-1]["content"] if req.messages else "")
-        allowed = opts.get("tools") or ["read_file", "list_dir"]
+        allowed = list(opts.get("tools") or ["read_file", "list_dir"])
         mode = opts.get("mode", "auto")
         workspace = opts.get("workspace")
         approver = opts.get("approver")
@@ -120,21 +152,24 @@ class AgentPattern(base.Pattern):
         max_depth = int(opts.get("max_depth", MAX_DEPTH))
         started = time.monotonic()
 
-        catalog = _tool_catalog(allowed)
-        schemas = _action_schemas(allowed)
-        instruction = _instruction(goal, catalog)
+        workspace_instruction = ""
         if workspace is not None:
-            instruction += (
+            workspace_instruction = (
                 "\n\nYou have a project workspace. All file paths are relative to its root "
                 "(e.g. 'main.py', 'src/app.py'); you cannot read or write outside it. "
                 "Use run_command to build, run, and test what you write."
             )
         scratchpad: list[dict] = []
+        active_skill_blocks: list[str] = []
+        active_skills: set[str] = set()
 
         for step in range(max_steps):
             if time.monotonic() - started > max_seconds:
                 yield StreamEvent("error", "agent", text=f"time limit reached ({max_seconds:.0f}s)")
                 return
+            catalog = _tool_catalog(allowed)
+            schemas = _action_schemas(allowed)
+            instruction = _instruction(goal, catalog, active_skill_blocks) + workspace_instruction
             yield StreamEvent("status", "agent", data={"phase": "thinking", "step": step})
             try:
                 # Reason-first: pick the tool in prose, then schema-fill its args.
@@ -158,9 +193,38 @@ class AgentPattern(base.Pattern):
                 yield StreamEvent("done", "agent")
                 return
 
+            if action == "use_skill":
+                try:
+                    validate(action_input, _use_skill_schema())
+                except ValidationError as exc:
+                    obs = {"error": f"invalid input for use_skill: {exc.message}"}
+                else:
+                    skill_name = action_input.get("skill", "")
+                    skill = skills.get(skill_name)
+                    if skill is None:
+                        obs = {"error": f"unknown skill '{skill_name}'. Choose one of: {list(skills.REGISTRY)}."}
+                    elif skill.name in active_skills:
+                        obs = {"error": f"skill '{skill.name}' is already loaded"}
+                    else:
+                        active_skill_blocks.append(skills.render(skill, action_input.get("arguments") or {}))
+                        active_skills.add(skill.name)
+                        if skill.allowed_tools:
+                            allowed = [name for name in allowed if name in set(skill.allowed_tools)]
+                        obs = {
+                            "skill": skill.name,
+                            "loaded": True,
+                            "allowed_tools": allowed,
+                            "source": skill.source,
+                        }
+                scratchpad.append({**decision, "observation": obs})
+                yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
+                                                           "tool": action, "result": obs})
+                continue
+
             tool = tools.get(action)
             if not tool or action not in allowed:
-                obs = {"error": f"unknown tool '{action}'. Choose one of: {allowed} or finish."}
+                choices = allowed + (["use_skill"] if skills.REGISTRY else [])
+                obs = {"error": f"unknown tool '{action}'. Choose one of: {choices} or finish."}
                 scratchpad.append({**decision, "observation": obs})
                 yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
                                                            "tool": action, "result": obs})
