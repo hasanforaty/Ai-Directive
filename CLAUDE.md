@@ -46,6 +46,7 @@ the reminder is a backstop, the directive above is the rule.
 | [docs/backend/workflow.md](docs/backend/workflow.md) | the workflow engine + scheduler |
 | [docs/backend/agent.md](docs/backend/agent.md) | the agent loop, tool registry, Docker sandbox, workspace |
 | [docs/backend/providers.md](docs/backend/providers.md) | Ollama API + library scraping |
+| [docs/backend/evals.md](docs/backend/evals.md) | the eval harness (`backend/evals/`) — prove-the-moat |
 | [docs/frontend.md](docs/frontend.md) | the React app, API client, components |
 | [docs/cli.md](docs/cli.md) | the `aidir` CLI |
 | [docs/MAINTENANCE.md](docs/MAINTENANCE.md) | adding/updating dependencies, lockfiles, external services (Langfuse), Dependabot |
