@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
 last-verified: 2026-06-27
@@ -66,9 +66,14 @@ metadata and local errors; `POST /api/agent/skills/reload` reloads local files
 without a backend restart. The reviewed skill catalog (`skill_catalog.py` +
 `backend/skill_catalog/*/SKILL.md`) is a project-authored seed library exposed
 through `/api/agent/skills/catalog`; installing one copies its SKILL.md into
-`AIDIR_SKILLS_DIR` and reloads the normal skills registry. This is deliberately
-safer than arbitrary GitHub import: catalog entries are reviewed seeds with
-source/license metadata for provenance.
+`AIDIR_SKILLS_DIR` and reloads the normal skills registry. Catalog entries are
+reviewed seeds with source/license metadata for provenance. External GitHub
+skills go through `import_review.py`: `POST /api/agent/imports/preview` fetches
+one markdown file from `github.com` or `raw.githubusercontent.com` into
+`AIDIR_IMPORT_QUARANTINE_DIR`, parses it with the same loader, and returns
+warnings/diff/provenance. `POST /api/agent/imports/install` installs only that
+quarantined candidate id and reloads the registry. The importer never clones
+repositories and never executes repo code.
 
 ## Tools (`tools.py`)
 One registry shared by the agent **and** the workflow `tool` step.
@@ -163,9 +168,10 @@ file is frontmatter plus a body system prompt:
 in-memory public registry (`name → Role`) used by the agent and team code. The
 curated role catalog (`agents/role_catalog.py` + `agents/role_catalog/*.md`)
 is a reviewed seed library exposed through `/api/agent/roles/catalog`; installing
-one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`. This is
-deliberately safer than arbitrary GitHub import: catalog entries are reviewed and
-project-authored, with source/license metadata for provenance. The
+one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`.
+External GitHub roles use the same quarantined `import_review.py` preview/install
+flow described in the Skills section, with warnings for unknown or mutating tool
+requests before the user approves install. The
 `delegate` tool is registered in `tools.py` for discovery/schema (`{role, goal}`),
 but the agent loop
 **intercepts** `action == "delegate"` (it can't run via `tool.run` — it spawns

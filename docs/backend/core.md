@@ -48,7 +48,8 @@ the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `WORKSPACES_DIR`), `AGENT_ROLES_DIR` (optional user-editable markdown personas
 that override/add to the built-in `agents/personas/*.md` roles), `SKILLS_DIR`
 (optional user-editable SKILL.md directory that overrides/adds to reviewed
-built-ins under `backend/skills`),
+built-ins under `backend/skills`), `IMPORT_QUARANTINE_DIR` (externally fetched
+role/skill markdown candidates awaiting explicit review/install),
 `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
 `CHAT_ATTACHMENT_RETENTION_DAYS`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
