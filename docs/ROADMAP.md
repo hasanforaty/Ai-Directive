@@ -18,7 +18,8 @@ Already merged:
 - CI + security gate.
 - Evaluation harness for single vs council/group/team comparisons.
 - File-backed agent roles and reviewed starter role catalog.
-- File-backed agent skills, `use_skill` progressive disclosure, and Settings UI.
+- File-backed agent skills, `use_skill` progressive disclosure, Settings UI, and
+  reviewed starter skill catalog.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -27,28 +28,7 @@ unless the user explicitly asks.
 
 ## Recommended Order
 
-### 1. Curated Skills Catalog
-
-Goal: let users install reviewed starter skills from the app, matching the role
-catalog experience.
-
-Why first:
-
-- It directly completes the skills work already merged.
-- It is narrow: backend catalog + Settings UI + docs/tests.
-- It gives the future GitHub-import pipeline a safer destination format.
-
-Scope:
-
-- Add reviewed skill catalog metadata and checked-in catalog SKILL.md files.
-- Add API endpoints to list/install catalog skills into `AIDIR_SKILLS_DIR`.
-- Add Settings cards for installable skills.
-- Preserve the current safety rule: catalog entries are reviewed, project-owned
-  seeds; arbitrary GitHub content is not installed directly.
-
-Owner/worktree: one full-stack feature worktree.
-
-### 2. Debug Orchestrator Report Triage
+### 1. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -62,7 +42,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 3. GitHub Role/Skill Import Review Pipeline
+### 2. GitHub Role/Skill Import Review Pipeline
 
 Goal: allow discovery/import of roles and skills from GitHub without blindly
 trusting them.
@@ -77,7 +57,7 @@ Scope:
 
 Owner/worktree: backend/import pipeline first, then UI review surface.
 
-### 4. Evaluation Harness Expansion
+### 3. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -89,7 +69,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 5. Remote Nodes Design
+### 4. Remote Nodes Design
 
 Goal: design multi-computer model routing before implementation.
 
@@ -109,7 +89,7 @@ Scope:
 
 Owner/worktree: docs/design worktree first.
 
-### 6. Remote Nodes Implementation
+### 5. Remote Nodes Implementation
 
 Goal: let one AI Directive app use models hosted by several trusted AI
 Directive nodes.
@@ -138,6 +118,6 @@ or `frontend/src/types.ts`.
 
 ## Recommended Immediate Start
 
-Start with **Curated Skills Catalog**. It is the smallest high-value phase that
-finishes the current roles/skills story and creates the reviewed path needed
-before any GitHub import work.
+Start with **Debug Orchestrator Report Triage** once the user says the report is
+ready. If the report is not ready, start the **GitHub Role/Skill Import Review
+Pipeline** backend design and quarantine parser next.

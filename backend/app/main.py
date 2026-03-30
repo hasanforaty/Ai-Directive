@@ -34,7 +34,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, skills, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, skill_catalog, skills, structured, tools, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -170,6 +170,10 @@ class RoleInstallBody(BaseModel):
     key: str                          # a curated role catalog entry key
 
 
+class SkillInstallBody(BaseModel):
+    key: str                          # a curated skill catalog entry key
+
+
 class CloudModelToggleBody(BaseModel):
     id: str
     enabled: bool
@@ -292,6 +296,27 @@ def agent_skills_list() -> dict:
 def agent_skills_reload() -> dict:
     """Reload local SKILL.md files without restarting the backend."""
     skills.reload()
+    return {
+        "skills": skills.list_specs(),
+        "errors": skills.LOAD_ERRORS,
+        "skills_dir": str(config.SKILLS_DIR),
+    }
+
+
+@app.get("/api/agent/skills/catalog")
+def agent_skills_catalog() -> dict:
+    """Reviewed starter skills the user can install into AIDIR_SKILLS_DIR."""
+    return {"entries": skill_catalog.list_entries()}
+
+
+@app.post("/api/agent/skills/install")
+def agent_skill_install(body: SkillInstallBody) -> dict:
+    try:
+        skill_catalog.install(body.key)
+    except KeyError:
+        raise HTTPException(404, f"unknown skill catalog entry: {body.key}") from None
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
     return {
         "skills": skills.list_specs(),
         "errors": skills.LOAD_ERRORS,

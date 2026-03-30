@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, backend/skills/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
 last-verified: 2026-06-27
@@ -63,7 +63,12 @@ skill is recorded as a normal agent step with observation
 `load_skills()` fails fast for broken checked-in built-ins and quarantines broken
 local skills into `LOAD_ERRORS`. `GET /api/agent/skills` exposes installed skill
 metadata and local errors; `POST /api/agent/skills/reload` reloads local files
-without a backend restart.
+without a backend restart. The reviewed skill catalog (`skill_catalog.py` +
+`backend/skill_catalog/*/SKILL.md`) is a project-authored seed library exposed
+through `/api/agent/skills/catalog`; installing one copies its SKILL.md into
+`AIDIR_SKILLS_DIR` and reloads the normal skills registry. This is deliberately
+safer than arbitrary GitHub import: catalog entries are reviewed seeds with
+source/license metadata for provenance.
 
 ## Tools (`tools.py`)
 One registry shared by the agent **and** the workflow `tool` step.
@@ -211,3 +216,6 @@ are served by `GET /api/agent/{id}/file?path=` and previewed inline in the UI.
 - **New skill:** add `SKILL.md` under `AIDIR_SKILLS_DIR` for local use or
   `backend/skills/<name>/SKILL.md` for a reviewed built-in. Keep `allowed_tools`
   as narrow as practical; skills are for focused guidance, not broad personas.
+- **New curated catalog skill:** add reviewed markdown under
+  `backend/skill_catalog/<key>/SKILL.md` and metadata in `skill_catalog.py`; the
+  Settings page can then install it into the user's local skill directory.

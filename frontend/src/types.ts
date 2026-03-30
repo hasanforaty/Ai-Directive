@@ -205,6 +205,19 @@ export interface AgentSkillsResponse {
   skills_dir: string
 }
 
+export interface AgentSkillCatalogEntry {
+  key: string
+  name: string
+  description: string
+  category: string
+  allowed_tools: string[]
+  arguments: string[]
+  source_url: string
+  license: string
+  note: string
+  installed: boolean
+}
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean
