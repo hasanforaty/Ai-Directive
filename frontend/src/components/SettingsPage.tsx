@@ -41,6 +41,9 @@ function mcpStatus(server: McpServer) {
   return { label: 'not synced', tone: 'border-amber-900/60 bg-amber-500/10 text-amber-300' }
 }
 
+const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden'
+const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium hover:bg-secondary/40'
+
 export function SettingsPage({ onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
@@ -435,57 +438,74 @@ export function SettingsPage({ onSaved }: Props) {
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
               {roles.roles.map((role) => (
-                <Badge key={role.name} variant="outline" className="max-w-full">
-                  <span className="truncate">{role.name}</span>
-                  <span className="ml-1 text-muted-foreground">· {role.tools.length} tools</span>
-                </Badge>
+                <details key={role.name} className={drawerClass}>
+                  <summary className={drawerSummaryClass}>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                    <span className="min-w-0 flex-1 truncate">{role.name}</span>
+                    <Badge variant="secondary" className="shrink-0">{role.tools.length} tools</Badge>
+                  </summary>
+                  <div className="space-y-2 border-t border-border px-3 py-3 text-xs text-muted-foreground">
+                    <p className="leading-relaxed">{role.description}</p>
+                    <div className="flex flex-wrap gap-1">
+                      {role.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                    </div>
+                    {role.model && <p><span className="text-foreground">Model:</span> <span className="font-mono">{role.model}</span></p>}
+                    {role.source && <p className="truncate" title={role.source}><span className="text-foreground">Source:</span> <span className="font-mono">{role.source}</span></p>}
+                  </div>
+                </details>
               ))}
             </div>
 
             {roleCatalog.length > 0 && (
-              <div>
-                <h3 className="mb-1 text-sm font-medium">Reviewed starter roles</h3>
-                <p className="mb-3 text-xs text-muted-foreground">
-                  Project-reviewed personas inspired by common open-source agent workflows. Installed roles can be edited locally.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {roleCatalog.map((entry) => (
-                    <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{entry.name}</span>
-                          <span className="block text-xs text-muted-foreground">{entry.description}</span>
-                        </span>
-                        <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+              <details className={drawerClass}>
+                <summary className={drawerSummaryClass}>
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                  <span className="min-w-0 flex-1">Reviewed starter roles</span>
+                  <Badge variant="secondary" className="shrink-0">{roleCatalog.length} roles</Badge>
+                </summary>
+                <div className="space-y-3 border-t border-border p-3">
+                  <p className="text-xs text-muted-foreground">
+                    Project-reviewed personas inspired by common open-source agent workflows. Installed roles can be edited locally.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {roleCatalog.map((entry) => (
+                      <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{entry.name}</span>
+                            <span className="block text-xs text-muted-foreground">{entry.description}</span>
+                          </span>
+                          <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+                        </div>
+                        {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
+                        <div className="flex flex-wrap gap-1">
+                          {entry.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                        </div>
+                        <div className="mt-auto flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
+                            {entry.license}
+                          </span>
+                          {entry.installed ? (
+                            <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="gap-1.5"
+                              disabled={installingRole === entry.key}
+                              onClick={() => void installRole(entry)}
+                            >
+                              {installingRole === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                              Add
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
-                      <div className="flex flex-wrap gap-1">
-                        {entry.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
-                      </div>
-                      <div className="mt-auto flex items-center justify-between gap-2">
-                        <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
-                          {entry.license}
-                        </span>
-                        {entry.installed ? (
-                          <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
-                        ) : (
-                          <Button
-                            size="sm"
-                            className="gap-1.5"
-                            disabled={installingRole === entry.key}
-                            onClick={() => void installRole(entry)}
-                          >
-                            {installingRole === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                            Add
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </details>
             )}
           </div>
         ) : (
@@ -567,52 +587,58 @@ export function SettingsPage({ onSaved }: Props) {
             )}
 
             {skillCatalog.length > 0 && (
-              <div>
-                <h3 className="mb-1 text-sm font-medium">Reviewed starter skills</h3>
-                <p className="mb-3 text-xs text-muted-foreground">
-                  Project-reviewed instruction packs for common agent workflows. Installed skills can be edited locally.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {skillCatalog.map((entry) => (
-                    <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{entry.name}</span>
-                          <span className="block text-xs text-muted-foreground">{entry.description}</span>
-                        </span>
-                        <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
-                      </div>
-                      {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
-                      <div className="flex flex-wrap gap-1">
-                        {entry.allowed_tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
-                      </div>
-                      {entry.arguments.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {entry.arguments.map((arg) => <Badge key={arg} variant="outline" className="font-mono text-[10px]">${arg}</Badge>)}
+              <details className={drawerClass}>
+                <summary className={drawerSummaryClass}>
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                  <span className="min-w-0 flex-1">Reviewed starter skills</span>
+                  <Badge variant="secondary" className="shrink-0">{skillCatalog.length} skills</Badge>
+                </summary>
+                <div className="space-y-3 border-t border-border p-3">
+                  <p className="text-xs text-muted-foreground">
+                    Project-reviewed instruction packs for common agent workflows. Installed skills can be edited locally.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {skillCatalog.map((entry) => (
+                      <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{entry.name}</span>
+                            <span className="block text-xs text-muted-foreground">{entry.description}</span>
+                          </span>
+                          <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
                         </div>
-                      )}
-                      <div className="mt-auto flex items-center justify-between gap-2">
-                        <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
-                          {entry.license}
-                        </span>
-                        {entry.installed ? (
-                          <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
-                        ) : (
-                          <Button
-                            size="sm"
-                            className="gap-1.5"
-                            disabled={installingSkill === entry.key}
-                            onClick={() => void installSkill(entry)}
-                          >
-                            {installingSkill === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                            Add
-                          </Button>
+                        {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
+                        <div className="flex flex-wrap gap-1">
+                          {entry.allowed_tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                        </div>
+                        {entry.arguments.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {entry.arguments.map((arg) => <Badge key={arg} variant="outline" className="font-mono text-[10px]">${arg}</Badge>)}
+                          </div>
                         )}
+                        <div className="mt-auto flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
+                            {entry.license}
+                          </span>
+                          {entry.installed ? (
+                            <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="gap-1.5"
+                              disabled={installingSkill === entry.key}
+                              onClick={() => void installSkill(entry)}
+                            >
+                              {installingSkill === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                              Add
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </details>
             )}
           </div>
         ) : (
@@ -650,110 +676,123 @@ export function SettingsPage({ onSaved }: Props) {
             No MCP servers configured. Add `backend/mcp_servers.json` or set `AIDIR_MCP_CONFIG`, then refresh.
           </div>
         ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-            {mcpServers.map((server) => {
-              const status = mcpStatus(server)
-              const names = mcpToolNames(server.name)
-              const expanded = !!expandedMcp[server.name]
-              return (
-                <div key={server.name} className="bg-secondary/20 p-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      onClick={() => setExpandedMcp((prev) => ({ ...prev, [server.name]: !expanded }))}
-                    >
-                      {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium">{server.name}</span>
-                        <span className="block truncate font-mono text-xs text-muted-foreground">
-                          {[server.command, ...server.args].join(' ')}
+          <details className={drawerClass}>
+            <summary className={drawerSummaryClass}>
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+              <span className="min-w-0 flex-1">Configured servers</span>
+              <Badge variant="secondary" className="shrink-0">{mcpServers.length} servers</Badge>
+            </summary>
+            <div className="divide-y divide-border overflow-hidden border-t border-border">
+              {mcpServers.map((server) => {
+                const status = mcpStatus(server)
+                const names = mcpToolNames(server.name)
+                const expanded = !!expandedMcp[server.name]
+                return (
+                  <div key={server.name} className="bg-secondary/20 p-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        onClick={() => setExpandedMcp((prev) => ({ ...prev, [server.name]: !expanded }))}
+                      >
+                        {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium">{server.name}</span>
+                          <span className="block truncate font-mono text-xs text-muted-foreground">
+                            {[server.command, ...server.args].join(' ')}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                    <Badge variant="outline" className={status.tone}>{status.label}</Badge>
-                    <Badge variant="secondary">{server.tool_count} tools</Badge>
-                    <Switch
-                      checked={server.enabled}
-                      disabled={savingMcp === server.name}
-                      aria-label={`Toggle ${server.name}`}
-                      onCheckedChange={(checked) => void toggleMcp(server, checked)}
-                    />
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                      disabled={savingMcp === server.name}
-                      aria-label={`Remove ${server.name}`}
-                      onClick={() => void removeServer(server.name)}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                      </button>
+                      <Badge variant="outline" className={status.tone}>{status.label}</Badge>
+                      <Badge variant="secondary">{server.tool_count} tools</Badge>
+                      <Switch
+                        checked={server.enabled}
+                        disabled={savingMcp === server.name}
+                        aria-label={`Toggle ${server.name}`}
+                        onCheckedChange={(checked) => void toggleMcp(server, checked)}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                        disabled={savingMcp === server.name}
+                        aria-label={`Remove ${server.name}`}
+                        onClick={() => void removeServer(server.name)}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                    {server.error && (
+                      <div className="mt-3 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+                        {server.error}
+                      </div>
+                    )}
+                    {expanded && (
+                      <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
+                        {names.length > 0
+                          ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
+                          : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
+                      </div>
+                    )}
                   </div>
-                  {server.error && (
-                    <div className="mt-3 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-                      {server.error}
-                    </div>
-                  )}
-                  {expanded && (
-                    <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
-                      {names.length > 0
-                        ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
-                        : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          </details>
         )}
 
         {catalog.length > 0 && (
-          <div className="mt-5">
-            <h3 className="mb-1 text-sm font-medium">Recommended servers</h3>
-            <p className="mb-3 text-xs text-muted-foreground">
-              One-click add. MCP servers run on your machine (not the sandbox) — only add ones you trust.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {catalog.map((entry) => (
-                <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
-                  <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{entry.name}</span>
-                      <span className="block text-xs text-muted-foreground">{entry.description}</span>
-                    </span>
-                    <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+          <details className={cn(drawerClass, 'mt-5')}>
+            <summary className={drawerSummaryClass}>
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+              <span className="min-w-0 flex-1">Recommended servers</span>
+              <Badge variant="secondary" className="shrink-0">{catalog.length} servers</Badge>
+            </summary>
+            <div className="space-y-3 border-t border-border p-3">
+              <p className="text-xs text-muted-foreground">
+                One-click add. MCP servers run on your machine (not the sandbox) — only add ones you trust.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {catalog.map((entry) => (
+                  <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{entry.name}</span>
+                        <span className="block text-xs text-muted-foreground">{entry.description}</span>
+                      </span>
+                      <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+                    </div>
+                    {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
+                    {!entry.installed && entry.env.map((name) => (
+                      <Input
+                        key={name}
+                        type="password"
+                        placeholder={name}
+                        value={envDrafts[entry.key]?.[name] ?? ''}
+                        onChange={(e) => setEnvDrafts((d) => ({ ...d, [entry.key]: { ...d[entry.key], [name]: e.target.value } }))}
+                      />
+                    ))}
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] text-muted-foreground">{[entry.command, ...entry.args].join(' ')}</span>
+                      {entry.installed ? (
+                        <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="gap-1.5"
+                          disabled={installing === entry.key || entry.env.some((n) => !(envDrafts[entry.key]?.[n]))}
+                          onClick={() => void installFromCatalog(entry)}
+                        >
+                          {installing === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                          Add
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
-                  {!entry.installed && entry.env.map((name) => (
-                    <Input
-                      key={name}
-                      type="password"
-                      placeholder={name}
-                      value={envDrafts[entry.key]?.[name] ?? ''}
-                      onChange={(e) => setEnvDrafts((d) => ({ ...d, [entry.key]: { ...d[entry.key], [name]: e.target.value } }))}
-                    />
-                  ))}
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] text-muted-foreground">{[entry.command, ...entry.args].join(' ')}</span>
-                    {entry.installed ? (
-                      <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        className="gap-1.5"
-                        disabled={installing === entry.key || entry.env.some((n) => !(envDrafts[entry.key]?.[n]))}
-                        onClick={() => void installFromCatalog(entry)}
-                      >
-                        {installing === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                        Add
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          </details>
         )}
       </section>
     </main>
