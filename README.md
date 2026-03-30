@@ -227,7 +227,8 @@ callback (no per-feature wiring).
 
 The `docs/` tree documents every part of the codebase; each doc declares the files it
 covers and is kept in sync with the code. Start with
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Current phase planning lives in
+[`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Roadmap
 
@@ -241,10 +242,14 @@ covers and is kept in sync with the code. Start with
 - [x] MCP tool integration: stdio discovery, Settings UI, catalog, and tool pickers
 - [x] Web search + retrieval-augmented chat: SearXNG/web fetch, local RAG, Knowledge page, sources
 - [x] CI + security gate: tests/build on PRs, gitleaks + pip-audit blocking, Semgrep/Trivy report-only
+- [x] Evaluation harness for single vs council/group/team quality and cost
+- [x] File-backed agent roles + skills with reviewed starter roles and Settings management
+- [ ] Curated skills catalog and install flow
+- [ ] GitHub role/skill import review pipeline
+- [ ] Remote AI Directive nodes: authenticated multi-computer model routing
 - [ ] Compare N models side-by-side
 - [ ] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations
-- [ ] Evaluation harness for single vs council/group/team quality and cost
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
 ## Contributing
