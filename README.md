@@ -244,7 +244,7 @@ covers and is kept in sync with the code. Start with
 - [x] CI + security gate: tests/build on PRs, gitleaks + pip-audit blocking, Semgrep/Trivy report-only
 - [x] Evaluation harness for single vs council/group/team quality and cost
 - [x] File-backed agent roles + skills with reviewed starter roles and Settings management
-- [ ] Curated skills catalog and install flow
+- [x] Curated skills catalog and install flow
 - [ ] GitHub role/skill import review pipeline
 - [ ] Remote AI Directive nodes: authenticated multi-computer model routing
 - [ ] Compare N models side-by-side

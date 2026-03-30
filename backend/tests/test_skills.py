@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import config, main, skills
+from app import config, main, skill_catalog, skills
 
 
 def test_builtin_skills_load_from_markdown():
@@ -111,3 +111,35 @@ Local topic: $topic.
         assert any(s["name"] == "local" for s in reloaded.json()["skills"])
     finally:
         skills.reload()
+
+
+def test_skill_catalog_lists_reviewed_entries():
+    entries = skill_catalog.list_entries()
+    keys = {e["key"] for e in entries}
+    assert {"security_review", "frontend_ui_review", "test_writer"} <= keys
+    assert all(e["source_url"].startswith("https://github.com/") for e in entries)
+
+
+def test_skill_catalog_api_install_roundtrip(tmp_path: Path, monkeypatch):
+    skills_dir = tmp_path / "skills"
+    monkeypatch.setattr(config, "SKILLS_DIR", skills_dir)
+    skills.reload(custom_dir=skills_dir)
+
+    try:
+        client = TestClient(main.app)
+        before = client.get("/api/agent/skills/catalog")
+        assert before.status_code == 200
+        security = next(e for e in before.json()["entries"] if e["key"] == "security_review")
+        assert security["installed"] is False
+
+        res = client.post("/api/agent/skills/install", json={"key": "security_review"})
+        assert res.status_code == 200
+        body = res.json()
+        assert (skills_dir / "security_review" / "SKILL.md").is_file()
+        assert any(s["name"] == "security_review" for s in body["skills"])
+
+        after = client.get("/api/agent/skills/catalog").json()
+        security = next(e for e in after["entries"] if e["key"] == "security_review")
+        assert security["installed"] is True
+    finally:
+        skills.reload(custom_dir=tmp_path / "missing")

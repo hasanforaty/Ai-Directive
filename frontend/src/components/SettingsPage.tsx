@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
+import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,7 +61,9 @@ export function SettingsPage({ onSaved }: Props) {
   const [rolesLoading, setRolesLoading] = useState(false)
   const [installingRole, setInstallingRole] = useState<string | null>(null)
   const [skills, setSkills] = useState<AgentSkillsResponse | null>(null)
+  const [skillCatalog, setSkillCatalog] = useState<AgentSkillCatalogEntry[]>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
+  const [installingSkill, setInstallingSkill] = useState<string | null>(null)
 
   async function load() {
     const s = await api.settings()
@@ -99,7 +101,9 @@ export function SettingsPage({ onSaved }: Props) {
   async function loadSkills() {
     setSkillsLoading(true)
     try {
-      setSkills(await api.agentSkills())
+      const [installed, cat] = await Promise.all([api.agentSkills(), api.agentSkillCatalog()])
+      setSkills(installed)
+      setSkillCatalog(cat)
     } catch (e) {
       toast.error('Could not load agent skills', { description: (e as Error).message })
     } finally {
@@ -112,6 +116,7 @@ export function SettingsPage({ onSaved }: Props) {
     try {
       const updated = await api.reloadAgentSkills()
       setSkills(updated)
+      setSkillCatalog(await api.agentSkillCatalog())
       const count = updated.skills.length
       toast.success('Agent skills reloaded', { description: `${count} skill${count === 1 ? '' : 's'} available.` })
     } catch (e) {
@@ -147,6 +152,20 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
     } finally {
       setInstallingRole(null)
+    }
+  }
+
+  async function installSkill(entry: AgentSkillCatalogEntry) {
+    setInstallingSkill(entry.key)
+    try {
+      const installed = await api.installAgentSkill(entry.key)
+      setSkills(installed)
+      setSkillCatalog(await api.agentSkillCatalog())
+      toast.success(`Added ${entry.name}`)
+    } catch (e) {
+      toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
+    } finally {
+      setInstallingSkill(null)
     }
   }
 
@@ -544,6 +563,55 @@ export function SettingsPage({ onSaved }: Props) {
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+
+            {skillCatalog.length > 0 && (
+              <div>
+                <h3 className="mb-1 text-sm font-medium">Reviewed starter skills</h3>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  Project-reviewed instruction packs for common agent workflows. Installed skills can be edited locally.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {skillCatalog.map((entry) => (
+                    <div key={entry.key} className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{entry.name}</span>
+                          <span className="block text-xs text-muted-foreground">{entry.description}</span>
+                        </span>
+                        <Badge variant="outline" className="shrink-0 capitalize">{entry.category}</Badge>
+                      </div>
+                      {entry.note && <p className="text-[11px] text-muted-foreground">{entry.note}</p>}
+                      <div className="flex flex-wrap gap-1">
+                        {entry.allowed_tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                      </div>
+                      {entry.arguments.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {entry.arguments.map((arg) => <Badge key={arg} variant="outline" className="font-mono text-[10px]">${arg}</Badge>)}
+                        </div>
+                      )}
+                      <div className="mt-auto flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] text-muted-foreground" title={`${entry.license} · ${entry.source_url}`}>
+                          {entry.license}
+                        </span>
+                        {entry.installed ? (
+                          <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-300">added</Badge>
+                        ) : (
+                          <Button
+                            size="sm"
+                            className="gap-1.5"
+                            disabled={installingSkill === entry.key}
+                            onClick={() => void installSkill(entry)}
+                          >
+                            {installingSkill === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                            Add
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
