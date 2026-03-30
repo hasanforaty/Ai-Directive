@@ -34,7 +34,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, mcp_catalog, mcp_client, observability, registry, secret_store, skill_catalog, skills, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, registry, secret_store, skill_catalog, skills, structured, tools, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -172,6 +172,16 @@ class RoleInstallBody(BaseModel):
 
 class SkillInstallBody(BaseModel):
     key: str                          # a curated skill catalog entry key
+
+
+class ImportPreviewBody(BaseModel):
+    kind: import_review.ImportKind    # 'role' | 'skill'
+    url: str                          # GitHub blob or raw markdown URL
+
+
+class ImportInstallBody(BaseModel):
+    kind: import_review.ImportKind
+    candidate_id: str
 
 
 class CloudModelToggleBody(BaseModel):
@@ -322,6 +332,27 @@ def agent_skill_install(body: SkillInstallBody) -> dict:
         "errors": skills.LOAD_ERRORS,
         "skills_dir": str(config.SKILLS_DIR),
     }
+
+
+@app.post("/api/agent/imports/preview")
+async def agent_import_preview(body: ImportPreviewBody) -> dict:
+    """Fetch a GitHub role/skill markdown file into quarantine and return review metadata."""
+    try:
+        return await import_review.preview(body.kind, body.url)
+    except import_review.ImportReviewError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/agent/imports/install")
+def agent_import_install(body: ImportInstallBody) -> dict:
+    """Install a previously previewed/quarantined role or skill candidate."""
+    try:
+        result = import_review.install(body.kind, body.candidate_id)
+    except import_review.ImportReviewError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if body.kind == "role":
+        return {**result, "roles": _role_rows(), "errors": agent_roles.ROLE_LOAD_ERRORS, "roles_dir": str(config.AGENT_ROLES_DIR)}
+    return {**result, "skills": skills.list_specs(), "errors": skills.LOAD_ERRORS, "skills_dir": str(config.SKILLS_DIR)}
 
 
 # --- RAG (retrieval over your documents) ------------------------------------

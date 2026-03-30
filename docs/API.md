@@ -29,6 +29,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/agent/skills/reload` | reloads local SKILL.md files from `AIDIR_SKILLS_DIR` and returns the installed skills response |
 | GET | `/api/agent/skills/catalog` | reviewed starter skills the user can install into `AIDIR_SKILLS_DIR`, each with category, allowed tools, arguments, source/license metadata, and `installed` |
 | POST | `/api/agent/skills/install` | `{key}` copies a reviewed catalog skill into `AIDIR_SKILLS_DIR`, reloads skills, and returns the installed skills response |
+| POST | `/api/agent/imports/preview` | `{kind:"role"\|"skill", url}` fetches one GitHub/raw markdown file into quarantine, parses it, and returns review metadata: candidate `id`, provenance, tools/arguments/model, warnings, existing source, and unified diff when replacing an installed item |
+| POST | `/api/agent/imports/install` | `{kind, candidate_id}` installs a previously previewed quarantined candidate into `AIDIR_AGENT_ROLES_DIR` or `AIDIR_SKILLS_DIR`, reloads the matching registry, and returns the installed roles/skills response |
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |
 | PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |

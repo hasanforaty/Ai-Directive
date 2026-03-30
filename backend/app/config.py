@@ -79,6 +79,8 @@ AGENT_ROLES_DIR = Path(os.getenv("AIDIR_AGENT_ROLES_DIR", str(BACKEND_DIR.parent
 # Optional user-editable SKILL.md definitions. Built-in reviewed skills live in
 # backend/skills; files in this directory override/add local skills by name.
 SKILLS_DIR = Path(os.getenv("AIDIR_SKILLS_DIR", str(BACKEND_DIR.parent / "skills")))
+# Quarantine for externally fetched role/skill markdown before explicit install.
+IMPORT_QUARANTINE_DIR = Path(os.getenv("AIDIR_IMPORT_QUARANTINE_DIR", str(BACKEND_DIR.parent / "import-review")))
 
 # Where GGUFs downloaded from a URL are saved before being imported into Ollama.
 # A plain, movable folder (like ./models) — back it up or relocate it freely.
