@@ -20,6 +20,8 @@ Already merged:
 - File-backed agent roles and reviewed starter role catalog.
 - File-backed agent skills, `use_skill` progressive disclosure, Settings UI, and
   reviewed starter skill catalog.
+- Quarantined GitHub role/skill import review pipeline with Settings preview +
+  install UI.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -42,34 +44,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. GitHub Role/Skill Import Review Pipeline
-
-Goal: allow discovery/import of roles and skills from GitHub without blindly
-trusting them.
-
-Scope:
-
-- Fetch candidate files into a quarantine/review area.
-- Parse frontmatter and body, surface provenance/license/source URL.
-- Show diffs and warnings before install.
-- Install only after explicit user approval.
-- Never execute repo code as part of import.
-
-Owner/worktree: backend/import pipeline first, then UI review surface.
-
-### 3. Evaluation Harness Expansion
-
-Goal: make the eval harness useful for decisions, not just runnable.
-
-Scope:
-
-- Add at least one negative-control dataset where orchestration may regress.
-- Add report output that is easy to compare across runs.
-- Optionally add CLI/script presets for local-vs-cloud and council-size sweeps.
-
-Owner/worktree: backend-only eval worktree.
-
-### 4. Remote Nodes Design
+### 2. Remote Nodes Design
 
 Goal: design multi-computer model routing before implementation.
 
@@ -89,7 +64,7 @@ Scope:
 
 Owner/worktree: docs/design worktree first.
 
-### 5. Remote Nodes Implementation
+### 3. Remote Nodes Implementation
 
 Goal: let one AI Directive app use models hosted by several trusted AI
 Directive nodes.
@@ -106,6 +81,35 @@ Owner/worktree: several sequential feature worktrees. Do not run in parallel
 with unrelated edits to `registry.py`, `main.py`, `db.py`, `frontend/src/api.ts`,
 or `frontend/src/types.ts`.
 
+### 4. GitHub Role/Skill Import Review Pipeline (Merged)
+
+Goal: allow discovery/import of roles and skills from GitHub without blindly
+trusting them.
+
+Scope:
+
+- Fetch candidate files into a quarantine/review area.
+- Parse frontmatter and body, surface provenance/license/source URL.
+- Show diffs and warnings before install.
+- Install only after explicit user approval.
+- Never execute repo code as part of import.
+
+Status: merged 2026-06-27. Backend preview/install APIs and Settings review UI
+are in place. Future work can add curated remote source lists, search, and
+batch review.
+
+### 5. Evaluation Harness Expansion
+
+Goal: make the eval harness useful for decisions, not just runnable.
+
+Scope:
+
+- Add at least one negative-control dataset where orchestration may regress.
+- Add report output that is easy to compare across runs.
+- Optionally add CLI/script presets for local-vs-cloud and council-size sweeps.
+
+Owner/worktree: backend-only eval worktree.
+
 ## Parallel Work Rules For Upcoming Phases
 
 - Use a new worktree for every independent phase or fix.
@@ -119,5 +123,5 @@ or `frontend/src/types.ts`.
 ## Recommended Immediate Start
 
 Start with **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, start the **GitHub Role/Skill Import Review
-Pipeline** backend design and quarantine parser next.
+ready. If the report is not ready, start **Remote Nodes Design** next; do not
+begin implementation until the design is reviewed.

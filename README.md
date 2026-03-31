@@ -245,7 +245,7 @@ covers and is kept in sync with the code. Start with
 - [x] Evaluation harness for single vs council/group/team quality and cost
 - [x] File-backed agent roles + skills with reviewed starter roles and Settings management
 - [x] Curated skills catalog and install flow
-- [ ] GitHub role/skill import review pipeline
+- [x] GitHub role/skill import review pipeline
 - [ ] Remote AI Directive nodes: authenticated multi-computer model routing
 - [ ] Compare N models side-by-side
 - [ ] No-Docker / desktop-style first-run launcher
