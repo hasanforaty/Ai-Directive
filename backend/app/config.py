@@ -132,10 +132,13 @@ _PROVIDER_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "ollama": "OLLAMA_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
 }
 
 # OpenAI-compatible base URL for Ollama Cloud (used with OLLAMA_API_KEY).
 OLLAMA_CLOUD_BASE = os.getenv("AIDIR_OLLAMA_CLOUD_BASE", "https://ollama.com/v1")
+# OpenAI-compatible base URL for OpenRouter.
+OPENROUTER_BASE = os.getenv("AIDIR_OPENROUTER_BASE", "https://openrouter.ai/api/v1")
 
 
 def provider_env(provider: str) -> str | None:

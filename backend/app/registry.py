@@ -14,11 +14,12 @@ so the rest of the app never has to know provider-specific details.
 import json
 
 from . import config, db
-from .providers import ollama
+from .providers import ollama, openrouter
 
 # Cloud models the user has deactivated (so they don't clutter the pickers) are
 # remembered here as a JSON id-list in the settings table.
 _CLOUD_DISABLED_KEY = "cloud_models_disabled"
+_CLOUD_ENABLED_KEY = "cloud_models_enabled"
 
 
 def _disabled_cloud() -> set[str]:
@@ -29,14 +30,43 @@ def _disabled_cloud() -> set[str]:
         return set()
 
 
-def cloud_model_enabled(model_id: str) -> bool:
-    return model_id not in _disabled_cloud()
+def _enabled_cloud() -> set[str]:
+    try:
+        raw = db.get_setting(_CLOUD_ENABLED_KEY)
+        return set(json.loads(raw)) if raw else set()
+    except Exception:
+        return set()
+
+
+def cloud_model_enabled(model_id: str, *, default: bool = True) -> bool:
+    if model_id in _enabled_cloud():
+        return True
+    if model_id in _disabled_cloud():
+        return False
+    return default
 
 
 def set_cloud_model_enabled(model_id: str, enabled: bool) -> None:
     disabled = _disabled_cloud()
-    disabled.discard(model_id) if enabled else disabled.add(model_id)
+    enabled_ids = _enabled_cloud()
+    if enabled:
+        enabled_ids.add(model_id)
+        disabled.discard(model_id)
+    else:
+        disabled.add(model_id)
+        enabled_ids.discard(model_id)
     db.set_setting(_CLOUD_DISABLED_KEY, json.dumps(sorted(disabled)))
+    db.set_setting(_CLOUD_ENABLED_KEY, json.dumps(sorted(enabled_ids)))
+
+
+def _with_enabled(models: list[dict]) -> list[dict]:
+    return [
+        {
+            **m,
+            "enabled": cloud_model_enabled(m["id"], default=m.get("default_enabled", True)),
+        }
+        for m in models
+    ]
 
 
 async def list_cloud_catalog() -> list[dict]:
@@ -45,11 +75,13 @@ async def list_cloud_catalog() -> list[dict]:
     (when its key is set) plus the curated catalog models whose provider key is
     set (OpenAI/Anthropic/Gemini) — each with its `enabled` flag. Empty when no
     cloud key is configured at all."""
-    key = config.cloud_api_keys().get("ollama")
-    ollama_cloud = await ollama.list_cloud_models(key) if key else []
+    keys = config.cloud_api_keys()
+    ollama_key = keys.get("ollama")
+    openrouter_key = keys.get("openrouter")
+    ollama_cloud = await ollama.list_cloud_models(ollama_key) if ollama_key else []
+    openrouter_models = await openrouter.list_models(openrouter_key) if openrouter_key else []
     curated = [m for m in _cloud_models() if m["available"]]
-    return [{**m, "enabled": cloud_model_enabled(m["id"])}
-            for m in (ollama_cloud + curated)]
+    return _with_enabled(ollama_cloud + openrouter_models + curated)
 
 # Curated cloud catalog. Edit freely — these are just the defaults that show up
 # when the matching API key is present. ids double as LiteLLM model strings.
@@ -91,13 +123,21 @@ async def list_models() -> list[dict]:
     """
     local = await ollama.list_local_models()
     ollama_cloud: list[dict] = []
-    ollama_key = config.cloud_api_keys().get("ollama")
+    openrouter_models: list[dict] = []
+    keys = config.cloud_api_keys()
+    ollama_key = keys.get("ollama")
     if ollama_key:
         ollama_cloud = await ollama.list_cloud_models(ollama_key)
+    openrouter_key = keys.get("openrouter")
+    if openrouter_key:
+        openrouter_models = await openrouter.list_models(openrouter_key)
     # Any deactivated cloud model (Ollama Cloud OR a keyed provider's catalog
     # model) is hidden from the pickers — manage on the Models page.
-    disabled = _disabled_cloud()
-    cloud = [m for m in (ollama_cloud + _cloud_models()) if m["id"] not in disabled]
+    cloud = [
+        m
+        for m in (ollama_cloud + openrouter_models + _cloud_models())
+        if cloud_model_enabled(m["id"], default=m.get("default_enabled", True))
+    ]
     return local + cloud
 
 
@@ -117,6 +157,15 @@ def resolve(model_id: str) -> dict:
             "api_base": ollama.ollama_host(),
             # Explicit context size so Ollama doesn't silently truncate old turns.
             "num_ctx": config.OLLAMA_NUM_CTX,
+        }
+    if model_id.startswith("openrouter/"):
+        # OpenRouter via its OpenAI-compatible endpoint + the OpenRouter API key.
+        name = model_id[len("openrouter/"):]
+        key = config.cloud_api_keys().get("openrouter")
+        return {
+            "model": f"openai/{name}",
+            "api_base": config.OPENROUTER_BASE,
+            **({"api_key": key} if key else {}),
         }
     # Cloud ids are already valid LiteLLM model strings. Pass the resolved key
     # explicitly so encrypted app-stored keys do not need to be exported.
