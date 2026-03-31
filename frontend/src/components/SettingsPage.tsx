@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -67,6 +67,11 @@ export function SettingsPage({ onSaved }: Props) {
   const [skillCatalog, setSkillCatalog] = useState<AgentSkillCatalogEntry[]>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
   const [installingSkill, setInstallingSkill] = useState<string | null>(null)
+  const [importKind, setImportKind] = useState<AgentImportKind>('role')
+  const [importUrl, setImportUrl] = useState('')
+  const [importPreview, setImportPreview] = useState<AgentImportPreview | null>(null)
+  const [previewingImport, setPreviewingImport] = useState(false)
+  const [installingImport, setInstallingImport] = useState(false)
 
   async function load() {
     const s = await api.settings()
@@ -169,6 +174,45 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
     } finally {
       setInstallingSkill(null)
+    }
+  }
+
+  async function previewGithubImport() {
+    const url = importUrl.trim()
+    if (!url) return
+    setPreviewingImport(true)
+    try {
+      const preview = await api.previewAgentImport(importKind, url)
+      setImportPreview(preview)
+      toast.success(`Previewed ${preview.name}`)
+    } catch (e) {
+      setImportPreview(null)
+      toast.error('Could not preview import', { description: (e as Error).message })
+    } finally {
+      setPreviewingImport(false)
+    }
+  }
+
+  async function installGithubImport() {
+    if (!importPreview) return
+    setInstallingImport(true)
+    try {
+      const result = await api.installAgentImport(importPreview.kind, importPreview.id)
+      if (result.roles) {
+        setRoles({ roles: result.roles, errors: result.errors ?? {}, roles_dir: result.roles_dir ?? roles?.roles_dir ?? '' })
+        setRoleCatalog(await api.agentRoleCatalog())
+      }
+      if (result.skills) {
+        setSkills({ skills: result.skills, errors: result.errors ?? {}, skills_dir: result.skills_dir ?? skills?.skills_dir ?? '' })
+        setSkillCatalog(await api.agentSkillCatalog())
+      }
+      toast.success(`Installed ${result.name}`)
+      setImportPreview(null)
+      setImportUrl('')
+    } catch (e) {
+      toast.error('Could not install import', { description: (e as Error).message })
+    } finally {
+      setInstallingImport(false)
     }
   }
 
@@ -400,6 +444,120 @@ export function SettingsPage({ onSaved }: Props) {
           </div>
         </section>
       </div>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <details className={drawerClass}>
+          <summary className={drawerSummaryClass}>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+            <GitBranch className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">Import role or skill from GitHub</span>
+            <Badge variant="secondary" className="shrink-0">review first</Badge>
+          </summary>
+          <div className="space-y-4 border-t border-border p-3">
+            <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_auto]">
+              <div className="flex rounded-lg border border-border bg-secondary/20 p-1">
+                {(['role', 'skill'] as AgentImportKind[]).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={cn(
+                      'flex-1 rounded-md px-3 py-2 text-sm font-medium capitalize transition-colors',
+                      importKind === kind ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary',
+                    )}
+                    onClick={() => {
+                      setImportKind(kind)
+                      setImportPreview(null)
+                    }}
+                  >
+                    {kind}
+                  </button>
+                ))}
+              </div>
+              <Input
+                value={importUrl}
+                onChange={(e) => {
+                  setImportUrl(e.target.value)
+                  setImportPreview(null)
+                }}
+                placeholder="https://github.com/owner/repo/blob/main/path/file.md"
+              />
+              <Button className="gap-1.5" disabled={previewingImport || !importUrl.trim()} onClick={() => void previewGithubImport()}>
+                {previewingImport ? <Loader2 className="size-3.5 animate-spin" /> : <GitBranch className="size-3.5" />}
+                Preview
+              </Button>
+            </div>
+
+            <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="flex gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  Imports fetch one markdown file into quarantine. Review warnings and diffs before installing; repo code is not cloned or executed.
+                </p>
+              </div>
+            </div>
+
+            {importPreview && (
+              <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold">{importPreview.name}</h3>
+                      <Badge variant="outline" className="capitalize">{importPreview.kind}</Badge>
+                      {importPreview.existing_source && <Badge variant="outline" className="border-amber-900/60 bg-amber-500/10 text-amber-300">replaces existing</Badge>}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{importPreview.description}</p>
+                  </div>
+                  <Button className="gap-1.5" disabled={installingImport} onClick={() => void installGithubImport()}>
+                    {installingImport ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                    Install
+                  </Button>
+                </div>
+
+                <div className="grid gap-2 text-xs md:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1">
+                      {importPreview.tools.length > 0
+                        ? importPreview.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)
+                        : <Badge variant="secondary" className="text-[10px]">does not narrow tools</Badge>}
+                    </div>
+                    {importPreview.arguments.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {importPreview.arguments.map((arg) => <Badge key={arg} variant="outline" className="font-mono text-[10px]">${arg}</Badge>)}
+                      </div>
+                    )}
+                    {importPreview.model && <p className="text-muted-foreground"><span className="text-foreground">Model:</span> <span className="font-mono">{importPreview.model}</span></p>}
+                    <p className="truncate text-muted-foreground" title={importPreview.source_url}>
+                      <span className="text-foreground">Source:</span> <span className="font-mono">{importPreview.source_url}</span>
+                    </p>
+                    <p className="truncate text-muted-foreground" title={importPreview.quarantine_path}>
+                      <span className="text-foreground">Quarantine:</span> <span className="font-mono">{importPreview.quarantine_path}</span>
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    {importPreview.warnings.map((warning) => (
+                      <div key={warning} className="rounded-md border border-amber-900/50 bg-amber-500/10 px-2 py-1.5 text-amber-200">
+                        {warning}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {importPreview.diff && (
+                  <details className={drawerClass}>
+                    <summary className={drawerSummaryClass}>
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                      <span className="min-w-0 flex-1">Diff against installed item</span>
+                    </summary>
+                    <pre className="max-h-72 overflow-auto border-t border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
+                      {importPreview.diff}
+                    </pre>
+                  </details>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
+      </section>
 
       <section className="mt-4 rounded-xl border border-border bg-card p-4">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">

@@ -1,4 +1,4 @@
-import type { AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -117,6 +117,18 @@ export const api = {
   async installAgentSkill(key: string): Promise<AgentSkillsResponse> {
     return json<AgentSkillsResponse>(await fetch('/api/agent/skills/install', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }),
+    }))
+  },
+
+  async previewAgentImport(kind: AgentImportKind, url: string): Promise<AgentImportPreview> {
+    return json<AgentImportPreview>(await fetch('/api/agent/imports/preview', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, url }),
+    }))
+  },
+
+  async installAgentImport(kind: AgentImportKind, candidate_id: string): Promise<AgentImportInstallResult> {
+    return json<AgentImportInstallResult>(await fetch('/api/agent/imports/install', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, candidate_id }),
     }))
   },
 
