@@ -218,6 +218,31 @@ export interface AgentSkillCatalogEntry {
   installed: boolean
 }
 
+export type AgentImportKind = 'role' | 'skill'
+
+export interface AgentImportPreview {
+  id: string
+  kind: AgentImportKind
+  source_url: string
+  original_url: string
+  name: string
+  description: string
+  tools: string[]
+  arguments: string[]
+  model: string | null
+  body_chars: number
+  quarantine_path: string
+  existing_source: string | null
+  diff: string | null
+  warnings: string[]
+}
+
+export type AgentImportInstallResult = {
+  installed: boolean
+  path: string
+  name: string
+} & Partial<AgentRolesResponse & AgentSkillsResponse>
+
 export interface ProviderKeyStatus {
   env_name: string
   present: boolean
