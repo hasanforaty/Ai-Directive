@@ -22,6 +22,9 @@ Already merged:
   reviewed starter skill catalog.
 - Quarantined GitHub role/skill import review pipeline with Settings preview +
   install UI.
+- OpenRouter provider support with encrypted key plumbing, live model discovery,
+  free/default-on policy, paid/vision default-off policy, Cloud tab filters, and
+  LiteLLM/OpenAI-compatible routing.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -44,45 +47,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. OpenRouter Provider Support
-
-Goal: add OpenRouter as a first-class cloud provider without flooding model
-selectors with hundreds of entries.
-
-Why:
-
-- OpenRouter exposes many free models and paid models behind one OpenAI-compatible
-  API.
-- It is useful as a low-cost/default cloud fallback for users without local GPU
-  capacity.
-- Its catalog is large and changes often, so it needs live discovery plus
-  curation/filtering instead of a static `CLOUD_CATALOG` dump.
-
-Implementation plan:
-
-1. Provider key plumbing: add `openrouter` to encrypted provider-key management
-   (`OPENROUTER_API_KEY`) plus `AIDIR_OPENROUTER_BASE` defaulting to
-   `https://openrouter.ai/api/v1`. Never commit temporary test keys.
-2. Model discovery: add a provider module that fetches `GET /api/v1/models`,
-   normalizes id/name/context/pricing/modality/tool-support metadata, and caches
-   briefly so Settings/Models do not refetch on every render.
-3. Catalog policy: show a small curated default set in selectors; put the full
-   OpenRouter catalog behind the Models/Cloud management view with search,
-   provider/family filters, and `free` / `paid` / `vision` / `tools` badges.
-4. Free-first safety: auto-enable free text chat models only when practical;
-   keep paid models disabled until the user explicitly activates them, with a
-   visible paid warning before activation.
-5. Routing: use stable internal ids like `openrouter/<model-id>` and resolve them
-   through LiteLLM/OpenAI-compatible settings with the stored OpenRouter key.
-6. Tests: mock the model-list endpoint, verify free/paid classification,
-   activation filtering, `resolve()` output, and frontend build/typecheck. Use a
-   temporary real key only for manual smoke tests, then rotate/delete it.
-
-Owner/worktree: full-stack provider worktree. Do not overlap with unrelated
-edits to `registry.py`, `config.py`, `frontend/src/api.ts`, `frontend/src/types.ts`,
-or the Models/Settings cloud UI.
-
-### 3. Remote Nodes Design
+### 2. Remote Nodes Design
 
 Goal: design multi-computer model routing before implementation.
 
@@ -102,7 +67,7 @@ Scope:
 
 Owner/worktree: docs/design worktree first.
 
-### 4. Remote Nodes Implementation
+### 3. Remote Nodes Implementation
 
 Goal: let one AI Directive app use models hosted by several trusted AI
 Directive nodes.
@@ -119,7 +84,7 @@ Owner/worktree: several sequential feature worktrees. Do not run in parallel
 with unrelated edits to `registry.py`, `main.py`, `db.py`, `frontend/src/api.ts`,
 or `frontend/src/types.ts`.
 
-### 5. GitHub Role/Skill Import Review Pipeline (Merged)
+### 4. GitHub Role/Skill Import Review Pipeline (Merged)
 
 Goal: allow discovery/import of roles and skills from GitHub without blindly
 trusting them.
@@ -136,7 +101,7 @@ Status: merged 2026-06-27. Backend preview/install APIs and Settings review UI
 are in place. Future work can add curated remote source lists, search, and
 batch review.
 
-### 6. Evaluation Harness Expansion
+### 5. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -161,5 +126,6 @@ Owner/worktree: backend-only eval worktree.
 ## Recommended Immediate Start
 
 Start with **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, start **OpenRouter Provider Support** next.
-Remote Nodes Design remains the next large architecture phase after OpenRouter.
+ready. If the report is not ready, start **Remote Nodes Design** as a docs/design
+phase before implementation, because it crosses model routing, context ownership,
+settings, security tokens, and CLI behavior.

@@ -25,7 +25,17 @@ const FIT_CLASS: Record<string, string> = {
 }
 
 const CLOUD_PROVIDER_LABEL: Record<string, string> = {
-  ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
+  ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter',
+}
+
+function providerLabel(provider: string): string {
+  return CLOUD_PROVIDER_LABEL[provider] ?? provider
+}
+
+function formatContextLength(value: number | null | undefined): string | null {
+  if (!value) return null
+  if (value >= 1000) return `${Math.round(value / 1000)}k ctx`
+  return `${value} ctx`
 }
 
 // A small pill (tags, provenance, cloud markers).
@@ -80,9 +90,32 @@ export function ModelsPage({ onChanged }: Props) {
 
   const [cloud, setCloud] = useState<CloudModel[]>([])
   const [togglingCloud, setTogglingCloud] = useState<string | null>(null)
-  const cloudByProvider = useMemo(
-    () => cloud.reduce((acc, m) => { (acc[m.provider] ||= []).push(m); return acc }, {} as Record<string, CloudModel[]>),
+  const [cloudQuery, setCloudQuery] = useState('')
+  const [cloudProvider, setCloudProvider] = useState('__all__')
+  const [cloudPricing, setCloudPricing] = useState('__all__')
+  const [cloudCapability, setCloudCapability] = useState('__all__')
+  const cloudProviders = useMemo(
+    () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => providerLabel(a).localeCompare(providerLabel(b))),
     [cloud],
+  )
+  const filteredCloud = useMemo(() => {
+    const q = cloudQuery.trim().toLowerCase()
+    return cloud.filter((m) => {
+      const matchesQuery = !q || [m.label, m.id, m.provider].some((v) => v.toLowerCase().includes(q))
+      const matchesProvider = cloudProvider === '__all__' || m.provider === cloudProvider
+      const matchesPricing = cloudPricing === '__all__'
+        || (cloudPricing === 'free' && m.free)
+        || (cloudPricing === 'paid' && m.paid)
+      const matchesCapability = cloudCapability === '__all__'
+        || (cloudCapability === 'tools' && m.tools)
+        || (cloudCapability === 'vision' && m.vision)
+        || (cloudCapability === 'text' && !m.vision)
+      return matchesQuery && matchesProvider && matchesPricing && matchesCapability
+    })
+  }, [cloud, cloudCapability, cloudPricing, cloudProvider, cloudQuery])
+  const cloudByProvider = useMemo(
+    () => filteredCloud.reduce((acc, m) => { (acc[m.provider] ||= []).push(m); return acc }, {} as Record<string, CloudModel[]>),
+    [filteredCloud],
   )
 
   async function load() { setLib(await api.library()) }
@@ -92,6 +125,7 @@ export function ModelsPage({ onChanged }: Props) {
   useEffect(() => { void load(); void loadCloud() }, [])
 
   async function toggleCloud(m: CloudModel) {
+    if (!m.enabled && m.paid && !confirm(`Activate paid model ${m.label}? Your provider may charge for requests to this model.`)) return
     setTogglingCloud(m.id)
     try {
       await api.setCloudModel(m.id, !m.enabled)
@@ -599,26 +633,72 @@ export function ModelsPage({ onChanged }: Props) {
 
         {cloud.length > 0 && (
         <TabsContent value="cloud" className="mt-0">
-          <div className="mb-3 flex items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <Cloud className="size-4 text-amber-400" />
             <span className="text-base font-semibold">Cloud models</span>
             <Pill className="bg-amber-500/15 text-amber-400">{cloud.filter((c) => c.enabled).length} active</Pill>
-            <span className="ml-auto text-xs text-muted-foreground">{cloud.length} models · no download</span>
+            <span className="ml-auto text-xs text-muted-foreground">{filteredCloud.length} shown · {cloud.length} total · no download</span>
           </div>
           <p className="mb-3 text-xs text-muted-foreground">
-            Hosted models from your cloud providers (via their API keys) — nothing to download. Toggle which ones appear in the model pickers.
+            Hosted models from your cloud providers. Free text models can appear by default; paid or specialized entries stay out of pickers until activated.
           </p>
+          <div className="mb-4 grid gap-2 md:grid-cols-[minmax(220px,1fr)_180px_150px_170px]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={cloudQuery}
+                onChange={(e) => setCloudQuery(e.target.value)}
+                placeholder="Search cloud models"
+                className="pl-8"
+              />
+            </div>
+            <Select value={cloudProvider} onValueChange={setCloudProvider}>
+              <SelectTrigger><SelectValue placeholder="Provider" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All providers</SelectItem>
+                {cloudProviders.map((provider) => (
+                  <SelectItem key={provider} value={provider}>{providerLabel(provider)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={cloudPricing} onValueChange={setCloudPricing}>
+              <SelectTrigger><SelectValue placeholder="Price" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Any price</SelectItem>
+                <SelectItem value="free">Free</SelectItem>
+                <SelectItem value="paid">Paid</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={cloudCapability} onValueChange={setCloudCapability}>
+              <SelectTrigger><SelectValue placeholder="Capability" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Any capability</SelectItem>
+                <SelectItem value="text">Text</SelectItem>
+                <SelectItem value="tools">Tools</SelectItem>
+                <SelectItem value="vision">Vision</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           {Object.entries(cloudByProvider).map(([prov, models]) => (
             <div key={prov} className="mb-4 last:mb-0">
-              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {CLOUD_PROVIDER_LABEL[prov] ?? prov}
+              <div className="mb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span>{providerLabel(prov)}</span>
+                <Pill className="border border-border text-muted-foreground">{models.filter((m) => m.enabled).length} active</Pill>
+                <Pill className="border border-border text-muted-foreground">{models.length} shown</Pill>
               </div>
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {models.map((m) => (
                   <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{m.label}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">cloud · no download</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">{m.id} · no download</span>
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {m.free && <Pill className="bg-emerald-500/15 text-emerald-400">free</Pill>}
+                        {m.paid && <Pill className="bg-amber-500/15 text-amber-400">paid</Pill>}
+                        {m.tools && <Pill className="bg-primary/15 text-primary">tools</Pill>}
+                        {m.vision && <Pill className="bg-sky-500/15 text-sky-300">vision</Pill>}
+                        {formatContextLength(m.context_length) && <Pill className="border border-border text-muted-foreground">{formatContextLength(m.context_length)}</Pill>}
+                      </span>
                     </span>
                     <Switch
                       checked={m.enabled}
@@ -631,6 +711,11 @@ export function ModelsPage({ onChanged }: Props) {
               </div>
             </div>
           ))}
+          {filteredCloud.length === 0 && (
+            <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
+              No cloud models match those filters.
+            </div>
+          )}
         </TabsContent>
         )}
       </Tabs>

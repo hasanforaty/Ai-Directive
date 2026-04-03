@@ -1,12 +1,17 @@
 export interface Model {
   id: string
   label: string
-  provider: 'ollama' | 'openai' | 'anthropic' | 'gemini'
+  provider: string
   type: 'local' | 'cloud'
   available: boolean
   /** False for embedding-only local models, which can't do chat completions.
    *  Chat/council/group/agent selectors filter these out; RAG uses them. */
   chat: boolean
+  free?: boolean
+  paid?: boolean
+  vision?: boolean
+  tools?: boolean
+  context_length?: number | null
 }
 
 export type SourceStatus = 'streaming' | 'done' | 'error'
@@ -261,6 +266,15 @@ export interface CloudModel {
   available: boolean
   chat: boolean
   enabled: boolean
+  free?: boolean
+  paid?: boolean
+  vision?: boolean
+  tools?: boolean
+  context_length?: number | null
+  input_modalities?: string[]
+  output_modalities?: string[]
+  pricing?: Record<string, string>
+  default_enabled?: boolean
 }
 
 export interface LibraryModel {
