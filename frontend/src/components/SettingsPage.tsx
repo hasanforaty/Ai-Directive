@@ -26,6 +26,17 @@ const SOURCE_LABEL: Record<string, string> = {
 // Optional per-provider hint shown under the key field.
 const PROVIDER_HINT: Record<string, string> = {
   ollama: 'Ollama Cloud (ollama.com) — paste your key to use hosted models, no `ollama signin` needed. Local Ollama uses the host above and needs no key.',
+  openrouter: 'OpenRouter gateway models are listed under Models → Cloud. Free text models can appear by default; paid routes need activation.',
+  agentrouter: 'AgentRouter gateway routes are separate from direct/OpenRouter routes for the same upstream model and stay disabled until activated.',
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Gemini',
+  ollama: 'Ollama',
+  openrouter: 'OpenRouter',
+  agentrouter: 'AgentRouter',
 }
 
 function sourceTone(source: string) {
@@ -265,9 +276,9 @@ export function SettingsPage({ onSaved }: Props) {
       setSettings(updated)
       setKeys((prev) => ({ ...prev, [provider]: '' }))
       onSaved()
-      toast.success(`${provider} key saved`)
+      toast.success(`${PROVIDER_LABEL[provider] ?? provider} key saved`)
     } catch (e) {
-      toast.error(`Could not save ${provider} key`, { description: (e as Error).message })
+      toast.error(`Could not save ${PROVIDER_LABEL[provider] ?? provider} key`, { description: (e as Error).message })
     } finally {
       setSavingProvider(null)
     }
@@ -279,9 +290,9 @@ export function SettingsPage({ onSaved }: Props) {
       const updated = await api.deleteProviderKey(provider)
       setSettings(updated)
       onSaved()
-      toast.success(`${provider} encrypted key removed`)
+      toast.success(`${PROVIDER_LABEL[provider] ?? provider} encrypted key removed`)
     } catch (e) {
-      toast.error(`Could not remove ${provider} key`, { description: (e as Error).message })
+      toast.error(`Could not remove ${PROVIDER_LABEL[provider] ?? provider} key`, { description: (e as Error).message })
     } finally {
       setSavingProvider(null)
     }
@@ -396,7 +407,7 @@ export function SettingsPage({ onSaved }: Props) {
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   {status.present ? <CheckCircle2 className="size-4 text-emerald-400" /> : <Lock className="size-4 text-muted-foreground" />}
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium capitalize">{provider}</div>
+                    <div className="font-medium">{PROVIDER_LABEL[provider] ?? provider}</div>
                     <div className="text-xs text-muted-foreground">{status.env_name}</div>
                     {PROVIDER_HINT[provider] && (
                       <div className="mt-0.5 text-[11px] text-muted-foreground">{PROVIDER_HINT[provider]}</div>

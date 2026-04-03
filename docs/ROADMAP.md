@@ -25,11 +25,22 @@ Already merged:
 - OpenRouter provider support with encrypted key plumbing, live model discovery,
   free/default-on policy, paid/vision default-off policy, Cloud tab filters, and
   LiteLLM/OpenAI-compatible routing.
+- AgentRouter provider support with encrypted `AGENT_ROUTER_TOKEN` plumbing,
+  curated gateway catalog, paid/default-off activation, and
+  LiteLLM/OpenAI-compatible routing.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
 unless the user explicitly asks.
+
+## Provider Namespace Policy
+
+When the same upstream model is available through multiple providers, keep each
+route as a distinct model id. Example: a direct Anthropic Claude id, an
+OpenRouter Claude id, and an AgentRouter Claude id must remain separate because
+pricing, credits, rate limits, outages, logging, and request routing differ.
+The UI should make the provider/gateway obvious instead of merging the rows.
 
 ## Recommended Order
 
