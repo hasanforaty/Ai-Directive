@@ -337,6 +337,9 @@ export function SettingsPage({ onSaved }: Props) {
     )
   }
 
+  const providerEntries = Object.entries(settings.providers)
+  const activeProviderCount = providerEntries.filter(([, status]) => status.present).length
+
   return (
     <main className="h-full min-w-0 flex-1 overflow-y-auto px-7 py-6 [scrollbar-gutter:stable] max-lg:p-4">
       <div className="mb-6">
@@ -376,83 +379,93 @@ export function SettingsPage({ onSaved }: Props) {
         </section>
 
         <section className="rounded-xl border border-border bg-card p-4">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
+          <details className="group [&_summary::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
               <KeyRound className="size-4 text-primary" />
-              <h2 className="text-base font-semibold">Cloud API keys</h2>
-            </div>
-            <Badge variant="outline" className={cn(
-              settings.secrets_key_configured ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-amber-900/60 bg-amber-500/10 text-amber-300',
-            )}>
-              <Lock className="mr-1 size-3.5" />
-              {settings.secrets_key_configured ? 'encryption enabled' : 'encryption key missing'}
-            </Badge>
-          </div>
-
-          {!settings.secrets_key_configured && (
-            <div className="mb-4 rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
-              <div className="flex gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <p>
-                  Set <code>{settings.secrets_key_env}</code> in the backend environment before saving API keys.
-                  Existing encrypted keys stay locked until the same value is restored.
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-semibold">Cloud API keys</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {activeProviderCount} of {providerEntries.length} configured. Open to add, replace, or remove provider keys.
                 </p>
               </div>
-            </div>
-          )}
+              <Badge variant="outline" className={cn(
+                settings.secrets_key_configured ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-amber-900/60 bg-amber-500/10 text-amber-300',
+              )}>
+                <Lock className="mr-1 size-3.5" />
+                {settings.secrets_key_configured ? 'encryption enabled' : 'encryption key missing'}
+              </Badge>
+            </summary>
 
-          <div className="space-y-3">
-            {Object.entries(settings.providers).map(([provider, status]) => (
-              <div key={provider} className="rounded-lg border border-border bg-secondary/30 p-3">
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  {status.present ? <CheckCircle2 className="size-4 text-emerald-400" /> : <Lock className="size-4 text-muted-foreground" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium">{PROVIDER_LABEL[provider] ?? provider}</div>
-                    <div className="text-xs text-muted-foreground">{status.env_name}</div>
-                    {PROVIDER_HINT[provider] && (
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">{PROVIDER_HINT[provider]}</div>
+            <div className="mt-4 border-t border-border pt-4">
+              {!settings.secrets_key_configured && (
+                <div className="mb-3 rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
+                  <div className="flex gap-2">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                    <p>
+                      Set <code>{settings.secrets_key_env}</code> in the backend environment before saving API keys.
+                      Existing encrypted keys stay locked until the same value is restored.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-[min(62vh,560px)] space-y-2 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
+                {providerEntries.map(([provider, status]) => (
+                  <div key={provider} className="rounded-lg border border-border bg-secondary/30 p-2.5">
+                    <div className="mb-2 flex flex-wrap items-start gap-2">
+                      {status.present ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-400" /> : <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      <div className="min-w-[180px] flex-1">
+                        <div className="font-medium leading-tight">{PROVIDER_LABEL[provider] ?? provider}</div>
+                        <div className="text-xs text-muted-foreground">{status.env_name}</div>
+                        {PROVIDER_HINT[provider] && (
+                          <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{PROVIDER_HINT[provider]}</div>
+                        )}
+                      </div>
+                      <Badge variant="outline" className={cn('shrink-0', sourceTone(status.source))}>{SOURCE_LABEL[status.source]}</Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        type="password"
+                        value={keys[provider] ?? ''}
+                        onChange={(e) => setKeys((prev) => ({ ...prev, [provider]: e.target.value }))}
+                        placeholder={status.source === 'env' ? 'Env var wins over saved keys' : 'Paste a new API key'}
+                        disabled={!settings.secrets_key_configured}
+                        className="h-9 min-w-[220px] flex-1"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => void saveProvider(provider)}
+                        disabled={!settings.secrets_key_configured || savingProvider === provider || !keys[provider]?.trim()}
+                      >
+                        {savingProvider === provider ? 'Saving…' : 'Save key'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="icon"
+                        title="Remove encrypted key"
+                        disabled={!status.stored || savingProvider === provider}
+                        onClick={() => void removeProvider(provider)}
+                        className="size-9"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                    {status.source === 'env' && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        The environment variable is currently active. A saved encrypted key will be used only when the env var is removed.
+                      </p>
+                    )}
+                    {status.source === 'locked' && (
+                      <p className="mt-2 text-xs text-amber-300">
+                        An encrypted key exists, but the backend encryption key is missing.
+                      </p>
                     )}
                   </div>
-                  <Badge variant="outline" className={sourceTone(status.source)}>{SOURCE_LABEL[status.source]}</Badge>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    type="password"
-                    value={keys[provider] ?? ''}
-                    onChange={(e) => setKeys((prev) => ({ ...prev, [provider]: e.target.value }))}
-                    placeholder={status.source === 'env' ? 'Env var wins over saved keys' : 'Paste a new API key'}
-                    disabled={!settings.secrets_key_configured}
-                    className="min-w-[240px] flex-1"
-                  />
-                  <Button
-                    onClick={() => void saveProvider(provider)}
-                    disabled={!settings.secrets_key_configured || savingProvider === provider || !keys[provider]?.trim()}
-                  >
-                    {savingProvider === provider ? 'Saving…' : 'Save key'}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    title="Remove encrypted key"
-                    disabled={!status.stored || savingProvider === provider}
-                    onClick={() => void removeProvider(provider)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-                {status.source === 'env' && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    The environment variable is currently active. A saved encrypted key will be used only when the env var is removed.
-                  </p>
-                )}
-                {status.source === 'locked' && (
-                  <p className="mt-2 text-xs text-amber-300">
-                    An encrypted key exists, but the backend encryption key is missing.
-                  </p>
-                )}
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          </details>
         </section>
       </div>
 
