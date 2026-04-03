@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-06-25
+last-verified: 2026-06-27
 -->
 
 # aidir CLI
@@ -18,6 +18,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   (never exits) so the REPL can recover; the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
+  Model resolution is intentionally provider-agnostic: exact id, label, and id
+  suffix matching works for local ids, curated cloud ids, and OpenRouter ids.
 - **`render.py`** — `render_stream(events, pattern)` drives a `rich.Live`: single
   chat is one streaming `Markdown`; **council** and **group** render each speaker's
   answer in its own colored `Panel` (council adds a judge below) — the per-`source`

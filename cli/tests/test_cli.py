@@ -18,6 +18,7 @@ def _console() -> Console:
 MODELS = [
     {"id": "ollama/qwen2.5-coder:7b", "label": "qwen2.5-coder", "type": "local"},
     {"id": "openai/gpt-4o", "label": "gpt-4o", "type": "cloud"},
+    {"id": "openrouter/meta-llama/llama-3.1-8b-instruct:free", "label": "Llama 3.1 8B Instruct", "type": "cloud"},
 ]
 
 
@@ -28,6 +29,8 @@ def test_resolve_model_defaults_to_first_local():
 def test_resolve_model_matches_suffix_and_label():
     assert backend.resolve_model("gpt-4o", MODELS) == "openai/gpt-4o"
     assert backend.resolve_model("7b", MODELS) == "ollama/qwen2.5-coder:7b"
+    assert backend.resolve_model("llama-3.1-8b-instruct:free", MODELS) == "openrouter/meta-llama/llama-3.1-8b-instruct:free"
+    assert backend.resolve_model("Llama 3.1 8B Instruct", MODELS) == "openrouter/meta-llama/llama-3.1-8b-instruct:free"
 
 
 def test_resolve_model_unknown_raises():
