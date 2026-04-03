@@ -25,7 +25,7 @@ const FIT_CLASS: Record<string, string> = {
 }
 
 const CLOUD_PROVIDER_LABEL: Record<string, string> = {
-  ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter',
+  ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter', agentrouter: 'AgentRouter',
 }
 
 function providerLabel(provider: string): string {

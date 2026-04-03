@@ -247,6 +247,7 @@ covers and is kept in sync with the code. Start with
 - [x] Curated skills catalog and install flow
 - [x] GitHub role/skill import review pipeline
 - [x] OpenRouter provider support with free-model discovery and paid-model opt-in
+- [x] AgentRouter provider support with namespaced gateway routes and paid-model opt-in
 - [ ] Remote AI Directive nodes: authenticated multi-computer model routing
 - [ ] Compare N models side-by-side
 - [ ] No-Docker / desktop-style first-run launcher

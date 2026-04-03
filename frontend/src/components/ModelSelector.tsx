@@ -17,6 +17,8 @@ function shortId(id: string) {
 
 function providerLabel(provider: string) {
   if (provider === 'ollama') return 'Ollama'
+  if (provider === 'openrouter') return 'OpenRouter'
+  if (provider === 'agentrouter') return 'AgentRouter'
   return provider.charAt(0).toUpperCase() + provider.slice(1)
 }
 

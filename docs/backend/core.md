@@ -57,10 +57,11 @@ role/skill markdown candidates awaiting explicit review/install),
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted
 SQLite secret → OS keychain fallback → None**. The key providers live in one map,
 `_PROVIDER_ENV` (`openai`, `anthropic`, `gemini`, **`ollama`** =
-`OLLAMA_API_KEY`, **`openrouter`** = `OPENROUTER_API_KEY`), so adding a provider
-gives it the full encrypted-key + Settings-UI + validation path for free. Local
-Ollama still uses the host setting; `OLLAMA_CLOUD_BASE` and `OPENROUTER_BASE`
-are the OpenAI-compatible cloud endpoints.
+`OLLAMA_API_KEY`, **`openrouter`** = `OPENROUTER_API_KEY`, **`agentrouter`** =
+`AGENT_ROUTER_TOKEN`), so adding a provider gives it the full encrypted-key +
+Settings-UI + validation path for free. Local Ollama still uses the host setting;
+`OLLAMA_CLOUD_BASE`, `OPENROUTER_BASE`, and `AGENTROUTER_BASE` are the
+OpenAI-compatible cloud endpoints.
 Encrypted SQLite secrets require `AI_DIRECTIVE_SECRETS_KEY`; without it, saved keys
 are reported as locked. `provider_key_status()` returns only safe metadata for the
 UI (`present`, `source`, `stored`, `env_name`, `editable`) — never plaintext keys.
@@ -78,40 +79,47 @@ the database. `encrypt_secret` raises when the env key is missing, and
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
 - `list_models()` — local (from Ollama) + **Ollama Cloud** (when the `ollama` key
-  is set) + **OpenRouter** (when the `openrouter` key is set) + cloud catalog,
-  each `{id,label,provider,type,available,chat}` plus optional cloud metadata
-  such as `free`, `paid`, `vision`, `tools`, and `context_length`. Cloud catalog
+  is set) + **OpenRouter** (when the `openrouter` key is set) + **AgentRouter**
+  (when the `agentrouter` key is set) + cloud catalog, each
+  `{id,label,provider,type,available,chat}` plus optional cloud metadata such as
+  `free`, `paid`, `vision`, `tools`, `context_length`, and `upstream_provider`. Cloud catalog
   entries are `available` only when their key is set. **Ollama Cloud** models
   (provider `ollama`, type `cloud`, id `ollamacloud/<name>`) are live-listed from
   `ollama.list_cloud_models` so they appear without `ollama signin` or a local
   pull. **OpenRouter** models (provider `openrouter`, id
   `openrouter/<provider>/<model>`) are live-listed from OpenRouter's model
   catalog, briefly cached, and normalized with pricing/modality/tool metadata.
-  `chat` is `False` for embedding-only local models; chat/council/group/agent
-  selectors + the workflow planner skip non-chat models, while RAG keeps using
-  them.
+  **AgentRouter** models (provider `agentrouter`, id `agentrouter/<model>`) are a
+  reviewed curated catalog because its docs expose OpenAI/Anthropic-compatible
+  routes but not a public catalog suitable for live listing. `chat` is `False`
+  for embedding-only local models; chat/council/group/agent selectors + the
+  workflow planner skip non-chat models, while RAG keeps using them.
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
   ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx`;
   **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +
   `config.OLLAMA_CLOUD_BASE` (ollama.com `/v1`, OpenAI-compatible) + the resolved
   `ollama` key; **OpenRouter** ids (`openrouter/<name>`) → `openai/<name>` +
-  `config.OPENROUTER_BASE` + the resolved `openrouter` key; other cloud ids are
-  already valid LiteLLM strings + the resolved `api_key`. **Everything that calls
-  a model goes through `resolve`.**
+  `config.OPENROUTER_BASE` + the resolved `openrouter` key; **AgentRouter** ids
+  (`agentrouter/<name>`) → `openai/<name>` + `config.AGENTROUTER_BASE` + the
+  resolved `agentrouter` key; other cloud ids are already valid LiteLLM strings +
+  the resolved `api_key`. **Everything that calls a model goes through
+  `resolve`.**
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
 - **Cloud-model activation (all providers)** — cloud lists can get large, so the
   user can deactivate any cloud model they don't want cluttering the pickers —
-  Ollama Cloud, OpenRouter, and the curated catalog models of any keyed provider
-  (OpenAI/Anthropic/Gemini). `set_cloud_model_enabled` persists explicit enabled
-  and disabled JSON sets in `settings` (`cloud_models_enabled`,
+  Ollama Cloud, OpenRouter, AgentRouter, and the curated catalog models of any
+  keyed provider (OpenAI/Anthropic/Gemini). `set_cloud_model_enabled` persists
+  explicit enabled and disabled JSON sets in `settings` (`cloud_models_enabled`,
   `cloud_models_disabled`). `cloud_model_enabled` reads both, so providers can
   choose safe defaults: existing curated cloud models default on, free text
-  OpenRouter models default on, and paid or vision OpenRouter models default off
-  until the user activates them. `list_models` filters disabled/default-off cloud
-  entries out of the combined cloud list. `list_cloud_catalog()` returns **every
-  available** cloud model (Ollama Cloud + OpenRouter + keyed-provider catalog)
-  with an `enabled` flag for the Models-page management view
-  (`GET/PUT /api/models/cloud`).
+  OpenRouter models default on, and paid or specialized gateway models
+  (including AgentRouter) default off until the user activates them. Duplicate
+  upstream models from different gateways remain separate stable ids because
+  billing, availability, and routing differ by provider. `list_models` filters
+  disabled/default-off cloud entries out of the combined cloud list.
+  `list_cloud_catalog()` returns **every available** cloud model (Ollama Cloud +
+  OpenRouter + AgentRouter + keyed-provider catalog) with an `enabled` flag for
+  the Models-page management view (`GET/PUT /api/models/cloud`).
 
 ## structured.py — the reliability core
 `complete_json(model_id, instruction, input_data, output_schema, max_retries=2,

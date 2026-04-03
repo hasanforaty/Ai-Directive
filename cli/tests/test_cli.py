@@ -19,6 +19,7 @@ MODELS = [
     {"id": "ollama/qwen2.5-coder:7b", "label": "qwen2.5-coder", "type": "local"},
     {"id": "openai/gpt-4o", "label": "gpt-4o", "type": "cloud"},
     {"id": "openrouter/meta-llama/llama-3.1-8b-instruct:free", "label": "Llama 3.1 8B Instruct", "type": "cloud"},
+    {"id": "agentrouter/claude-sonnet-4-5-20250929", "label": "Claude Sonnet 4.5 (AgentRouter)", "type": "cloud"},
 ]
 
 
@@ -31,6 +32,8 @@ def test_resolve_model_matches_suffix_and_label():
     assert backend.resolve_model("7b", MODELS) == "ollama/qwen2.5-coder:7b"
     assert backend.resolve_model("llama-3.1-8b-instruct:free", MODELS) == "openrouter/meta-llama/llama-3.1-8b-instruct:free"
     assert backend.resolve_model("Llama 3.1 8B Instruct", MODELS) == "openrouter/meta-llama/llama-3.1-8b-instruct:free"
+    assert backend.resolve_model("claude-sonnet-4-5-20250929", MODELS) == "agentrouter/claude-sonnet-4-5-20250929"
+    assert backend.resolve_model("Claude Sonnet 4.5 (AgentRouter)", MODELS) == "agentrouter/claude-sonnet-4-5-20250929"
 
 
 def test_resolve_model_unknown_raises():
