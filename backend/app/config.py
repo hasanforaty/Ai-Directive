@@ -96,6 +96,16 @@ CHAT_ATTACHMENTS_DIR = Path(
 )
 CHAT_ATTACHMENT_RETENTION_DAYS = int(os.getenv("AIDIR_CHAT_ATTACHMENT_RETENTION_DAYS", "30"))
 
+# --- remote node serving ----------------------------------------------------
+# When AIDIR_NODE_TOKEN is set, this app can act as a stateless remote inference
+# node for another trusted AI Directive controller. The controller owns context,
+# persistence, tools, and workspaces; the node only lists local models and runs
+# one completion at a time.
+NODE_TOKEN = os.getenv("AIDIR_NODE_TOKEN", "")
+NODE_ID = os.getenv("AIDIR_NODE_ID", os.getenv("AIDIR_NODE_NAME", "ai-directive-node"))
+NODE_NAME = os.getenv("AIDIR_NODE_NAME", NODE_ID)
+NODE_PROTOCOL_VERSION = 1
+
 
 def browse_roots() -> list[Path]:
     """Folders the in-app file picker may browse (the backend's filesystem).

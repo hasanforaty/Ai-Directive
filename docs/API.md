@@ -20,6 +20,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/models` | local + cloud models, each `{id,label,provider,type,available,chat}` plus optional cloud metadata (`free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`); `chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated/default-off cloud models excluded |
 | GET | `/api/models/cloud` | every available cloud model (Ollama Cloud + OpenRouter + AgentRouter + keyed providers OpenAI/Anthropic/Gemini), incl. deactivated/default-off, with `enabled` and optional provider metadata — for the Models page; empty without any cloud key |
 | PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate any cloud model (deactivated → out of the pickers) |
+| GET | `/api/node/health` | bearer-token protected remote-node liveness: `{ok,node:{id,name,version,protocol_version},time}`; 503 until `AIDIR_NODE_TOKEN` is configured |
+| GET | `/api/node/models` | bearer-token protected list of chat-capable node-local models; excludes unavailable, embedding-only, and already-remote ids |
+| POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...` |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |
