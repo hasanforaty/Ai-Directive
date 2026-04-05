@@ -1,13 +1,16 @@
 <!-- AI-DOC
 covers: planned remote AI Directive node architecture, future backend/frontend/CLI work
 directive: Update this design before implementing remote-node code or changing
-           remote-node phase boundaries. This doc is design-only until code lands.
+           remote-node phase boundaries.
 last-verified: 2026-06-27
 -->
 
 # Remote AI Directive Nodes
 
-Status: design accepted for future implementation; no runtime code exists yet.
+Status: phase 1 is implemented. An AI Directive app can now serve as a
+token-protected stateless node via `/api/node/health`, `/api/node/models`, and
+`/api/node/complete`. Controller-side node storage, model-hub routing, and UI
+management remain planned.
 
 Goal: let one AI Directive app use models hosted by other trusted AI Directive
 apps on the LAN or a private network, without moving conversations, agent
@@ -41,15 +44,21 @@ flowchart LR
 The controller treats a node like another provider in the model hub, but with a
 trusted AI Directive protocol instead of provider-specific cloud APIs.
 
-## Planned Node API
+## Node API
 
-All routes are planned under `/api/node/*` and require a bearer token.
+All routes live under `/api/node/*` and require a bearer token matching
+`AIDIR_NODE_TOKEN`. If the env var is empty, node serving is disabled and the
+routes return 503 before exposing model metadata.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/node/health` | Node identity, version, protocol version, time, and basic readiness |
 | GET | `/api/node/models` | Chat-capable node-local models and metadata |
 | POST | `/api/node/complete` | SSE completion using one node-local model and controller-supplied messages |
+
+`/api/node/complete` always uses the node's `single_chat` pattern with empty
+pattern options. It rejects `remote/...` model ids so a node cannot recursively
+route through another remote node.
 
 `/api/node/models` response shape should normalize into the existing `Model`
 shape:
@@ -182,7 +191,7 @@ listed files.
 
 1. **Design doc**: this file plus roadmap/architecture links.
 2. **Node server API**: add `/api/node/health`, `/api/node/models`, and
-   `/api/node/complete`; token validation; tests.
+   `/api/node/complete`; token validation; tests. **Done.**
    Likely files: `backend/app/main.py`, `backend/app/security.py`,
    `docs/API.md`, `docs/backend/core.md`.
 3. **Controller node registry**: store node definitions and encrypted tokens;

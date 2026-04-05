@@ -29,6 +29,11 @@ LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
 known providers, require a non-empty key, and encrypt before writing to SQLite.
+Remote-node serving routes under `/api/node/*` are backend-to-backend only:
+they require `Authorization: Bearer <AIDIR_NODE_TOKEN>`, expose node health and
+chat-capable node-local models, and run stateless `single_chat` completion with
+controller-supplied messages. They reject `remote/...` model ids so nodes cannot
+chain through other remote nodes.
 Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
 message parts. Deleting a conversation removes its now-unreferenced attachment
@@ -51,7 +56,10 @@ that override/add to the built-in `agents/personas/*.md` roles), `SKILLS_DIR`
 built-ins under `backend/skills`), `IMPORT_QUARANTINE_DIR` (externally fetched
 role/skill markdown candidates awaiting explicit review/install),
 `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
-`CHAT_ATTACHMENT_RETENTION_DAYS`, and the functions
+`CHAT_ATTACHMENT_RETENTION_DAYS`, the **remote-node serving** knobs
+`NODE_TOKEN` (`AIDIR_NODE_TOKEN`; empty disables `/api/node/*`), `NODE_ID`
+(`AIDIR_NODE_ID` or `AIDIR_NODE_NAME`), `NODE_NAME` (`AIDIR_NODE_NAME`), and
+`NODE_PROTOCOL_VERSION`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted

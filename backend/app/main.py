@@ -19,6 +19,7 @@ import ipaddress
 import json
 import mimetypes
 import re
+import secrets
 import shutil
 import time
 import uuid
@@ -146,6 +147,12 @@ class CompleteBody(BaseModel):
     participants: list[str] | None = None  # group_chat speakers
 
 
+class NodeCompleteBody(BaseModel):
+    """Stateless completion served to another AI Directive controller."""
+    messages: list[dict]
+    model_id: str
+
+
 class AgentRunBody(BaseModel):
     goal: str
     model_id: str
@@ -221,6 +228,81 @@ async def get_diagnostics() -> dict:
 @app.get("/api/models")
 async def models() -> dict:
     return {"models": await registry.list_models()}
+
+
+def _node_slug() -> str:
+    raw = (config.NODE_ID or config.NODE_NAME or "ai-directive-node").strip()
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw).strip("-").lower()
+    return slug or "ai-directive-node"
+
+
+def _node_identity() -> dict:
+    return {
+        "id": _node_slug(),
+        "name": config.NODE_NAME or config.NODE_ID or "AI Directive node",
+        "version": app.version,
+        "protocol_version": config.NODE_PROTOCOL_VERSION,
+    }
+
+
+def _require_node_token(request: Request) -> None:
+    expected = (config.NODE_TOKEN or "").strip()
+    if not expected:
+        raise HTTPException(503, "remote node serving is not configured")
+    auth = request.headers.get("authorization") or ""
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "invalid remote node token")
+    if not secrets.compare_digest(token.strip(), expected):
+        raise HTTPException(401, "invalid remote node token")
+
+
+def _node_model_allowed(model_id: str) -> None:
+    if model_id.startswith("remote/"):
+        raise HTTPException(400, "node completion requires a node-local model id")
+
+
+@app.get("/api/node/health")
+async def node_health(request: Request) -> dict:
+    """Remote-node liveness. Token-protected because it exposes node identity."""
+    _require_node_token(request)
+    return {"ok": True, "node": _node_identity(), "time": time.time()}
+
+
+@app.get("/api/node/models")
+async def node_models(request: Request) -> dict:
+    """Chat-capable local models this node is willing to serve remotely."""
+    _require_node_token(request)
+    rows = []
+    for model in await registry.list_models():
+        model_id = str(model.get("id") or "")
+        if not model_id or model_id.startswith("remote/"):
+            continue
+        if model.get("available", True) is False or model.get("chat", True) is False:
+            continue
+        rows.append(model)
+    return {"node": _node_identity(), "models": rows}
+
+
+@app.post("/api/node/complete")
+async def node_complete(request: Request, body: NodeCompleteBody) -> StreamingResponse:
+    """Stateless inference endpoint for trusted controllers."""
+    _require_node_token(request)
+    _node_model_allowed(body.model_id)
+    pattern = get_pattern("single_chat")
+    if pattern is None:
+        raise HTTPException(500, "single_chat pattern is not registered")
+    req = ChatRequest(messages=body.messages, model_id=body.model_id, options={})
+
+    async def event_stream() -> AsyncIterator[str]:
+        async for ev in pattern.stream(req):
+            yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/models/cloud")
