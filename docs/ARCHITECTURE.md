@@ -34,6 +34,11 @@ LiteLLM ──► Ollama (local)  +  OpenAI / Anthropic / Gemini (cloud)
 SQLite (backend/app/data/app.db)  — see docs/DATA_MODEL.md
 ```
 
+Planned: authenticated remote AI Directive nodes are designed in
+[REMOTE_NODES.md](REMOTE_NODES.md). They extend the model hub as inference-only
+remote providers while the initiating app keeps ownership of conversations,
+context, workflows, agents, and workspaces.
+
 ## The core idea: a pattern is a plugin
 
 Every interaction concept implements one interface (`patterns/base.py`):

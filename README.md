@@ -228,7 +228,8 @@ callback (no per-feature wiring).
 The `docs/` tree documents every part of the codebase; each doc declares the files it
 covers and is kept in sync with the code. Start with
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Current phase planning lives in
-[`docs/ROADMAP.md`](docs/ROADMAP.md).
+[`docs/ROADMAP.md`](docs/ROADMAP.md). The planned multi-computer model routing
+design lives in [`docs/REMOTE_NODES.md`](docs/REMOTE_NODES.md).
 
 ## Roadmap
 

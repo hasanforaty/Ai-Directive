@@ -28,6 +28,9 @@ Already merged:
 - AgentRouter provider support with encrypted `AGENT_ROUTER_TOKEN` plumbing,
   curated gateway catalog, paid/default-off activation, and
   LiteLLM/OpenAI-compatible routing.
+- Remote AI Directive nodes design: context ownership, node API, token flow,
+  model-id scheme, CLI behavior, security boundaries, and implementation slices
+  documented in [REMOTE_NODES.md](REMOTE_NODES.md).
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -58,44 +61,26 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Remote Nodes Design
-
-Goal: design multi-computer model routing before implementation.
-
-Decision already made for v1 design:
-
-- The initiating app owns context, conversations, summaries, agent steps, and
-  workspaces.
-- Remote nodes should be mostly stateless inference providers.
-- Agent tools continue to execute on the initiating/controller app in v1.
-- Authentication is mandatory before a node lists or runs models.
-
-Scope:
-
-- Write the node API, model-id scheme, token flow, CLI behavior, and explicit
-  non-goals.
-- Do not implement until the design is accepted.
-
-Owner/worktree: docs/design worktree first.
-
-### 3. Remote Nodes Implementation
+### 2. Remote Nodes Implementation
 
 Goal: let one AI Directive app use models hosted by several trusted AI
 Directive nodes.
 
 Phases:
 
-1. Node registry + encrypted token storage.
-2. Model discovery and `remote/<node>/<model>` IDs.
-3. Routing through the existing model hub.
-4. Settings UI and CLI display.
-5. Hardening: timeouts, request limits, token rotation, warnings, audit events.
+1. Node server API: `/api/node/health`, `/api/node/models`, `/api/node/complete`,
+   bearer-token validation, and tests.
+2. Controller node registry + encrypted token storage.
+3. Model discovery and `remote/<node>/<model>` IDs.
+4. Routing through the existing model hub.
+5. Settings UI and CLI display.
+6. Hardening: timeouts, request limits, token rotation, warnings, audit events.
 
 Owner/worktree: several sequential feature worktrees. Do not run in parallel
 with unrelated edits to `registry.py`, `main.py`, `db.py`, `frontend/src/api.ts`,
 or `frontend/src/types.ts`.
 
-### 4. GitHub Role/Skill Import Review Pipeline (Merged)
+### 3. GitHub Role/Skill Import Review Pipeline (Merged)
 
 Goal: allow discovery/import of roles and skills from GitHub without blindly
 trusting them.
@@ -112,7 +97,7 @@ Status: merged 2026-06-27. Backend preview/install APIs and Settings review UI
 are in place. Future work can add curated remote source lists, search, and
 batch review.
 
-### 5. Evaluation Harness Expansion
+### 4. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -137,6 +122,5 @@ Owner/worktree: backend-only eval worktree.
 ## Recommended Immediate Start
 
 Start with **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, start **Remote Nodes Design** as a docs/design
-phase before implementation, because it crosses model routing, context ownership,
-settings, security tokens, and CLI behavior.
+ready. If the report is not ready, start **Remote Nodes Implementation phase 1**
+from [REMOTE_NODES.md](REMOTE_NODES.md): node server API and token validation.
