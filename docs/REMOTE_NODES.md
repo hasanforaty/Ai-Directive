@@ -7,10 +7,10 @@ last-verified: 2026-06-27
 
 # Remote AI Directive Nodes
 
-Status: phase 1 is implemented. An AI Directive app can now serve as a
+Status: phases 1-2 are implemented. An AI Directive app can now serve as a
 token-protected stateless node via `/api/node/health`, `/api/node/models`, and
-`/api/node/complete`. Controller-side node storage, model-hub routing, and UI
-management remain planned.
+`/api/node/complete`, and a controller can store trusted node definitions via
+`/api/remote-nodes`. Model-hub routing and UI management remain planned.
 
 Goal: let one AI Directive app use models hosted by other trusted AI Directive
 apps on the LAN or a private network, without moving conversations, agent
@@ -130,10 +130,10 @@ V1 should use per-node bearer tokens:
 
 Token storage choice for implementation:
 
-- Prefer a dedicated `remote_nodes` table if we need metadata such as name,
-  base URL, enabled flag, last health, and last error.
-- Store tokens encrypted, not plaintext. If encryption is locked, nodes are
-  listed but unavailable.
+- A dedicated `remote_nodes` table stores name, slug, base URL, enabled flag,
+  encrypted token ciphertext, and last health fields.
+- Store tokens encrypted, not plaintext. If encryption is locked, new node
+  writes and token updates are rejected.
 
 ## Model Ids And Duplicate Models
 
@@ -195,7 +195,7 @@ listed files.
    Likely files: `backend/app/main.py`, `backend/app/security.py`,
    `docs/API.md`, `docs/backend/core.md`.
 3. **Controller node registry**: store node definitions and encrypted tokens;
-   add list/add/update/remove endpoints; tests.
+   add list/add/update/remove endpoints; tests. **Done.**
    Likely files: `backend/app/db.py`, `backend/app/main.py`,
    `backend/app/config.py`, `docs/DATA_MODEL.md`, `docs/API.md`.
 4. **Model hub routing**: discover remote models and route

@@ -42,6 +42,10 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
+| GET | `/api/remote-nodes` | list configured trusted AI Directive nodes; token ciphertext is never returned |
+| POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?}` validates URL/slug, encrypts token, and stores a controller-side node definition |
+| PUT | `/api/remote-nodes/{id}` | update name, slug, base URL, token, or enabled flag; token updates are encrypted |
+| DELETE | `/api/remote-nodes/{id}` | delete a configured remote node |
 | GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
 | POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; 503 if the embed model isn't installed |
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
