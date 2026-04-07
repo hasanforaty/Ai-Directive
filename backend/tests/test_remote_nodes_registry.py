@@ -1,0 +1,97 @@
+"""Controller-side remote node registry API."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, main, secret_store
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", Path(tmp_path) / "remote-nodes.db")
+    monkeypatch.setenv(secret_store.SECRETS_KEY_ENV, "test encryption key")
+    db.init_db()
+
+
+def _create_payload(**overrides):
+    payload = {
+        "name": "Studio Mac",
+        "slug": "studio-mac",
+        "base_url": "http://localhost:8001",
+        "token": "node-token",
+        "enabled": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_remote_node_crud_response_never_returns_token():
+    with TestClient(main.app) as client:
+        created = client.post("/api/remote-nodes", json=_create_payload())
+        assert created.status_code == 200
+        node = created.json()["node"]
+        node_id = node["id"]
+
+        listed = client.get("/api/remote-nodes")
+        updated = client.put(
+            f"/api/remote-nodes/{node_id}",
+            json={"name": "Studio Mac M2", "enabled": False},
+        )
+        deleted = client.delete(f"/api/remote-nodes/{node_id}")
+        empty = client.get("/api/remote-nodes")
+
+    assert "token" not in node
+    assert "token_ciphertext" not in node
+    assert node["token_configured"] is True
+    assert listed.json()["nodes"][0]["slug"] == "studio-mac"
+    assert updated.json()["node"]["name"] == "Studio Mac M2"
+    assert updated.json()["node"]["enabled"] is False
+    assert deleted.json() == {"ok": True}
+    assert empty.json() == {"nodes": []}
+
+
+def test_remote_node_token_is_encrypted_at_rest():
+    with TestClient(main.app) as client:
+        resp = client.post("/api/remote-nodes", json=_create_payload(token="node-secret"))
+
+    assert resp.status_code == 200
+    row = db.get_remote_node(resp.json()["node"]["id"])
+    assert row is not None
+    assert row["token_ciphertext"] != "node-secret"
+    assert secret_store.decrypt_secret(row["token_ciphertext"]) == "node-secret"
+
+
+def test_remote_node_create_requires_encryption_key(monkeypatch):
+    monkeypatch.delenv(secret_store.SECRETS_KEY_ENV, raising=False)
+    with TestClient(main.app) as client:
+        resp = client.post("/api/remote-nodes", json=_create_payload())
+
+    assert resp.status_code == 400
+    assert secret_store.SECRETS_KEY_ENV in resp.text
+
+
+def test_remote_node_duplicate_slug_returns_conflict():
+    with TestClient(main.app) as client:
+        first = client.post("/api/remote-nodes", json=_create_payload())
+        second = client.post("/api/remote-nodes", json=_create_payload(name="Other"))
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://localhost:8001",
+        "http://user:pass@localhost:8001",
+        "http://localhost:8001?token=x",
+        "http://169.254.169.254",
+    ],
+)
+def test_remote_node_create_rejects_unsafe_urls(url):
+    with TestClient(main.app) as client:
+        resp = client.post("/api/remote-nodes", json=_create_payload(base_url=url))
+
+    assert resp.status_code == 400

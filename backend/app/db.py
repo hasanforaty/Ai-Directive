@@ -5,6 +5,7 @@ Tables:
   messages(id, conversation_id, role, content, model_id, created_at)
   settings(key, value)        -- runtime overrides, e.g. the Ollama host
   provider_secrets(provider, env_name, ciphertext, updated_at)
+  remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   library(name, ...)          -- the user's editable local-model list
 """
 
@@ -73,6 +74,19 @@ def init_db() -> None:
                 env_name   TEXT NOT NULL,
                 ciphertext TEXT NOT NULL,
                 updated_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS remote_nodes (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                slug             TEXT NOT NULL UNIQUE,
+                name             TEXT NOT NULL,
+                base_url         TEXT NOT NULL,
+                token_ciphertext TEXT NOT NULL,
+                enabled          INTEGER NOT NULL DEFAULT 1,
+                last_status      TEXT,
+                last_error       TEXT,
+                last_checked_at  REAL,
+                created_at       REAL NOT NULL,
+                updated_at       REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS workflows (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -275,6 +289,79 @@ def set_provider_secret(provider: str, env_name: str, ciphertext: str) -> None:
 def delete_provider_secret(provider: str) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM provider_secrets WHERE provider = ?", (provider,))
+
+
+# --- remote AI Directive nodes ---------------------------------------------
+
+def _row_to_remote_node(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["enabled"] = bool(d["enabled"])
+    return d
+
+
+def list_remote_nodes() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM remote_nodes ORDER BY name COLLATE NOCASE").fetchall()
+    return [_row_to_remote_node(r) for r in rows]
+
+
+def get_remote_node(node_id: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM remote_nodes WHERE id = ?", (node_id,)).fetchone()
+    return _row_to_remote_node(row) if row else None
+
+
+def get_remote_node_by_slug(slug: str) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM remote_nodes WHERE slug = ?", (slug,)).fetchone()
+    return _row_to_remote_node(row) if row else None
+
+
+def create_remote_node(*, name: str, slug: str, base_url: str,
+                       token_ciphertext: str, enabled: bool = True) -> dict:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO remote_nodes(slug, name, base_url, token_ciphertext, enabled, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (slug, name, base_url, token_ciphertext, 1 if enabled else 0, now, now),
+        )
+        node_id = cur.lastrowid
+    return get_remote_node(node_id)
+
+
+def update_remote_node(node_id: int, **updates) -> dict | None:
+    allowed = {"name", "slug", "base_url", "token_ciphertext", "enabled"}
+    fields: list[str] = []
+    values: list[object] = []
+    for key, value in updates.items():
+        if key not in allowed or value is None:
+            continue
+        fields.append(f"{key} = ?")
+        values.append(1 if key == "enabled" and value else 0 if key == "enabled" else value)
+    if fields:
+        fields.append("updated_at = ?")
+        values.extend([time.time(), node_id])
+        with _cursor() as cur:
+            cur.execute(f"UPDATE remote_nodes SET {', '.join(fields)} WHERE id = ?", values)
+    return get_remote_node(node_id)
+
+
+def update_remote_node_status(node_id: int, *, status: str | None,
+                              error: str | None = None) -> dict | None:
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE remote_nodes SET last_status = ?, last_error = ?, "
+            "last_checked_at = ?, updated_at = ? WHERE id = ?",
+            (status, error, time.time(), time.time(), node_id),
+        )
+    return get_remote_node(node_id)
+
+
+def delete_remote_node(node_id: int) -> bool:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM remote_nodes WHERE id = ?", (node_id,))
+        return cur.rowcount > 0
 
 
 # --- conversations ----------------------------------------------------------

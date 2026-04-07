@@ -34,6 +34,9 @@ they require `Authorization: Bearer <AIDIR_NODE_TOKEN>`, expose node health and
 chat-capable node-local models, and run stateless `single_chat` completion with
 controller-supplied messages. They reject `remote/...` model ids so nodes cannot
 chain through other remote nodes.
+Controller-side node registry routes under `/api/remote-nodes` store trusted
+node definitions with encrypted tokens, validate node URLs before saving them,
+and return only safe metadata (`token_configured`, never token ciphertext).
 Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
 message parts. Deleting a conversation removes its now-unreferenced attachment

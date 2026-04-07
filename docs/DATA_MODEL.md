@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-25
+last-verified: 2026-06-27
 -->
 
 # Data model
@@ -45,11 +45,21 @@ Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and
 
 ### provider_secrets
 Encrypted cloud-provider API keys, one row per provider (`openai`, `anthropic`,
-`gemini`). Columns: `provider`, `env_name`, `ciphertext`, `updated_at`.
+`gemini`, `ollama`, `openrouter`, `agentrouter`). Columns: `provider`,
+`env_name`, `ciphertext`, `updated_at`.
 Ciphertexts are encrypted with the backend env value `AI_DIRECTIVE_SECRETS_KEY`;
 the key itself is never stored in SQLite. If the env value is missing or changed,
 stored keys remain present but locked/unusable until the original value is
 restored.
+
+### remote_nodes
+Controller-side trusted AI Directive node definitions. Columns: `id`, unique
+`slug`, display `name`, `base_url`, encrypted `token_ciphertext`, `enabled`,
+`last_status`, `last_error`, `last_checked_at`, `created_at`, and `updated_at`.
+The API never returns `token_ciphertext`; it returns `token_configured` instead.
+Remote node tokens use the same `AI_DIRECTIVE_SECRETS_KEY` encryption helper as
+provider keys. If the env value is missing, new node writes and token updates are
+rejected rather than storing plaintext.
 
 ### workflows / workflow_steps / workflow_runs
 A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map,

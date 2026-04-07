@@ -21,6 +21,7 @@ import mimetypes
 import re
 import secrets
 import shutil
+import sqlite3
 import time
 import uuid
 from pathlib import Path
@@ -79,6 +80,22 @@ class UpdateSettings(BaseModel):
 
 class ProviderKeyBody(BaseModel):
     api_key: str
+
+
+class RemoteNodeBody(BaseModel):
+    name: str
+    base_url: str
+    token: str
+    slug: str | None = None
+    enabled: bool = True
+
+
+class RemoteNodePatch(BaseModel):
+    name: str | None = None
+    base_url: str | None = None
+    token: str | None = None
+    slug: str | None = None
+    enabled: bool | None = None
 
 
 class ModelName(BaseModel):
@@ -1238,6 +1255,124 @@ def _validate_ollama_host(raw: str) -> str:
 async def update_settings(body: UpdateSettings) -> dict:
     db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
     return await get_settings()
+
+
+def _remote_node_slug(raw: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", (raw or "").strip()).strip("-").lower()
+    if not slug:
+        raise HTTPException(400, "remote node slug is required")
+    return slug
+
+
+def _validate_remote_node_url(raw: str) -> str:
+    url = (raw or "").strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(400, "remote node URL must be an http(s) URL")
+    if parsed.username or parsed.password:
+        raise HTTPException(400, "remote node URL may not include credentials")
+    if parsed.query or parsed.fragment:
+        raise HTTPException(400, "remote node URL may not include a query string or fragment")
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise HTTPException(400, "remote node URL has an invalid port") from exc
+    try:
+        ip = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        ip = None
+    if ip is not None and (ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+        raise HTTPException(400, "remote node URL may not be a link-local or reserved address")
+    return url
+
+
+def _remote_node_token_ciphertext(token: str) -> str:
+    token = token.strip()
+    if not token:
+        raise HTTPException(400, "remote node token is required")
+    try:
+        return secret_store.encrypt_secret(token)
+    except secret_store.SecretKeyMissing as exc:
+        raise HTTPException(400, f"{secret_store.SECRETS_KEY_ENV} must be set before saving remote nodes") from exc
+
+
+def _remote_node_response(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "slug": row["slug"],
+        "name": row["name"],
+        "base_url": row["base_url"],
+        "enabled": bool(row["enabled"]),
+        "token_configured": bool(row.get("token_ciphertext")),
+        "last_status": row.get("last_status"),
+        "last_error": row.get("last_error"),
+        "last_checked_at": row.get("last_checked_at"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def _remote_node_or_404(node_id: int) -> dict:
+    row = db.get_remote_node(node_id)
+    if row is None:
+        raise HTTPException(404, "remote node not found")
+    return row
+
+
+@app.get("/api/remote-nodes")
+async def list_remote_nodes() -> dict:
+    return {"nodes": [_remote_node_response(row) for row in db.list_remote_nodes()]}
+
+
+@app.post("/api/remote-nodes")
+async def create_remote_node(body: RemoteNodeBody) -> dict:
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "remote node name is required")
+    try:
+        row = db.create_remote_node(
+            name=name,
+            slug=_remote_node_slug(body.slug or name),
+            base_url=_validate_remote_node_url(body.base_url),
+            token_ciphertext=_remote_node_token_ciphertext(body.token),
+            enabled=body.enabled,
+        )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "remote node slug already exists") from exc
+    return {"node": _remote_node_response(row)}
+
+
+@app.put("/api/remote-nodes/{node_id}")
+async def update_remote_node(node_id: int, body: RemoteNodePatch) -> dict:
+    _remote_node_or_404(node_id)
+    updates: dict[str, object] = {}
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "remote node name is required")
+        updates["name"] = name
+    if body.slug is not None:
+        updates["slug"] = _remote_node_slug(body.slug)
+    if body.base_url is not None:
+        updates["base_url"] = _validate_remote_node_url(body.base_url)
+    if body.token is not None:
+        updates["token_ciphertext"] = _remote_node_token_ciphertext(body.token)
+    if body.enabled is not None:
+        updates["enabled"] = body.enabled
+    try:
+        row = db.update_remote_node(node_id, **updates)
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "remote node slug already exists") from exc
+    if row is None:
+        raise HTTPException(404, "remote node not found")
+    return {"node": _remote_node_response(row)}
+
+
+@app.delete("/api/remote-nodes/{node_id}")
+async def delete_remote_node(node_id: int) -> dict:
+    if not db.delete_remote_node(node_id):
+        raise HTTPException(404, "remote node not found")
+    return {"ok": True}
 
 
 @app.put("/api/settings/provider-keys/{provider}")
