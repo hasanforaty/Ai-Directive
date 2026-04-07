@@ -390,6 +390,24 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
+  async function checkRemoteNode(node: RemoteNode) {
+    setSavingRemote(`check-${node.id}`)
+    try {
+      const result = await api.checkRemoteNode(node.id)
+      setRemoteNodes((prev) => prev.map((n) => n.id === result.node.id ? result.node : n))
+      if (result.ok) {
+        toast.success(`${node.name} is reachable`, { description: `${result.check?.model_count ?? 0} model${result.check?.model_count === 1 ? '' : 's'} reported.` })
+      } else {
+        toast.error(`${node.name} check failed`, { description: result.error })
+      }
+      onSaved()
+    } catch (e) {
+      toast.error(`Could not check ${node.name}`, { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
+    }
+  }
+
   const mcpToolNames = (server: string) =>
     mcpTools.filter((t) => t.source === 'mcp' && t.server === server).map((t) => t.name)
 
@@ -641,16 +659,28 @@ export function SettingsPage({ onSaved }: Props) {
                         aria-label={`Toggle ${node.name}`}
                         onCheckedChange={(checked) => void toggleRemoteNode(node, checked)}
                       />
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-8 text-muted-foreground hover:text-destructive"
-                        disabled={savingRemote === String(node.id)}
-                        title="Remove remote node"
-                        onClick={() => void removeRemoteNode(node)}
-                      >
-                        {savingRemote === String(node.id) ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1.5"
+                          disabled={savingRemote === `check-${node.id}`}
+                          onClick={() => void checkRemoteNode(node)}
+                        >
+                          {savingRemote === `check-${node.id}` ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                          Check
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          disabled={savingRemote === String(node.id)}
+                          title="Remove remote node"
+                          onClick={() => void removeRemoteNode(node)}
+                        >
+                          {savingRemote === String(node.id) ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ))}

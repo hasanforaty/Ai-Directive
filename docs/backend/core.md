@@ -36,7 +36,9 @@ controller-supplied messages. They reject `remote/...` model ids so nodes cannot
 chain through other remote nodes.
 Controller-side node registry routes under `/api/remote-nodes` store trusted
 node definitions with encrypted tokens, validate node URLs before saving them,
-and return only safe metadata (`token_configured`, never token ciphertext).
+return only safe metadata (`token_configured`, never token ciphertext), and can
+probe a node with `POST /api/remote-nodes/{id}/check` to persist
+`last_status` / `last_error`.
 Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
 message parts. Deleting a conversation removes its now-unreferenced attachment
