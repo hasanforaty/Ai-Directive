@@ -7,12 +7,12 @@ last-verified: 2026-06-27
 
 # Remote AI Directive Nodes
 
-Status: phases 1-4 are implemented. An AI Directive app can now serve as a
+Status: phases 1-6 are implemented. An AI Directive app can now serve as a
 token-protected stateless node via `/api/node/health`, `/api/node/models`, and
 `/api/node/complete`, and a controller can store trusted node definitions via
 `/api/remote-nodes`. Reachable enabled nodes now appear in `/api/models` as
 `remote/<node_slug>/<node_model_id>` and model calls route through the node.
-Settings UI management remains planned.
+Settings can add/check/enable/disable/delete nodes.
 
 Goal: let one AI Directive app use models hosted by other trusted AI Directive
 apps on the LAN or a private network, without moving conversations, agent
@@ -205,12 +205,14 @@ listed files.
    adapter. **Done via `model_runtime.acompletion`.**
    Likely files: `backend/app/registry.py`, pattern/model-call helpers.
 5. **Settings UI**: add "Remote nodes" management under Settings with connect,
-   test, enable/disable, token rotation, and last error state.
+   test, enable/disable, token rotation, and last error state. **Done except
+   token rotation UI.**
    Likely files: `frontend/src/api.ts`, `frontend/src/types.ts`,
    `frontend/src/components/SettingsPage.tsx`.
 6. **CLI smoke coverage**: add unit coverage that model resolution accepts
-   remote ids; run `aidir models` against a live backend.
+   remote ids; run `aidir models` against a live backend. **Unit coverage done.**
 7. **Hardening pass**: timeouts, error messages, audit events, and docs.
+   **Started:** explicit node checks persist last status/error.
 
 During phases 2-5, avoid parallel work on `main.py`, `registry.py`, `db.py`,
 `frontend/src/api.ts`, and `frontend/src/types.ts` unless one session explicitly

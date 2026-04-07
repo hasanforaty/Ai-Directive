@@ -36,7 +36,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, registry, secret_store, skill_catalog, skills, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -1373,6 +1373,18 @@ async def delete_remote_node(node_id: int) -> dict:
     if not db.delete_remote_node(node_id):
         raise HTTPException(404, "remote node not found")
     return {"ok": True}
+
+
+@app.post("/api/remote-nodes/{node_id}/check")
+async def check_remote_node(node_id: int) -> dict:
+    row = _remote_node_or_404(node_id)
+    try:
+        result = await remote_nodes.check_node(row)
+        updated = db.update_remote_node_status(node_id, status="ok", error=None)
+        return {"ok": True, "node": _remote_node_response(updated), "check": result}
+    except Exception as exc:
+        updated = db.update_remote_node_status(node_id, status="error", error=str(exc))
+        return {"ok": False, "node": _remote_node_response(updated), "error": str(exc)}
 
 
 @app.put("/api/settings/provider-keys/{provider}")

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, main, secret_store
+from app import db, main, remote_nodes, secret_store
 
 
 @pytest.fixture(autouse=True)
@@ -95,3 +95,37 @@ def test_remote_node_create_rejects_unsafe_urls(url):
         resp = client.post("/api/remote-nodes", json=_create_payload(base_url=url))
 
     assert resp.status_code == 400
+
+
+def test_remote_node_check_persists_ok_status(monkeypatch):
+    async def fake_check(row):
+        return {"ok": True, "model_count": 2, "health": {"ok": True}}
+
+    monkeypatch.setattr(remote_nodes, "check_node", fake_check)
+    with TestClient(main.app) as client:
+        created = client.post("/api/remote-nodes", json=_create_payload()).json()["node"]
+        resp = client.post(f"/api/remote-nodes/{created['id']}/check")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["check"]["model_count"] == 2
+    assert body["node"]["last_status"] == "ok"
+    assert body["node"]["last_error"] is None
+
+
+def test_remote_node_check_persists_error_status(monkeypatch):
+    async def fake_check(row):
+        raise remote_nodes.RemoteNodeError("bad token")
+
+    monkeypatch.setattr(remote_nodes, "check_node", fake_check)
+    with TestClient(main.app) as client:
+        created = client.post("/api/remote-nodes", json=_create_payload()).json()["node"]
+        resp = client.post(f"/api/remote-nodes/{created['id']}/check")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["error"] == "bad token"
+    assert body["node"]["last_status"] == "error"
+    assert body["node"]["last_error"] == "bad token"

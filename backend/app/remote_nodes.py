@@ -74,6 +74,25 @@ async def _fetch_node_models(node: dict, token: str) -> list[dict]:
     return [m for m in body.get("models", []) if m.get("id")]
 
 
+async def _fetch_node_health(node: dict, token: str) -> dict:
+    async with httpx.AsyncClient(timeout=NODE_TIMEOUT) as client:
+        resp = await client.get(_node_url(node, "/api/node/health"), headers={"Authorization": f"Bearer {token}"})
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def check_node(node: dict) -> dict:
+    """Validate node auth/reachability and return safe check metadata."""
+    token = _decrypt_token(node)
+    health = await _fetch_node_health(node, token)
+    models = await _fetch_node_models(node, token)
+    return {
+        "ok": True,
+        "health": health,
+        "model_count": len(models),
+    }
+
+
 async def list_models() -> list[dict]:
     """Discover enabled remote-node models, skipping locked/offline nodes."""
     out: list[dict] = []

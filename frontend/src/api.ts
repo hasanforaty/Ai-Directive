@@ -424,6 +424,12 @@ export const api = {
     await json<{ ok: boolean }>(await fetch(`/api/remote-nodes/${id}`, { method: 'DELETE' }))
   },
 
+  async checkRemoteNode(id: number): Promise<{ ok: boolean; node: RemoteNode; check?: { model_count?: number }; error?: string }> {
+    return json<{ ok: boolean; node: RemoteNode; check?: { model_count?: number }; error?: string }>(
+      await fetch(`/api/remote-nodes/${id}/check`, { method: 'POST' }),
+    )
+  },
+
   async uploadChatAttachment(file: File): Promise<ChatAttachment> {
     const data = new FormData()
     data.append('file', file)
