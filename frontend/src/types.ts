@@ -12,6 +12,10 @@ export interface Model {
   vision?: boolean
   tools?: boolean
   context_length?: number | null
+  remote?: boolean
+  node_slug?: string
+  node_name?: string
+  node_model_id?: string
 }
 
 export type SourceStatus = 'streaming' | 'done' | 'error'
@@ -87,6 +91,20 @@ export interface Settings {
   providers: Record<string, ProviderKeyStatus>
   secrets_key_configured: boolean
   secrets_key_env: string
+}
+
+export interface RemoteNode {
+  id: number
+  slug: string
+  name: string
+  base_url: string
+  enabled: boolean
+  token_configured: boolean
+  last_status: string | null
+  last_error: string | null
+  last_checked_at: number | null
+  created_at: number
+  updated_at: number
 }
 
 /** A one-click fix the UI can apply (e.g. repoint Ollama host in Docker). */

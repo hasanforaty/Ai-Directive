@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -398,6 +398,30 @@ export const api = {
     return json<Settings>(
       await fetch(`/api/settings/provider-keys/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
     )
+  },
+
+  async remoteNodes(): Promise<RemoteNode[]> {
+    return (await json<{ nodes: RemoteNode[] }>(await fetch('/api/remote-nodes'))).nodes
+  },
+
+  async createRemoteNode(body: { name: string; base_url: string; token: string; slug?: string; enabled?: boolean }): Promise<RemoteNode> {
+    return (await json<{ node: RemoteNode }>(await fetch('/api/remote-nodes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }))).node
+  },
+
+  async updateRemoteNode(id: number, body: Partial<{ name: string; base_url: string; token: string; slug: string; enabled: boolean }>): Promise<RemoteNode> {
+    return (await json<{ node: RemoteNode }>(await fetch(`/api/remote-nodes/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }))).node
+  },
+
+  async deleteRemoteNode(id: number): Promise<void> {
+    await json<{ ok: boolean }>(await fetch(`/api/remote-nodes/${id}`, { method: 'DELETE' }))
   },
 
   async uploadChatAttachment(file: File): Promise<ChatAttachment> {
