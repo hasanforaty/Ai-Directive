@@ -4,7 +4,7 @@ from typing import AsyncIterator
 
 import litellm
 
-from .. import registry
+from .. import model_runtime
 from .base import ChatRequest, Pattern, StreamEvent
 
 # Keep LiteLLM quiet and predictable for a local app.
@@ -18,12 +18,11 @@ class SingleChatPattern(Pattern):
     description = "Stream a reply from one selected model."
 
     async def stream(self, req: ChatRequest) -> AsyncIterator[StreamEvent]:
-        params = registry.resolve(req.model_id)
         try:
-            response = await litellm.acompletion(
+            response = await model_runtime.acompletion(
+                req.model_id,
                 messages=req.messages,
                 stream=True,
-                **params,
             )
             async for chunk in response:
                 delta = chunk.choices[0].delta

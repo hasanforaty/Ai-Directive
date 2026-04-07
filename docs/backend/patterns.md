@@ -63,8 +63,8 @@ GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
 ## How to add a pattern
 1. New file `patterns/<id>.py` with a `Pattern` subclass; `stream()` yields
    `StreamEvent`s.
-2. Reuse `registry.resolve` for model calls and `structured.complete_json` if it
-   must return structured data.
+2. Reuse `model_runtime.acompletion` for direct model calls and
+   `structured.complete_json` if it must return structured data.
 3. Add it to `PATTERNS` in `__init__.py`.
 4. If it needs new request fields, extend `ChatBody` in `main.py` and pass them
    via `options`; persist results in `main.chat` if it's a chat-style turn.

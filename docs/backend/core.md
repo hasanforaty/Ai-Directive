@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py, grounding.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py, grounding.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -91,9 +91,11 @@ the database. `encrypt_secret` raises when the env key is missing, and
 The single source of truth for "what can I chat with" and how to call it.
 - `list_models()` — local (from Ollama) + **Ollama Cloud** (when the `ollama` key
   is set) + **OpenRouter** (when the `openrouter` key is set) + **AgentRouter**
-  (when the `agentrouter` key is set) + cloud catalog, each
+  (when the `agentrouter` key is set) + **reachable remote AI Directive nodes**
+  from `remote_nodes` + cloud catalog, each
   `{id,label,provider,type,available,chat}` plus optional cloud metadata such as
-  `free`, `paid`, `vision`, `tools`, `context_length`, and `upstream_provider`. Cloud catalog
+  `free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`, and
+  remote metadata (`remote`, `node_slug`, `node_name`, `node_model_id`). Cloud catalog
   entries are `available` only when their key is set. **Ollama Cloud** models
   (provider `ollama`, type `cloud`, id `ollamacloud/<name>`) are live-listed from
   `ollama.list_cloud_models` so they appear without `ollama signin` or a local
@@ -131,6 +133,20 @@ The single source of truth for "what can I chat with" and how to call it.
   `list_cloud_catalog()` returns **every available** cloud model (Ollama Cloud +
   OpenRouter + AgentRouter + keyed-provider catalog) with an `enabled` flag for
   the Models-page management view (`GET/PUT /api/models/cloud`).
+
+## model_runtime.py / remote_nodes.py — model execution
+`model_runtime.acompletion(model_id, messages, stream, **kwargs)` is the unified
+model-call entry point. Normal local/cloud ids resolve through `registry.resolve`
+and LiteLLM. Remote ids (`remote/<node_slug>/<node_model_id>`) are routed by
+`remote_nodes.py` to the configured node's `/api/node/complete` SSE endpoint.
+The helper returns the small subset of LiteLLM's response/chunk shape that the
+patterns, structured-output layer, workflow engine, and context summarizer use.
+
+`remote_nodes.list_models()` discovers enabled configured nodes, decrypts their
+stored token with `AI_DIRECTIVE_SECRETS_KEY`, calls `/api/node/models`, and
+rewrites returned node-local ids into `remote/<node>/<model>` rows. Offline or
+locked nodes are skipped from `/api/models`; the Settings registry still keeps
+their saved definitions.
 
 ## structured.py — the reliability core
 `complete_json(model_id, instruction, input_data, output_schema, max_retries=2,

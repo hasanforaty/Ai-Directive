@@ -18,10 +18,9 @@ import tempfile
 import time
 from pathlib import Path
 
-import litellm
 from jsonschema import validate
 
-from . import config, registry, sandbox, structured, tools
+from . import config, model_runtime, sandbox, structured, tools
 
 CODE_TIMEOUT = 30  # seconds a code step may run
 
@@ -108,9 +107,10 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
 
     async def ask(m: str) -> tuple[str, str]:
         try:
-            resp = await litellm.acompletion(
+            resp = await model_runtime.acompletion(
+                m,
                 messages=[{"role": "user", "content": structured.user_content(instruction + suffix, images)}],
-                stream=False, timeout=180, **registry.resolve(m),
+                stream=False, timeout=180,
             )
             return _short(m), (resp.choices[0].message.content or "").strip()
         except Exception as exc:
@@ -128,9 +128,10 @@ async def _run_council(cfg: dict, data, schema: dict | None) -> dict:
 
 async def _run_ai_text(cfg: dict, data, images) -> dict:
     """A model call that returns plain text as {"text": ...} (no JSON constraint)."""
-    resp = await litellm.acompletion(
+    resp = await model_runtime.acompletion(
+        cfg["model_id"],
         messages=[{"role": "user", "content": structured.user_content(cfg.get("instruction", ""), images)}],
-        stream=False, timeout=180, **registry.resolve(cfg["model_id"]),
+        stream=False, timeout=180,
     )
     return {"text": (resp.choices[0].message.content or "").strip()}
 
@@ -167,9 +168,10 @@ async def _run_loop(cfg: dict, data, schema: dict | None) -> dict:
             instr += f"\n\nA reviewer asked you to improve your previous answer:\n{feedback}\n\nProduce a better answer."
         if content_schema:
             return await structured.complete_json(model, instr, data, content_schema)
-        resp = await litellm.acompletion(
+        resp = await model_runtime.acompletion(
+            model,
             messages=[{"role": "user", "content": instr + (f"\n\nInput:\n{json.dumps(data, default=str)}" if data is not None else "")}],
-            stream=False, timeout=180, **registry.resolve(model),
+            stream=False, timeout=180,
         )
         return {"text": (resp.choices[0].message.content or "").strip()}
 
