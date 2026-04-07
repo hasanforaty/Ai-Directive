@@ -2,11 +2,11 @@
 
 Opt-in and non-fatal. When `LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY` resolve
 (env var or OS keychain), we register Langfuse as a LiteLLM success/failure
-callback. Because every model call in the app goes through `litellm.acompletion`
-— single chat, council, group, workflow steps, the agent's tool selection — one
-global callback traces them all (tokens, latency, cost) with NO per-call-site
-changes. When the keys are unset this is a no-op, so the local-first default is
-unchanged.
+callback. Normal local/cloud model calls route through LiteLLM via
+`model_runtime.acompletion`, so one global callback traces them all (tokens,
+latency, cost) with NO per-call-site changes. Remote AI Directive node calls use
+the node SSE protocol instead and are not Langfuse-traced by this callback. When
+the keys are unset this is a no-op, so the local-first default is unchanged.
 
 Self-host Langfuse (default host http://localhost:3000) or point `LANGFUSE_HOST`
 at Langfuse Cloud. See docs/backend/core.md.

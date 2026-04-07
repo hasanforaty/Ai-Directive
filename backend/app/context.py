@@ -13,7 +13,7 @@ of the window, so it stays cheap.
 
 import litellm
 
-from . import config, db, registry
+from . import config, db, model_runtime, registry, remote_nodes
 
 SUMMARY_SYSTEM = (
     "You compress conversation history. Given an existing running summary and new "
@@ -25,6 +25,8 @@ SUMMARY_RESERVE = 400  # tokens kept for the summary block when trimming
 
 
 def _lite_model(model_id: str) -> str:
+    if remote_nodes.is_remote_model_id(model_id):
+        model_id = remote_nodes.split_remote_model_id(model_id).model_id
     return registry.resolve(model_id).get("model", model_id)
 
 
@@ -37,6 +39,8 @@ def _count(model_id: str, messages: list[dict]) -> int:
 
 def context_window(model_id: str) -> int:
     """Effective input-token window for a model id."""
+    if remote_nodes.is_remote_model_id(model_id):
+        model_id = remote_nodes.split_remote_model_id(model_id).model_id
     if model_id.startswith("ollama/"):
         return config.OLLAMA_NUM_CTX
     try:
@@ -53,13 +57,13 @@ async def _summarize(model_id: str, prev_summary: str | None, new_msgs: list[dic
         f"New older messages to fold in:\n{convo}\n\nUpdated summary:"
     )
     try:
-        resp = await litellm.acompletion(
+        resp = await model_runtime.acompletion(
+            model_id,
             messages=[
                 {"role": "system", "content": SUMMARY_SYSTEM},
                 {"role": "user", "content": user},
             ],
             stream=False,
-            **registry.resolve(model_id),
         )
         return (resp.choices[0].message.content or "").strip() or (prev_summary or "")
     except Exception:

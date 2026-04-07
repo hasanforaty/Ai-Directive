@@ -12,9 +12,7 @@ plumbing.
 import asyncio
 from typing import AsyncIterator
 
-import litellm
-
-from .. import registry
+from .. import model_runtime
 from .base import ChatRequest, Pattern, StreamEvent
 
 JUDGE_SYSTEM = (
@@ -29,9 +27,8 @@ JUDGE_SYSTEM = (
 
 async def _run_member(model_id: str, messages: list[dict], queue: asyncio.Queue) -> None:
     """Stream one member's answer into the shared queue, tagged by model id."""
-    params = registry.resolve(model_id)
     try:
-        resp = await litellm.acompletion(messages=messages, stream=True, **params)
+        resp = await model_runtime.acompletion(model_id, messages=messages, stream=True)
         async for chunk in resp:
             piece = getattr(chunk.choices[0].delta, "content", None)
             if piece:
@@ -90,11 +87,8 @@ class CouncilPattern(Pattern):
 
         # --- judge synthesizes ---
         yield StreamEvent("status", source="judge", data={"phase": "judge"})
-        params = registry.resolve(judge)
         try:
-            resp = await litellm.acompletion(
-                messages=_build_judge_messages(req.messages, answers), stream=True, **params
-            )
+            resp = await model_runtime.acompletion(judge, messages=_build_judge_messages(req.messages, answers), stream=True)
             async for chunk in resp:
                 piece = getattr(chunk.choices[0].delta, "content", None)
                 if piece:

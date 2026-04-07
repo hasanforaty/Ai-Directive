@@ -22,10 +22,9 @@ import re
 from pathlib import Path
 
 import json_repair
-import litellm
 from jsonschema import ValidationError, validate
 
-from . import registry, security
+from . import model_runtime, security
 
 
 def image_to_url(src: str) -> str:
@@ -105,13 +104,13 @@ async def complete_json(
         user += "\n\nInput data:\n" + json.dumps(input_data, indent=2, default=str)
 
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user_content(user, images)}]
-    params = registry.resolve(model_id)
     last_err = "unknown error"
 
     for _ in range(max_retries + 1):
-        resp = await litellm.acompletion(
+        resp = await model_runtime.acompletion(
+            model_id,
             messages=messages, stream=False, response_format={"type": "json_object"},
-            timeout=180, **params,
+            timeout=180,
         )
         text = resp.choices[0].message.content or ""
         try:
@@ -197,9 +196,7 @@ async def decide(
     if history:
         user += "\n\n" + history + "\n\n" + security.CLOSING_REMINDER
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    params = registry.resolve(model_id)
-
-    resp = await litellm.acompletion(messages=messages, stream=False, timeout=180, **params)
+    resp = await model_runtime.acompletion(model_id, messages=messages, stream=False, timeout=180)
     text = resp.choices[0].message.content or ""
     thought, action = _parse_action(text, valid)
 

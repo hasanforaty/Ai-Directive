@@ -13,7 +13,7 @@ so the rest of the app never has to know provider-specific details.
 
 import json
 
-from . import config, db
+from . import config, db, remote_nodes
 from .providers import agentrouter, ollama, openrouter
 
 # Cloud models the user has deactivated (so they don't clutter the pickers) are
@@ -137,6 +137,7 @@ async def list_models() -> list[dict]:
     agentrouter_key = keys.get("agentrouter")
     if agentrouter_key:
         agentrouter_models = await agentrouter.list_models(agentrouter_key)
+    remote_models = await remote_nodes.list_models()
     # Any deactivated cloud model (Ollama Cloud OR a keyed provider's catalog
     # model) is hidden from the pickers — manage on the Models page.
     cloud = [
@@ -144,11 +145,13 @@ async def list_models() -> list[dict]:
         for m in (ollama_cloud + openrouter_models + agentrouter_models + _cloud_models())
         if cloud_model_enabled(m["id"], default=m.get("default_enabled", True))
     ]
-    return local + cloud
+    return local + cloud + remote_models
 
 
 def resolve(model_id: str) -> dict:
     """Map a model id to LiteLLM acompletion kwargs."""
+    if remote_nodes.is_remote_model_id(model_id):
+        raise ValueError("remote model ids are routed by model_runtime.acompletion")
     if model_id.startswith("ollamacloud/"):
         # Ollama Cloud via the OpenAI-compatible endpoint + the Ollama API key.
         name = model_id[len("ollamacloud/"):]

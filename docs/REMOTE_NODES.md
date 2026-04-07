@@ -7,10 +7,12 @@ last-verified: 2026-06-27
 
 # Remote AI Directive Nodes
 
-Status: phases 1-2 are implemented. An AI Directive app can now serve as a
+Status: phases 1-4 are implemented. An AI Directive app can now serve as a
 token-protected stateless node via `/api/node/health`, `/api/node/models`, and
 `/api/node/complete`, and a controller can store trusted node definitions via
-`/api/remote-nodes`. Model-hub routing and UI management remain planned.
+`/api/remote-nodes`. Reachable enabled nodes now appear in `/api/models` as
+`remote/<node_slug>/<node_model_id>` and model calls route through the node.
+Settings UI management remains planned.
 
 Goal: let one AI Directive app use models hosted by other trusted AI Directive
 apps on the LAN or a private network, without moving conversations, agent
@@ -200,7 +202,7 @@ listed files.
    `backend/app/config.py`, `docs/DATA_MODEL.md`, `docs/API.md`.
 4. **Model hub routing**: discover remote models and route
    `remote/<node>/<model>` through `registry.resolve` or a remote-completion
-   adapter.
+   adapter. **Done via `model_runtime.acompletion`.**
    Likely files: `backend/app/registry.py`, pattern/model-call helpers.
 5. **Settings UI**: add "Remote nodes" management under Settings with connect,
    test, enable/disable, token rotation, and last error state.

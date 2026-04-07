@@ -25,6 +25,11 @@ decides its own — see [agent.md](agent.md)).
 Images: `images_from` is a dot-path into the step input resolved by
 `_collect_images` → base64 data-URIs for vision models.
 
+Direct workflow model calls use `model_runtime.acompletion`, so `ai`, `council`,
+`loop`, and raw-text model steps can use normal local/cloud ids or remote ids of
+the form `remote/<node_slug>/<node_model_id>`. The controller still owns the run
+log, schema validation, tools, code execution, and cancellation state.
+
 ## Running (`run_workflow`)
 Runs steps in order, stops at the first error. Each log entry is
 `{label, type, input, output?, error?, status, started_at, duration}`; the

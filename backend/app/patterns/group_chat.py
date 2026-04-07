@@ -8,9 +8,7 @@ real discussion rather than parallel monologues.
 
 from typing import AsyncIterator
 
-import litellm
-
-from .. import context, registry
+from .. import context, model_runtime
 from .base import ChatRequest, Pattern, StreamEvent
 
 GROUP_SYSTEM = (
@@ -74,7 +72,7 @@ class GroupChatPattern(Pattern):
             ]
             reply = ""
             try:
-                resp = await litellm.acompletion(messages=messages, stream=True, **registry.resolve(pid))
+                resp = await model_runtime.acompletion(pid, messages=messages, stream=True)
                 async for chunk in resp:
                     piece = getattr(chunk.choices[0].delta, "content", None)
                     if piece:
