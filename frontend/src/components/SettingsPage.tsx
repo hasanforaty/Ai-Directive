@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, RemoteNode, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +60,10 @@ export function SettingsPage({ onSaved }: Props) {
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
   const [mcpTools, setMcpTools] = useState<ToolSpec[]>([])
   const [expandedMcp, setExpandedMcp] = useState<Record<string, boolean>>({})
+  const [remoteNodes, setRemoteNodes] = useState<RemoteNode[]>([])
+  const [remoteDraft, setRemoteDraft] = useState({ name: '', slug: '', base_url: '', token: '' })
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [savingRemote, setSavingRemote] = useState<string | null>(null)
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [savingHost, setSavingHost] = useState(false)
@@ -101,6 +105,17 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not load MCP servers', { description: (e as Error).message })
     } finally {
       setMcpLoading(false)
+    }
+  }
+
+  async function loadRemoteNodes() {
+    setRemoteLoading(true)
+    try {
+      setRemoteNodes(await api.remoteNodes())
+    } catch (e) {
+      toast.error('Could not load remote nodes', { description: (e as Error).message })
+    } finally {
+      setRemoteLoading(false)
     }
   }
 
@@ -245,6 +260,7 @@ export function SettingsPage({ onSaved }: Props) {
     const id = window.setTimeout(() => {
       void load()
       void loadMcp()
+      void loadRemoteNodes()
       void loadRoles()
       void loadSkills()
     }, 0)
@@ -323,6 +339,54 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error(`Could not update ${server.name}`, { description: (e as Error).message })
     } finally {
       setSavingMcp(null)
+    }
+  }
+
+  async function addRemoteNode() {
+    const name = remoteDraft.name.trim()
+    const base_url = remoteDraft.base_url.trim()
+    const token = remoteDraft.token.trim()
+    const slug = remoteDraft.slug.trim()
+    if (!name || !base_url || !token) return
+    setSavingRemote('new')
+    try {
+      const node = await api.createRemoteNode({ name, base_url, token, slug: slug || undefined, enabled: true })
+      setRemoteNodes((prev) => [...prev, node].sort((a, b) => a.name.localeCompare(b.name)))
+      setRemoteDraft({ name: '', slug: '', base_url: '', token: '' })
+      onSaved()
+      toast.success(`Added ${node.name}`, { description: 'Remote models will appear after the node is reachable.' })
+    } catch (e) {
+      toast.error('Could not add remote node', { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
+    }
+  }
+
+  async function toggleRemoteNode(node: RemoteNode, enabled: boolean) {
+    setSavingRemote(String(node.id))
+    try {
+      const updated = await api.updateRemoteNode(node.id, { enabled })
+      setRemoteNodes((prev) => prev.map((n) => n.id === updated.id ? updated : n))
+      onSaved()
+      toast.success(`${node.name} ${enabled ? 'enabled' : 'disabled'}`)
+    } catch (e) {
+      toast.error(`Could not update ${node.name}`, { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
+    }
+  }
+
+  async function removeRemoteNode(node: RemoteNode) {
+    setSavingRemote(String(node.id))
+    try {
+      await api.deleteRemoteNode(node.id)
+      setRemoteNodes((prev) => prev.filter((n) => n.id !== node.id))
+      onSaved()
+      toast.success(`Removed ${node.name}`)
+    } catch (e) {
+      toast.error(`Could not remove ${node.name}`, { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
     }
   }
 
@@ -468,6 +532,133 @@ export function SettingsPage({ onSaved }: Props) {
           </details>
         </section>
       </div>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <details className={drawerClass}>
+          <summary className={drawerSummaryClass}>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+            <Server className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">Remote AI Directive nodes</span>
+            <Badge variant="secondary" className="shrink-0">{remoteNodes.length} configured</Badge>
+          </summary>
+
+          <div className="space-y-4 border-t border-border p-3">
+            {!settings.secrets_key_configured && (
+              <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
+                <div className="flex gap-2">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <p>
+                    Set <code>{settings.secrets_key_env}</code> before adding remote nodes. Node tokens are encrypted with the same backend key.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-2 lg:grid-cols-[minmax(120px,0.8fr)_minmax(110px,0.7fr)_minmax(220px,1.2fr)_minmax(160px,1fr)_auto]">
+              <Input
+                value={remoteDraft.name}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, name: e.target.value }))}
+                placeholder="Node name"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Input
+                value={remoteDraft.slug}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, slug: e.target.value }))}
+                placeholder="slug"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Input
+                value={remoteDraft.base_url}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, base_url: e.target.value }))}
+                placeholder="http://192.168.1.50:8000"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Input
+                type="password"
+                value={remoteDraft.token}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, token: e.target.value }))}
+                placeholder="Node bearer token"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Button
+                className="gap-1.5"
+                disabled={
+                  !settings.secrets_key_configured ||
+                  savingRemote === 'new' ||
+                  !remoteDraft.name.trim() ||
+                  !remoteDraft.base_url.trim() ||
+                  !remoteDraft.token.trim()
+                }
+                onClick={() => void addRemoteNode()}
+              >
+                {savingRemote === 'new' ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                Add
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Enabled nodes are queried by the backend; reachable chat models appear as <code>remote/&lt;node&gt;/&lt;model&gt;</code>.
+              </p>
+              <Button variant="outline" size="sm" className="gap-1.5" disabled={remoteLoading} onClick={() => void loadRemoteNodes()}>
+                <RefreshCw className={cn('size-3.5', remoteLoading && 'animate-spin')} />
+                Refresh
+              </Button>
+            </div>
+
+            {remoteLoading && remoteNodes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Loading remote nodes…</p>
+            ) : remoteNodes.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border bg-secondary/20 p-4 text-sm text-muted-foreground">
+                No remote nodes configured.
+              </div>
+            ) : (
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {remoteNodes.map((node) => (
+                  <div key={node.id} className="rounded-lg border border-border bg-secondary/20 p-3">
+                    <div className="mb-3 flex items-start gap-2">
+                      {node.enabled ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-400" /> : <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium">{node.name}</div>
+                        <div className="truncate font-mono text-xs text-muted-foreground">{node.base_url}</div>
+                      </div>
+                      <Badge variant="outline" className={cn(
+                        node.enabled ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-border bg-secondary text-muted-foreground',
+                      )}>
+                        {node.enabled ? 'enabled' : 'disabled'}
+                      </Badge>
+                    </div>
+                    <div className="mb-3 flex flex-wrap gap-1">
+                      <Badge variant="secondary" className="font-mono text-[10px]">{node.slug}</Badge>
+                      <Badge variant="outline" className="text-[10px]">{node.token_configured ? 'token saved' : 'token missing'}</Badge>
+                      {node.last_status && <Badge variant="outline" className="text-[10px]">{node.last_status}</Badge>}
+                    </div>
+                    {node.last_error && <p className="mb-3 text-xs text-red-300">{node.last_error}</p>}
+                    <div className="flex items-center justify-between gap-2">
+                      <Switch
+                        checked={node.enabled}
+                        disabled={savingRemote === String(node.id)}
+                        aria-label={`Toggle ${node.name}`}
+                        onCheckedChange={(checked) => void toggleRemoteNode(node, checked)}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8 text-muted-foreground hover:text-destructive"
+                        disabled={savingRemote === String(node.id)}
+                        title="Remove remote node"
+                        onClick={() => void removeRemoteNode(node)}
+                      >
+                        {savingRemote === String(node.id) ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
+      </section>
 
       <section className="mt-4 rounded-xl border border-border bg-card p-4">
         <details className={drawerClass}>
