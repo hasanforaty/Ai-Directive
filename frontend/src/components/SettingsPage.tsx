@@ -65,6 +65,7 @@ export function SettingsPage({ onSaved }: Props) {
   const [expandedMcp, setExpandedMcp] = useState<Record<string, boolean>>({})
   const [remoteNodes, setRemoteNodes] = useState<RemoteNode[]>([])
   const [remoteDraft, setRemoteDraft] = useState({ name: '', slug: '', base_url: '', token: '' })
+  const [remoteTokenDrafts, setRemoteTokenDrafts] = useState<Record<number, string>>({})
   const [remoteLoading, setRemoteLoading] = useState(false)
   const [savingRemote, setSavingRemote] = useState<string | null>(null)
   const [host, setHost] = useState('')
@@ -411,6 +412,23 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
+  async function rotateRemoteNodeToken(node: RemoteNode) {
+    const token = remoteTokenDrafts[node.id]?.trim()
+    if (!token) return
+    setSavingRemote(`token-${node.id}`)
+    try {
+      const updated = await api.updateRemoteNode(node.id, { token })
+      setRemoteNodes((prev) => prev.map((n) => n.id === updated.id ? updated : n))
+      setRemoteTokenDrafts((prev) => ({ ...prev, [node.id]: '' }))
+      onSaved()
+      toast.success(`${node.name} token updated`)
+    } catch (e) {
+      toast.error(`Could not update ${node.name} token`, { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
+    }
+  }
+
   const mcpToolNames = (server: string) =>
     mcpTools.filter((t) => t.source === 'mcp' && t.server === server).map((t) => t.name)
 
@@ -693,6 +711,25 @@ export function SettingsPage({ onSaved }: Props) {
                       {node.last_status && <Badge variant="outline" className="text-[10px]">{node.last_status}</Badge>}
                     </div>
                     {node.last_error && <p className="mb-3 text-xs text-red-300">{node.last_error}</p>}
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      <Input
+                        type="password"
+                        value={remoteTokenDrafts[node.id] ?? ''}
+                        onChange={(e) => setRemoteTokenDrafts((prev) => ({ ...prev, [node.id]: e.target.value }))}
+                        placeholder="Paste replacement token"
+                        className="h-8 min-w-[180px] flex-1 text-xs"
+                        disabled={savingRemote === `token-${node.id}`}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8"
+                        disabled={savingRemote === `token-${node.id}` || !remoteTokenDrafts[node.id]?.trim()}
+                        onClick={() => void rotateRemoteNodeToken(node)}
+                      >
+                        {savingRemote === `token-${node.id}` ? 'Saving…' : 'Rotate token'}
+                      </Button>
+                    </div>
                     <div className="flex items-center justify-between gap-2">
                       <Switch
                         checked={node.enabled}
