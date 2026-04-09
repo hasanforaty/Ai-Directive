@@ -52,8 +52,7 @@ async def test_decide_spotlights_history_and_adds_directive(monkeypatch):
         captured["arg_instruction"] = instruction
         return {"answer": "done"}
 
-    monkeypatch.setattr(structured.litellm, "acompletion", fake_acompletion)
-    monkeypatch.setattr(structured.registry, "resolve", lambda m: {"model": m})
+    monkeypatch.setattr(structured.model_runtime, "acompletion", fake_acompletion)
     monkeypatch.setattr(structured, "complete_json", fake_complete_json)
 
     schemas = {"finish": {"type": "object", "properties": {"answer": {"type": "string"}},
