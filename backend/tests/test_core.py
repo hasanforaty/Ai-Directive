@@ -101,7 +101,7 @@ async def test_decide_reasons_then_fills_args(monkeypatch):
         "list_dir": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
     }
 
-    class _Msg:  # minimal litellm response stub
+    class _Msg:  # minimal model_runtime response stub
         content = "I'll list the directory.\nAction: list_dir"
     class _Resp:
         choices = [type("C", (), {"message": _Msg()})()]
@@ -113,8 +113,7 @@ async def test_decide_reasons_then_fills_args(monkeypatch):
         assert schema is schemas["list_dir"]              # only the chosen tool's schema
         return {"path": "."}
 
-    monkeypatch.setattr(structured.litellm, "acompletion", fake_acompletion)
-    monkeypatch.setattr(structured.registry, "resolve", lambda m: {"model": m})
+    monkeypatch.setattr(structured.model_runtime, "acompletion", fake_acompletion)
     monkeypatch.setattr(structured, "complete_json", fake_complete_json)
 
     decision = await structured.decide("ollama/dummy", "do it", [], schemas)
