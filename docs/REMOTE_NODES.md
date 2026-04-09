@@ -205,8 +205,7 @@ listed files.
    adapter. **Done via `model_runtime.acompletion`.**
    Likely files: `backend/app/registry.py`, pattern/model-call helpers.
 5. **Settings UI**: add "Remote nodes" management under Settings with connect,
-   test, enable/disable, token rotation, and last error state. **Done except
-   token rotation UI.**
+   test, enable/disable, token rotation, and last error state. **Done.**
    Likely files: `frontend/src/api.ts`, `frontend/src/types.ts`,
    `frontend/src/components/SettingsPage.tsx`.
 6. **CLI smoke coverage**: add unit coverage that model resolution accepts
