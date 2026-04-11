@@ -55,6 +55,31 @@ app.add_middleware(
 )
 
 
+RESPONSE_PROFILE_KEY = "response_profile"
+RESPONSE_PROFILES = {"balanced", "concise"}
+CONCISE_SYSTEM_MESSAGE = (
+    "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
+    "Keep necessary caveats, code, commands, and exact identifiers. Prefer compact bullets when useful."
+)
+
+
+def _response_profile() -> str:
+    profile = db.get_setting(RESPONSE_PROFILE_KEY, "balanced") or "balanced"
+    return profile if profile in RESPONSE_PROFILES else "balanced"
+
+
+def _validate_response_profile(profile: str) -> str:
+    if profile not in RESPONSE_PROFILES:
+        raise HTTPException(400, "response_profile must be 'balanced' or 'concise'")
+    return profile
+
+
+def _apply_response_profile(messages: list[dict]) -> list[dict]:
+    if _response_profile() != "concise":
+        return messages
+    return [{"role": "system", "content": CONCISE_SYSTEM_MESSAGE}, *messages]
+
+
 @app.on_event("startup")
 async def _startup() -> None:
     db.init_db()
@@ -75,7 +100,8 @@ class CreateConversation(BaseModel):
 
 
 class UpdateSettings(BaseModel):
-    ollama_host: str
+    ollama_host: str | None = None
+    response_profile: str | None = None
 
 
 class ProviderKeyBody(BaseModel):
@@ -1205,7 +1231,7 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     if pattern is None:
         raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
     req = ChatRequest(
-        messages=body.messages,
+        messages=_apply_response_profile(body.messages),
         model_id=body.model_id,
         options={"members": body.members, "judge": body.judge,
                  "participants": body.participants},
@@ -1227,6 +1253,7 @@ async def get_settings() -> dict:
     return {
         "ollama_host": ollama.ollama_host(),
         "ollama_reachable": await ollama.is_reachable(),
+        "response_profile": _response_profile(),
         "providers": config.provider_key_status(),
         "secrets_key_configured": secret_store.key_configured(),
         "secrets_key_env": secret_store.SECRETS_KEY_ENV,
@@ -1253,7 +1280,10 @@ def _validate_ollama_host(raw: str) -> str:
 
 @app.put("/api/settings")
 async def update_settings(body: UpdateSettings) -> dict:
-    db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
+    if body.ollama_host is not None:
+        db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
+    if body.response_profile is not None:
+        db.set_setting(RESPONSE_PROFILE_KEY, _validate_response_profile(body.response_profile))
     return await get_settings()
 
 
@@ -1720,12 +1750,14 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
+        history = _apply_response_profile(history)
         req = ChatRequest(messages=history, model_id=body.model_id,
                           options={"members": body.members, "judge": body.judge})
     else:
         history = await context.build(body.conversation_id, body.model_id)
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
+        history = _apply_response_profile(history)
         req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:

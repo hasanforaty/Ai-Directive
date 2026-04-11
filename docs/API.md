@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # HTTP / SSE API
@@ -40,7 +40,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/mcp/catalog` | curated "recommended" MCP servers for one-click add, each with `installed` state |
 | POST | `/api/mcp/install` | `{key, env?}` adds a catalog server to the config (400 if a required env value is missing), resyncs → `{servers,total_tools}` |
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
-| GET | `/api/settings` · PUT | view settings / set the Ollama host |
+| GET | `/api/settings` · PUT | view settings / set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
 | GET | `/api/remote-nodes` | list configured trusted AI Directive nodes; token ciphertext is never returned |
 | POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?}` validates URL/slug, encrypts token, and stores a controller-side node definition |
