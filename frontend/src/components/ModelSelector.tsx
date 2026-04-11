@@ -8,19 +8,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { capabilityLabels, providerLabel, routeDetail, routeLabel, shortModelId } from '@/lib/modelDisplay'
 
 type TypeFilter = 'all' | 'local' | 'cloud'
-
-function shortId(id: string) {
-  return id.split('/').pop()?.split(':')[0] ?? id
-}
-
-function providerLabel(provider: string) {
-  if (provider === 'ollama') return 'Ollama'
-  if (provider === 'openrouter') return 'OpenRouter'
-  if (provider === 'agentrouter') return 'AgentRouter'
-  return provider.charAt(0).toUpperCase() + provider.slice(1)
-}
 
 function selectableModels(models: Model[]) {
   return models.filter((m) => m.chat !== false)
@@ -31,7 +21,7 @@ function filteredModels(models: Model[], query: string, typeFilter: TypeFilter) 
   return selectableModels(models).filter((m) => {
     if (typeFilter !== 'all' && m.type !== typeFilter) return false
     if (!q) return true
-    return `${m.label} ${m.id} ${m.provider} ${m.type}`.toLowerCase().includes(q)
+    return `${m.label} ${m.id} ${m.provider} ${m.type} ${routeDetail(m)} ${m.upstream_provider ?? ''} ${m.node_name ?? ''}`.toLowerCase().includes(q)
   })
 }
 
@@ -119,7 +109,13 @@ function ModelRow({
           {model.label}{disabled ? ' — add API key' : ''}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {providerLabel(model.provider)} · {shortId(model.id)}
+          {routeDetail(model)}
+        </span>
+        <span className="mt-1 flex flex-wrap gap-1">
+          <Badge variant="secondary" className="h-5 rounded-full px-1.5 text-[10px] font-medium">{routeLabel(model)}</Badge>
+          {capabilityLabels(model).slice(0, 3).map((label) => (
+            <Badge key={label} variant="outline" className="h-5 rounded-full px-1.5 text-[10px] font-medium">{label}</Badge>
+          ))}
         </span>
       </span>
       {multi && selected && (
@@ -278,7 +274,7 @@ export function ModelSelector({
             </span>
             {current && (
               <span className="block truncate text-xs text-muted-foreground">
-                {providerLabel(current.provider)} · {shortId(current.id)}
+                {routeDetail(current)}
               </span>
             )}
           </span>
@@ -304,4 +300,4 @@ export function ModelMultiList({
   return <ModelList models={models} selected={selected} onSelect={onToggle} multi />
 }
 
-export { shortId as shortModelId }
+export { shortModelId }

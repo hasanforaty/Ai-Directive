@@ -24,6 +24,7 @@ async def test_agentrouter_curated_catalog_requires_key_and_defaults_off():
     assert "agentrouter/gpt-5" in ids
     assert "agentrouter/claude-sonnet-4-5-20250929" in ids
     assert all(m["provider"] == "agentrouter" for m in models)
+    assert {m["upstream_provider"] for m in models} >= {"openai", "anthropic"}
     assert all(m["paid"] is True and m["free"] is False for m in models)
     assert all(m["default_enabled"] is False for m in models)
 

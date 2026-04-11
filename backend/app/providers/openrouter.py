@@ -48,6 +48,7 @@ def normalize_model(raw: dict) -> dict | None:
     vision = "image" in input_modalities
     tools = "tools" in supported or "tool_choice" in supported
     name = raw.get("name") if isinstance(raw.get("name"), str) else model_id
+    upstream_provider = model_id.split("/", 1)[0] if "/" in model_id else None
     return {
         "id": f"openrouter/{model_id}",
         "label": name,
@@ -63,6 +64,7 @@ def normalize_model(raw: dict) -> dict | None:
         "input_modalities": input_modalities,
         "output_modalities": output_modalities,
         "pricing": raw.get("pricing") or {},
+        "upstream_provider": upstream_provider,
         # Free text models are a good default. Paid and non-text-first models must
         # be activated explicitly from the Cloud tab.
         "default_enabled": free and not vision,

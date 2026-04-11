@@ -37,6 +37,7 @@ def test_normalize_free_text_model_defaults_on():
     assert model is not None
     assert model["id"] == "openrouter/meta-llama/llama-3.1-8b-instruct:free"
     assert model["provider"] == "openrouter"
+    assert model["upstream_provider"] == "meta-llama"
     assert model["free"] is True
     assert model["paid"] is False
     assert model["tools"] is True
