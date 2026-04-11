@@ -80,6 +80,47 @@ def _apply_response_profile(messages: list[dict]) -> list[dict]:
     return [{"role": "system", "content": CONCISE_SYSTEM_MESSAGE}, *messages]
 
 
+def _text_len(value) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_text_len(item.get("text") or item.get("content") or "") for item in value if isinstance(item, dict))
+    return len(str(value or ""))
+
+
+def _estimate_tokens_from_chars(chars: int) -> int:
+    return max(1, chars // 4 + (1 if chars % 4 else 0))
+
+
+def _estimate_messages_tokens(messages: list[dict]) -> int:
+    return _estimate_tokens_from_chars(sum(_text_len(m.get("content")) for m in messages))
+
+
+def _usage_snapshot(*, req: ChatRequest, output_by_source: dict[str, str], started_at: float) -> dict:
+    input_tokens = _estimate_messages_tokens(req.messages)
+    transcript = req.options.get("transcript")
+    if transcript:
+        input_tokens += _estimate_tokens_from_chars(
+            sum(len(f"{m.get('speaker', '')}: {m.get('content', '')}") for m in transcript)
+        )
+    outputs = {
+        source: {
+            "output_tokens_est": _estimate_tokens_from_chars(len(text)),
+            "chars": len(text),
+        }
+        for source, text in output_by_source.items()
+        if text
+    }
+    return {
+        "input_tokens_est": input_tokens,
+        "output_tokens_est": sum(item["output_tokens_est"] for item in outputs.values()),
+        "total_tokens_est": input_tokens + sum(item["output_tokens_est"] for item in outputs.values()),
+        "duration_ms": max(0, round((time.perf_counter() - started_at) * 1000)),
+        "sources": outputs,
+        "estimated": True,
+    }
+
+
 @app.on_event("startup")
 async def _startup() -> None:
     db.init_db()
@@ -338,8 +379,14 @@ async def node_complete(request: Request, body: NodeCompleteBody) -> StreamingRe
     req = ChatRequest(messages=body.messages, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
+        started_at = time.perf_counter()
+        by_source: dict[str, str] = {}
         async for ev in pattern.stream(req):
+            if ev.type == "token":
+                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
     return StreamingResponse(
         event_stream(),
@@ -1238,8 +1285,14 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     )
 
     async def event_stream() -> AsyncIterator[str]:
+        started_at = time.perf_counter()
+        by_source: dict[str, str] = {}
         async for ev in pattern.stream(req):
+            if ev.type == "token":
+                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
     return StreamingResponse(
         event_stream(),
@@ -1761,6 +1814,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
+        started_at = time.perf_counter()
         # Tell the UI what we retrieved (so it can show the sources) before tokens.
         if ground_sources:
             yield _sse({"type": "status", "source": "grounding", "text": "",
@@ -1778,12 +1832,16 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             if await request.is_disconnected():
                 return
 
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
+
         # Group chat: persist each AI's turn as its own message, in order.
         if body.pattern_id == "group_chat" and body.participants:
             for pid in body.participants:
                 text = by_source.get(pid, "")
                 if text:
-                    db.add_message(body.conversation_id, "assistant", text, pid)
+                    per_source_usage = {**usage, "sources": {pid: usage["sources"].get(pid, {})}}
+                    db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps({"usage": per_source_usage}))
             return
 
         # Persist the canonical answer: the judge's for council, else the lone source.
@@ -1805,6 +1863,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             }
         if ground_sources:
             meta_obj["sources"] = ground_sources
+        meta_obj["usage"] = usage
         meta = json.dumps(meta_obj) if meta_obj else None
         if final:
             db.add_message(body.conversation_id, "assistant", final, final_model, meta=meta)

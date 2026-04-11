@@ -22,7 +22,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate any cloud model (deactivated → out of the pickers) |
 | GET | `/api/node/health` | bearer-token protected remote-node liveness: `{ok,node:{id,name,version,protocol_version},time}`; 503 until `AIDIR_NODE_TOKEN` is configured |
 | GET | `/api/node/models` | bearer-token protected list of chat-capable node-local models; excludes unavailable, embedding-only, and already-remote ids |
-| POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...` |
+| POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...`; emits the same final usage status frame as `/api/complete` |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |
@@ -93,7 +93,10 @@ judge?, participants?, attachments?}` where `attachments` is a list of uploaded
 attachment ids from `/api/chat/attachments`. Text-like attachments, PDFs, DOCX,
 and XLSX files are extracted into the current user turn; image attachments are
 sent as multimodal image parts to models/providers that support them. The event
-stream carries `{type, source, text, data}` per `StreamEvent`.
+stream carries `{type, source, text, data}` per `StreamEvent`; after a completed
+turn it emits `status {phase:"usage", usage:{input_tokens_est,
+output_tokens_est,total_tokens_est,duration_ms,sources,estimated:true}}`. Chat
+persists the same usage object in assistant message metadata.
 
 ## Workflows
 | Method | Path | Purpose |

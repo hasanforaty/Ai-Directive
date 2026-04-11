@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # aidir CLI
@@ -25,7 +25,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`render.py`** — `render_stream(events, pattern)` drives a `rich.Live`: single
   chat is one streaming `Markdown`; **council** and **group** render each speaker's
   answer in its own colored `Panel` (council adds a judge below) — the per-`source`
-  attribution the backend emits. Returns `(final_text, canceled)`.
+  attribution the backend emits. It prints the backend's final estimated usage
+  event (`~tokens`, input/output, duration) after successful streams. Returns
+  `(final_text, canceled)`.
 - **`commands.py`** — the `Session` dataclass + slash-command dispatch
   (`handle_command`), `@file` expansion (`expand_files`), and questionary-backed
   pickers (`configure_panel`, `configure_tools`, model select). Kept free of
@@ -44,7 +46,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 ## Commands (`cli/aidir/main.py`)
 - **`aidir`** (no args) / **`aidir chat`** — the interactive REPL.
 - **`aidir models`** — list available models (`GET /api/models`).
-- **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams.
+- **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
+  and prints the estimated token/duration usage line returned by `/api/complete`.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
   (`parse_edits`), shown as colored diffs (`show_diff`), applied atomically
   (`apply_edit`) after a **git checkpoint** (`git_checkpoint`). Safe-by-default.

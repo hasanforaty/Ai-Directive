@@ -83,6 +83,7 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
                       if council else None)
     final_source = "judge" if council else model_id
     by_source: dict[str, str] = {}
+    usage: dict | None = None
     try:
         for ev in backend.stream_events(messages, model_id, pattern, mem,
                                         judge or (model_id if council else None)):
@@ -90,8 +91,11 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
                 by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
                 if live and ev["source"] == final_source:
                     sys.stdout.write(ev["text"]); sys.stdout.flush()
-            elif ev["type"] == "status" and council and live:
-                if (ev.get("data") or {}).get("phase") == "judge":
+            elif ev["type"] == "status":
+                data = ev.get("data") or {}
+                if data.get("phase") == "usage":
+                    usage = data.get("usage")
+                elif council and live and data.get("phase") == "judge":
                     sys.stdout.write("\n\n— judge —\n"); sys.stdout.flush()
             elif ev["type"] == "error":
                 console.print(f"\n[red]error ({ev['source']}):[/] {ev['text']}")
@@ -100,6 +104,12 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
         raise typer.Exit(1)
     if live:
         sys.stdout.write("\n")
+        if usage:
+            console.print(
+                f"[dim]~{usage.get('total_tokens_est')} tokens "
+                f"(in {usage.get('input_tokens_est')} · out {usage.get('output_tokens_est')}) "
+                f"· {usage.get('duration_ms')}ms[/]"
+            )
     return by_source.get(final_source) or next(iter(by_source.values()), "")
 
 

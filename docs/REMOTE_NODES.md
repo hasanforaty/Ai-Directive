@@ -2,7 +2,7 @@
 covers: planned remote AI Directive node architecture, future backend/frontend/CLI work
 directive: Update this design before implementing remote-node code or changing
            remote-node phase boundaries.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # Remote AI Directive Nodes
@@ -60,7 +60,9 @@ routes return 503 before exposing model metadata.
 
 `/api/node/complete` always uses the node's `single_chat` pattern with empty
 pattern options. It rejects `remote/...` model ids so a node cannot recursively
-route through another remote node.
+route through another remote node. Successful streams include a final
+`status {phase:"usage"}` frame with estimated token/duration telemetry for the
+controller and CLI.
 
 `/api/node/models` response shape should normalize into the existing `Model`
 shape:
