@@ -374,12 +374,12 @@ export const api = {
     return json<Settings>(await fetch('/api/settings'))
   },
 
-  async updateSettings(ollama_host: string): Promise<Settings> {
+  async updateSettings(ollama_host: string, response_profile?: Settings['response_profile']): Promise<Settings> {
     return json<Settings>(
       await fetch('/api/settings', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ollama_host }),
+        body: JSON.stringify({ ollama_host, ...(response_profile ? { response_profile } : {}) }),
       }),
     )
   },

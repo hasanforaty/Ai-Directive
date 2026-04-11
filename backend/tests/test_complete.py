@@ -30,3 +30,33 @@ def test_complete_threads_participants_into_options(monkeypatch):
 
     assert captured.get("participants") == ["ollama/a", "ollama/b"]   # threaded through
     assert captured.get("members") is None                           # council fields untouched
+
+
+def test_complete_applies_concise_response_profile(monkeypatch):
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _Ev()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    monkeypatch.setattr(main, "_response_profile", lambda: "concise")
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "explain this"}],
+            "model_id": "ollama/x",
+            "pattern_id": "single_chat",
+        })
+        assert resp.status_code == 200
+
+    assert captured["messages"][0]["role"] == "system"
+    assert "concise" in captured["messages"][0]["content"].lower()
+    assert captured["messages"][1] == {"role": "user", "content": "explain this"}
+
+
+def test_settings_rejects_unknown_response_profile():
+    with TestClient(main.app) as client:
+        resp = client.put("/api/settings", json={"response_profile": "verbose"})
+        assert resp.status_code == 400
+        assert "response_profile" in resp.text

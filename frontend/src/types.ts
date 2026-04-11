@@ -88,6 +88,7 @@ export interface StreamEvent {
 export interface Settings {
   ollama_host: string
   ollama_reachable: boolean
+  response_profile: 'balanced' | 'concise'
   providers: Record<string, ProviderKeyStatus>
   secrets_key_configured: boolean
   secrets_key_env: string

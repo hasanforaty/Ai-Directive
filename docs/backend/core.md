@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # Backend core modules
@@ -29,6 +29,10 @@ LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
 known providers, require a non-empty key, and encrypt before writing to SQLite.
+The app-level `response_profile` setting is stored in SQLite settings:
+`balanced` is the default, while `concise` prepends a small system message to
+normal chat and stateless `/api/complete` requests so user-facing completions can
+avoid filler without changing structured workflow/agent JSON prompts.
 Remote-node serving routes under `/api/node/*` are backend-to-backend only:
 they require `Authorization: Bearer <AIDIR_NODE_TOKEN>`, expose node health and
 chat-capable node-local models, and run stateless `single_chat` completion with

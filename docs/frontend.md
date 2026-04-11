@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # Frontend
@@ -79,7 +79,7 @@ in `index.css`.
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, searchable grouped `ModelSelector`, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
-| `SettingsPage` | full settings workspace with an internal section rail (Models & keys, Remote nodes, GitHub import, Agent roles, Agent skills, MCP servers) so only one settings area is shown at a time. It covers Ollama host, encrypted cloud API-key management, remote AI Directive nodes (add URL/token, rotate token, check reachability/model count, enable/disable, delete), GitHub role/skill imports, installed/catalog roles, installed/catalog skills, and MCP server/catalog management; key/token values are write-only and never echoed back |
+| `SettingsPage` | full settings workspace with an internal section rail (Models & keys, Remote nodes, GitHub import, Agent roles, Agent skills, MCP servers) so only one settings area is shown at a time. It covers Ollama host, response profile (`balanced`/`concise` for chat + CLI-style completions), encrypted cloud API-key management, remote AI Directive nodes (add URL/token, rotate token, check reachability/model count, enable/disable, delete), GitHub role/skill imports, installed/catalog roles, installed/catalog skills, and MCP server/catalog management; key/token values are write-only and never echoed back |
 | `RagPage` | the "Knowledge" page (`/api/rag/*` via `api.ragDocuments/ragIngest/ragSearch/ragDelete`): ingest a document from pasted text or a URL, list documents with chunk/dim counts (ingestion observability), delete, and a retrieval test box showing matched passages with their source + score (citations). The same corpus is reachable by agents via the `rag_search` tool |
 | `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |
 

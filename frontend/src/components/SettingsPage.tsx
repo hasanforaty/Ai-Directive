@@ -71,6 +71,7 @@ export function SettingsPage({ onSaved }: Props) {
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [savingHost, setSavingHost] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
   const [savingProvider, setSavingProvider] = useState<string | null>(null)
   const [mcpLoading, setMcpLoading] = useState(false)
   const [refreshingMcp, setRefreshingMcp] = useState(false)
@@ -284,6 +285,19 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not save Ollama host', { description: (e as Error).message })
     } finally {
       setSavingHost(false)
+    }
+  }
+
+  async function saveResponseProfile(profile: Settings['response_profile']) {
+    setSavingProfile(true)
+    try {
+      const updated = await api.updateSettings(host.trim(), profile)
+      setSettings(updated)
+      toast.success('Response profile saved')
+    } catch (e) {
+      toast.error('Could not save response profile', { description: (e as Error).message })
+    } finally {
+      setSavingProfile(false)
     }
   }
 
@@ -516,6 +530,34 @@ export function SettingsPage({ onSaved }: Props) {
           </div>
           <div className="mt-4 flex justify-end">
             <Button onClick={saveHost} disabled={savingHost || !host.trim()}>{savingHost ? 'Saving…' : 'Save Ollama host'}</Button>
+          </div>
+
+          <div className="mt-5 border-t border-border pt-4">
+            <div className="mb-2">
+              <Label>Response profile</Label>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Concise adds a short system instruction to chat and CLI completions to reduce unnecessary tokens.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 rounded-lg border border-border bg-secondary/20 p-1">
+              {(['balanced', 'concise'] as Settings['response_profile'][]).map((profile) => {
+                const active = settings.response_profile === profile
+                return (
+                  <button
+                    key={profile}
+                    type="button"
+                    className={cn(
+                      'rounded-md px-3 py-2 text-sm font-medium capitalize transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                      active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+                    )}
+                    disabled={savingProfile || active || !host.trim()}
+                    onClick={() => void saveResponseProfile(profile)}
+                  >
+                    {savingProfile && !active ? 'Saving…' : profile}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </section>
 
