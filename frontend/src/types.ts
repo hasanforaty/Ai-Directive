@@ -57,6 +57,15 @@ export interface GroundingSource {
   score?: number
 }
 
+export interface UsageTelemetry {
+  input_tokens_est: number
+  output_tokens_est: number
+  total_tokens_est: number
+  duration_ms: number
+  estimated: boolean
+  sources?: Record<string, { output_tokens_est?: number; chars?: number }>
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
@@ -66,6 +75,7 @@ export interface Message {
   council?: CouncilState
   // grounding sources (docs/web) retrieved for this answer, if any
   sources?: GroundingSource[]
+  usage?: UsageTelemetry
   // transient: a group-chat participant that hasn't produced tokens yet
   pending?: boolean
 }

@@ -15,6 +15,14 @@ def _auth(token: str = "node-token") -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _sse_events(text: str) -> list[dict]:
+    return [
+        json.loads(frame.removeprefix("data: "))
+        for frame in text.strip().split("\n\n")
+        if frame.startswith("data: ")
+    ]
+
+
 def test_node_routes_require_configured_token(monkeypatch):
     monkeypatch.setattr(config, "NODE_TOKEN", "")
     with TestClient(main.app) as client:
@@ -100,11 +108,13 @@ def test_node_complete_streams_single_chat_without_options(monkeypatch):
             "/api/node/complete",
             headers=_auth(),
             json={"messages": [{"role": "user", "content": "hi"}], "model_id": "ollama/qwen"},
-        )
+    )
 
     assert resp.status_code == 200
-    payload = resp.text.removeprefix("data: ").strip()
-    assert json.loads(payload) == {"type": "token", "source": "ollama/x", "text": "hello", "data": {"n": 1}}
+    events = _sse_events(resp.text)
+    assert events[0] == {"type": "token", "source": "ollama/x", "text": "hello", "data": {"n": 1}}
+    assert events[1]["type"] == "status"
+    assert events[1]["data"]["phase"] == "usage"
     assert captured == {
         "messages": [{"role": "user", "content": "hi"}],
         "model_id": "ollama/qwen",

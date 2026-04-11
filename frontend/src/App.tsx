@@ -140,6 +140,22 @@ export default function App() {
         setActive({ ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] })
       render()
       onEvent = (ev) => {
+        if (ev.type === 'status' && ev.data?.phase === 'usage') {
+          const usage = ev.data.usage as Message['usage']
+          Object.entries(aiMsgs).forEach(([source, msg]) => {
+            const sourceUsage = usage?.sources?.[source]
+            if (sourceUsage && usage) {
+              msg.usage = {
+                ...usage,
+                output_tokens_est: sourceUsage.output_tokens_est ?? usage.output_tokens_est,
+                total_tokens_est: usage.input_tokens_est + (sourceUsage.output_tokens_est ?? 0),
+                sources: { [source]: sourceUsage },
+              }
+            }
+          })
+          render()
+          return
+        }
         if (ev.type !== 'token' && ev.type !== 'error') return
         if (!aiMsgs[ev.source]) { aiMsgs[ev.source] = { role: 'assistant', content: '', model_id: ev.source }; order.push(ev.source) }
         aiMsgs[ev.source].pending = false
@@ -156,6 +172,8 @@ export default function App() {
       onEvent = (ev) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
           assistant.sources = ev.data.sources as Message['sources']
+        } else if (ev.type === 'status' && ev.data?.phase === 'usage') {
+          assistant.usage = ev.data.usage as Message['usage']
         } else if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
         else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }

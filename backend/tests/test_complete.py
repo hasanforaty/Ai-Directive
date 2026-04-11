@@ -9,6 +9,10 @@ class _Ev:
     type, source, text, data = "done", "x", "", {}
 
 
+class _TokenEv:
+    type, source, text, data = "token", "x", "hello", {}
+
+
 def test_complete_threads_participants_into_options(monkeypatch):
     captured: dict = {}
 
@@ -60,3 +64,22 @@ def test_settings_rejects_unknown_response_profile():
         resp = client.put("/api/settings", json={"response_profile": "verbose"})
         assert resp.status_code == 400
         assert "response_profile" in resp.text
+
+
+def test_complete_emits_usage_status(monkeypatch):
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _Ev()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "hello"}],
+            "model_id": "ollama/x",
+            "pattern_id": "single_chat",
+        })
+        assert resp.status_code == 200
+
+    assert '"phase": "usage"' in resp.text
+    assert '"total_tokens_est"' in resp.text

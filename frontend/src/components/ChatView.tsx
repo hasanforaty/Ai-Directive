@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
-import type { ChatAttachment, Conversation, GroundingSource, Message } from '../types'
+import type { ChatAttachment, Conversation, GroundingSource, Message, UsageTelemetry } from '../types'
 import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
@@ -104,6 +104,24 @@ function SourcesStrip({ sources }: { sources?: GroundingSource[] }) {
   )
 }
 
+function UsageStrip({ usage }: { usage?: UsageTelemetry }) {
+  if (!usage) return null
+  const seconds = usage.duration_ms >= 1000
+    ? `${(usage.duration_ms / 1000).toFixed(1)}s`
+    : `${usage.duration_ms}ms`
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5" title="Estimated from streamed text when provider usage is unavailable.">
+        ~{usage.total_tokens_est} tokens
+      </span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">
+        in {usage.input_tokens_est} · out {usage.output_tokens_est}
+      </span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{seconds}</span>
+    </div>
+  )
+}
+
 function buildItems(messages: Message[]): MessageItem[] {
   const items: MessageItem[] = []
   let i = 0
@@ -158,6 +176,7 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
         <div className={cn('leading-relaxed', compact && 'text-sm')}>
           {renderBody(m.role, m.model_id, m.content, active, Boolean(m.pending))}
         </div>
+        <UsageStrip usage={m.usage} />
       </div>
     )
   }
@@ -382,6 +401,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
                 </div>
               )}
               <SourcesStrip sources={m.sources} />
+              <UsageStrip usage={m.usage} />
             </div>
           )
         })}

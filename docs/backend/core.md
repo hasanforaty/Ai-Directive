@@ -20,6 +20,10 @@ Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 after each streamed event: if the client closed the tab it stops pulling the
 pattern (halting further model calls for sequential patterns) and skips
 persisting the partial answer.
+Completed `/api/chat` and `/api/complete` streams emit a final
+`status {phase:"usage"}` event with provider-agnostic estimated input/output
+tokens and duration. Chat turns persist the same `usage` object in message
+metadata so history reloads with cost visibility.
 
 Untrusted input on two routes is validated before use: `_validate_ollama_host`
 (on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs

@@ -32,6 +32,7 @@ def render_stream(events, pattern: str, console: Console = console) -> tuple[str
     errors: dict[str, str] = {}
     order: list[str] = []
     judge_id: str | None = None
+    usage: dict | None = None
 
     def member_color(src: str) -> str:
         idx = order.index(src) if src in order else len(by_source)
@@ -65,6 +66,8 @@ def render_stream(events, pattern: str, console: Console = console) -> tuple[str
                     if data.get("phase") == "members":
                         order = data.get("members", order)
                         judge_id = data.get("judge", judge_id)
+                    elif data.get("phase") == "usage":
+                        usage = data.get("usage")
                 elif kind == "error":
                     errors[ev.get("source", "?")] = f"⚠ {ev.get('text', 'error')}"
                 live.update(view())
@@ -74,6 +77,12 @@ def render_stream(events, pattern: str, console: Console = console) -> tuple[str
 
     if canceled:
         console.print("[dim]— canceled —[/]")
+    elif usage:
+        console.print(
+            f"[dim]~{usage.get('total_tokens_est')} tokens "
+            f"(in {usage.get('input_tokens_est')} · out {usage.get('output_tokens_est')}) "
+            f"· {usage.get('duration_ms')}ms[/]"
+        )
     if pattern == "council" and judge_id:
         return by_source.get(judge_id, ""), canceled
     if pattern == "group_chat":
