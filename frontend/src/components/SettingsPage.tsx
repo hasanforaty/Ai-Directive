@@ -653,15 +653,17 @@ export function SettingsPage({ onSaved }: Props) {
       </div>
 
       <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'remote' && 'hidden')}>
-        <details className={drawerClass}>
-          <summary className={drawerSummaryClass}>
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-            <Server className="size-4 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1">Remote AI Directive nodes</span>
-            <Badge variant="secondary" className="shrink-0">{remoteNodes.length} configured</Badge>
-          </summary>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Server className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Remote AI Directive nodes</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {remoteNodes.length} configured
+            </Badge>
+          </div>
+        </div>
 
-          <div className="space-y-4 border-t border-border p-3">
+        <div className="space-y-4">
             {!settings.secrets_key_configured && (
               <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
                 <div className="flex gap-2">
@@ -806,8 +808,7 @@ export function SettingsPage({ onSaved }: Props) {
                 ))}
               </div>
             )}
-          </div>
-        </details>
+        </div>
       </section>
 
       <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'imports' && 'hidden')}>
@@ -963,21 +964,18 @@ export function SettingsPage({ onSaved }: Props) {
 
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
               {roles.roles.map((role) => (
-                <details key={role.name} className={drawerClass}>
-                  <summary className={drawerSummaryClass}>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-                    <span className="min-w-0 flex-1 truncate">{role.name}</span>
+                <div key={role.name} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{role.name}</span>
                     <Badge variant="secondary" className="shrink-0">{role.tools.length} tools</Badge>
-                  </summary>
-                  <div className="space-y-2 border-t border-border px-3 py-3 text-xs text-muted-foreground">
-                    <p className="leading-relaxed">{role.description}</p>
-                    <div className="flex flex-wrap gap-1">
-                      {role.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
-                    </div>
-                    {role.model && <p><span className="text-foreground">Model:</span> <span className="font-mono">{role.model}</span></p>}
-                    {role.source && <p className="truncate" title={role.source}><span className="text-foreground">Source:</span> <span className="font-mono">{role.source}</span></p>}
                   </div>
-                </details>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{role.description}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {role.tools.map((tool) => <Badge key={tool} variant="secondary" className="font-mono text-[10px]">{tool}</Badge>)}
+                  </div>
+                  {role.model && <p className="text-xs text-muted-foreground"><span className="text-foreground">Model:</span> <span className="font-mono">{role.model}</span></p>}
+                  {role.source && <p className="mt-auto truncate font-mono text-[11px] text-muted-foreground" title={role.source}>{role.source}</p>}
+                </div>
               ))}
             </div>
 
@@ -1199,69 +1197,62 @@ export function SettingsPage({ onSaved }: Props) {
             No MCP servers configured. Add `backend/mcp_servers.json` or set `AIDIR_MCP_CONFIG`, then refresh.
           </div>
         ) : (
-          <details className={drawerClass}>
-            <summary className={drawerSummaryClass}>
-              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-              <span className="min-w-0 flex-1">Configured servers</span>
-              <Badge variant="secondary" className="shrink-0">{mcpServers.length} servers</Badge>
-            </summary>
-            <div className="divide-y divide-border overflow-hidden border-t border-border">
-              {mcpServers.map((server) => {
-                const status = mcpStatus(server)
-                const names = mcpToolNames(server.name)
-                const expanded = !!expandedMcp[server.name]
-                return (
-                  <div key={server.name} className="bg-secondary/20 p-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        onClick={() => setExpandedMcp((prev) => ({ ...prev, [server.name]: !expanded }))}
-                      >
-                        {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium">{server.name}</span>
-                          <span className="block truncate font-mono text-xs text-muted-foreground">
-                            {[server.command, ...server.args].join(' ')}
-                          </span>
+          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+            {mcpServers.map((server) => {
+              const status = mcpStatus(server)
+              const names = mcpToolNames(server.name)
+              const expanded = !!expandedMcp[server.name]
+              return (
+                <div key={server.name} className="bg-secondary/20 p-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      onClick={() => setExpandedMcp((prev) => ({ ...prev, [server.name]: !expanded }))}
+                    >
+                      {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{server.name}</span>
+                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                          {[server.command, ...server.args].join(' ')}
                         </span>
-                      </button>
-                      <Badge variant="outline" className={status.tone}>{status.label}</Badge>
-                      <Badge variant="secondary">{server.tool_count} tools</Badge>
-                      <Switch
-                        checked={server.enabled}
-                        disabled={savingMcp === server.name}
-                        aria-label={`Toggle ${server.name}`}
-                        onCheckedChange={(checked) => void toggleMcp(server, checked)}
-                      />
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                        disabled={savingMcp === server.name}
-                        aria-label={`Remove ${server.name}`}
-                        onClick={() => void removeServer(server.name)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                    {server.error && (
-                      <div className="mt-3 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-                        {server.error}
-                      </div>
-                    )}
-                    {expanded && (
-                      <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
-                        {names.length > 0
-                          ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
-                          : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
-                      </div>
-                    )}
+                      </span>
+                    </button>
+                    <Badge variant="outline" className={status.tone}>{status.label}</Badge>
+                    <Badge variant="secondary">{server.tool_count} tools</Badge>
+                    <Switch
+                      checked={server.enabled}
+                      disabled={savingMcp === server.name}
+                      aria-label={`Toggle ${server.name}`}
+                      onCheckedChange={(checked) => void toggleMcp(server, checked)}
+                    />
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      disabled={savingMcp === server.name}
+                      aria-label={`Remove ${server.name}`}
+                      onClick={() => void removeServer(server.name)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
                   </div>
-                )
-              })}
-            </div>
-          </details>
+                  {server.error && (
+                    <div className="mt-3 rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+                      {server.error}
+                    </div>
+                  )}
+                  {expanded && (
+                    <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
+                      {names.length > 0
+                        ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
+                        : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         )}
 
         {catalog.length > 0 && (
