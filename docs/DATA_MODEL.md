@@ -43,7 +43,10 @@ uploaded files separately.
 ### settings
 Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and
 `library_seeded_names` (which catalog entries have been seeded — see
-`seed_library`, so user removals aren't resurrected on upgrade).
+`seed_library`, so user removals aren't resurrected on upgrade). It may also
+hold `node_serving_token_ciphertext`, the encrypted serving token used by
+`/api/node/*` when `AIDIR_NODE_TOKEN` is not set. That token uses
+`AI_DIRECTIVE_SECRETS_KEY`; the plaintext is returned only once during rotation.
 
 ### provider_secrets
 Encrypted cloud-provider API keys, one row per provider (`openai`, `anthropic`,

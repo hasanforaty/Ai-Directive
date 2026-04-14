@@ -21,6 +21,7 @@ import mimetypes
 import re
 import secrets
 import shutil
+import socket
 import sqlite3
 import time
 import uuid
@@ -57,6 +58,7 @@ app.add_middleware(
 
 RESPONSE_PROFILE_KEY = "response_profile"
 RESPONSE_PROFILES = {"balanced", "concise"}
+NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (
     "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
     "Keep necessary caveats, code, commands, and exact identifiers. Prefer compact bullets when useful."
@@ -329,9 +331,31 @@ def _node_identity() -> dict:
     }
 
 
+def _stored_node_token() -> tuple[str | None, str]:
+    ciphertext = db.get_setting(NODE_SERVING_TOKEN_KEY)
+    if not ciphertext:
+        return None, "none"
+    try:
+        token = secret_store.decrypt_secret(ciphertext)
+    except secret_store.SecretKeyMissing:
+        return None, "locked"
+    except secret_store.SecretDecryptError:
+        return None, "invalid"
+    return (token.strip() or None), "encrypted"
+
+
+def _active_node_token() -> tuple[str | None, str]:
+    env_token = (config.NODE_TOKEN or "").strip()
+    if env_token:
+        return env_token, "env"
+    return _stored_node_token()
+
+
 def _require_node_token(request: Request) -> None:
-    expected = (config.NODE_TOKEN or "").strip()
+    expected, source = _active_node_token()
     if not expected:
+        if source in {"locked", "invalid"}:
+            raise HTTPException(503, f"remote node serving token is {source}")
         raise HTTPException(503, "remote node serving is not configured")
     auth = request.headers.get("authorization") or ""
     scheme, _, token = auth.partition(" ")
@@ -339,6 +363,46 @@ def _require_node_token(request: Request) -> None:
         raise HTTPException(401, "invalid remote node token")
     if not secrets.compare_digest(token.strip(), expected):
         raise HTTPException(401, "invalid remote node token")
+
+
+def _node_candidate_urls(request: Request) -> list[str]:
+    parsed = urlparse(str(request.base_url))
+    scheme = parsed.scheme or "http"
+    port = parsed.port or (443 if scheme == "https" else 8000)
+    urls: list[str] = []
+    seen: set[str] = set()
+    for _, addrs in psutil.net_if_addrs().items():
+        for addr in addrs:
+            if addr.family != socket.AF_INET:
+                continue
+            try:
+                ip = ipaddress.ip_address(addr.address)
+            except ValueError:
+                continue
+            if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                continue
+            url = f"{scheme}://{ip}:{port}"
+            if url not in seen:
+                seen.add(url)
+                urls.append(url)
+    return urls
+
+
+def _node_serving_info(request: Request) -> dict:
+    token, source = _active_node_token()
+    request_url = str(request.base_url).rstrip("/")
+    return {
+        "configured": bool(token),
+        "token_source": source,
+        "token_env": "AIDIR_NODE_TOKEN",
+        "token_manageable": not bool((config.NODE_TOKEN or "").strip()),
+        "secrets_key_configured": secret_store.key_configured(),
+        "secrets_key_env": secret_store.SECRETS_KEY_ENV,
+        "node": _node_identity(),
+        "request_base_url": request_url,
+        "suggested_urls": _node_candidate_urls(request),
+        "token_visible": False,
+    }
 
 
 def _node_model_allowed(model_id: str) -> None:
@@ -1338,6 +1402,31 @@ async def update_settings(body: UpdateSettings) -> dict:
     if body.response_profile is not None:
         db.set_setting(RESPONSE_PROFILE_KEY, _validate_response_profile(body.response_profile))
     return await get_settings()
+
+
+@app.get("/api/settings/node-serving")
+async def get_node_serving(request: Request) -> dict:
+    return _node_serving_info(request)
+
+
+@app.post("/api/settings/node-serving/token")
+async def rotate_node_serving_token(request: Request) -> dict:
+    if (config.NODE_TOKEN or "").strip():
+        raise HTTPException(400, "node serving token is set by AIDIR_NODE_TOKEN and cannot be rotated from Settings")
+    token = secrets.token_urlsafe(32)
+    try:
+        db.set_setting(NODE_SERVING_TOKEN_KEY, secret_store.encrypt_secret(token))
+    except secret_store.SecretKeyMissing as exc:
+        raise HTTPException(400, f"{secret_store.SECRETS_KEY_ENV} must be set before generating a node token") from exc
+    return {"info": _node_serving_info(request), "token": token}
+
+
+@app.delete("/api/settings/node-serving/token")
+async def delete_node_serving_token(request: Request) -> dict:
+    if (config.NODE_TOKEN or "").strip():
+        raise HTTPException(400, "node serving token is set by AIDIR_NODE_TOKEN and cannot be removed from Settings")
+    db.delete_setting(NODE_SERVING_TOKEN_KEY)
+    return {"info": _node_serving_info(request)}
 
 
 def _remote_node_slug(raw: str) -> str:

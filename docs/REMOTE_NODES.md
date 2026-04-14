@@ -7,12 +7,13 @@ last-verified: 2026-06-28
 
 # Remote AI Directive Nodes
 
-Status: phases 1-6 are implemented. An AI Directive app can now serve as a
+Status: phases 1-6 plus the serving-node share panel are implemented. An AI Directive app can now serve as a
 token-protected stateless node via `/api/node/health`, `/api/node/models`, and
 `/api/node/complete`, and a controller can store trusted node definitions via
 `/api/remote-nodes`. Reachable enabled nodes now appear in `/api/models` as
 `remote/<node_slug>/<node_model_id>` and model calls route through the node.
-Settings can add/check/enable/disable/delete nodes.
+Settings can show this app's share URLs, generate/rotate a Settings-managed
+serving token, and add/check/enable/disable/delete nodes.
 
 Goal: let one AI Directive app use models hosted by other trusted AI Directive
 apps on the LAN or a private network, without moving conversations, agent
@@ -48,9 +49,11 @@ trusted AI Directive protocol instead of provider-specific cloud APIs.
 
 ## Node API
 
-All routes live under `/api/node/*` and require a bearer token matching
-`AIDIR_NODE_TOKEN`. If the env var is empty, node serving is disabled and the
-routes return 503 before exposing model metadata.
+All routes live under `/api/node/*` and require a bearer token. The token comes
+from `AIDIR_NODE_TOKEN` when that env var is set, otherwise from the encrypted
+Settings-managed `node_serving_token_ciphertext` setting. If neither exists, or
+the encrypted token is locked/invalid, node-serving routes return 503 before
+exposing model metadata.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -126,10 +129,12 @@ the protocol should not require or expose node-side conversation storage.
 
 V1 should use per-node bearer tokens:
 
-- The serving node shows its reachable URL and a generated token in Settings.
+- The serving node shows reachable URL candidates and can generate/rotate a token
+  in Settings.
 - The controller stores `{name, base_url, token}` encrypted with the same
   provider-secret mechanism or a dedicated encrypted `remote_nodes` table.
-- Tokens are never shown again after creation; users can rotate them.
+- Settings-managed serving tokens are shown once after creation/rotation; saved
+  node tokens are never shown again after creation. Users can rotate them.
 - Node routes reject missing/invalid tokens before doing model discovery.
 
 Token storage choice for implementation:

@@ -38,10 +38,14 @@ The app-level `response_profile` setting is stored in SQLite settings:
 normal chat and stateless `/api/complete` requests so user-facing completions can
 avoid filler without changing structured workflow/agent JSON prompts.
 Remote-node serving routes under `/api/node/*` are backend-to-backend only:
-they require `Authorization: Bearer <AIDIR_NODE_TOKEN>`, expose node health and
+they require `Authorization: Bearer <token>`, expose node health and
 chat-capable node-local models, and run stateless `single_chat` completion with
-controller-supplied messages. They reject `remote/...` model ids so nodes cannot
-chain through other remote nodes.
+controller-supplied messages. The token can come from `AIDIR_NODE_TOKEN` or from
+the encrypted Settings-managed `node_serving_token_ciphertext`; the env var wins
+when both exist. `/api/settings/node-serving` reports safe share status and LAN
+URL candidates, while `/api/settings/node-serving/token` generates/rotates the
+encrypted token and returns the plaintext once for copying. Node routes reject
+`remote/...` model ids so nodes cannot chain through other remote nodes.
 Controller-side node registry routes under `/api/remote-nodes` store trusted
 node definitions with encrypted tokens, validate node URLs before saving them,
 return only safe metadata (`token_configured`, never token ciphertext), and can
@@ -70,7 +74,8 @@ built-ins under `backend/skills`), `IMPORT_QUARANTINE_DIR` (externally fetched
 role/skill markdown candidates awaiting explicit review/install),
 `MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
 `CHAT_ATTACHMENT_RETENTION_DAYS`, the **remote-node serving** knobs
-`NODE_TOKEN` (`AIDIR_NODE_TOKEN`; empty disables `/api/node/*`), `NODE_ID`
+`NODE_TOKEN` (`AIDIR_NODE_TOKEN`; empty falls back to the Settings-managed
+encrypted serving token), `NODE_ID`
 (`AIDIR_NODE_ID` or `AIDIR_NODE_NAME`), `NODE_NAME` (`AIDIR_NODE_NAME`), and
 `NODE_PROTOCOL_VERSION`, and the functions
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
@@ -91,11 +96,12 @@ keys the same way (env → keychain → None) plus `LANGFUSE_HOST` (default
 `http://localhost:3000`); enabled only when both keys are present.
 
 ## secret_store.py — encrypted app secrets
-Wraps `cryptography.Fernet` for provider API-key encryption. The Fernet key is
-derived from the high-entropy env value `AI_DIRECTIVE_SECRETS_KEY`; encrypted
-payloads are stored in `provider_secrets`, while the encryption key stays outside
-the database. `encrypt_secret` raises when the env key is missing, and
-`decrypt_secret` reports locked/invalid payloads without leaking plaintext.
+Wraps `cryptography.Fernet` for provider API-key, remote-node token, and
+Settings-managed serving-token encryption. The Fernet key is derived from the
+high-entropy env value `AI_DIRECTIVE_SECRETS_KEY`; encrypted payloads are stored
+in SQLite, while the encryption key stays outside the database. `encrypt_secret`
+raises when the env key is missing, and `decrypt_secret` reports locked/invalid
+payloads without leaking plaintext.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.

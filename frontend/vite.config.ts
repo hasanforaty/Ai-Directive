@@ -11,7 +11,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': { target: 'http://localhost:8000', changeOrigin: true },
+      '/api': { target: process.env.AIDIR_BACKEND_PROXY ?? 'http://localhost:8000', changeOrigin: true },
     },
   },
 })

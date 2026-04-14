@@ -262,6 +262,11 @@ def set_setting(key: str, value: str) -> None:
         )
 
 
+def delete_setting(key: str) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+
 # --- encrypted provider secrets --------------------------------------------
 
 def list_provider_secrets() -> list[dict]:
