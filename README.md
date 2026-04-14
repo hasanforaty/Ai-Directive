@@ -228,8 +228,10 @@ callback (no per-feature wiring).
 The `docs/` tree documents every part of the codebase; each doc declares the files it
 covers and is kept in sync with the code. Start with
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Current phase planning lives in
-[`docs/ROADMAP.md`](docs/ROADMAP.md). The planned multi-computer model routing
-design lives in [`docs/REMOTE_NODES.md`](docs/REMOTE_NODES.md).
+[`docs/ROADMAP.md`](docs/ROADMAP.md). Multi-computer model routing design and
+implementation notes live in [`docs/REMOTE_NODES.md`](docs/REMOTE_NODES.md).
+Open logical gaps from the latest audit live in
+[`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md).
 
 ## Roadmap
 
@@ -249,7 +251,7 @@ design lives in [`docs/REMOTE_NODES.md`](docs/REMOTE_NODES.md).
 - [x] GitHub role/skill import review pipeline
 - [x] OpenRouter provider support with free-model discovery and paid-model opt-in
 - [x] AgentRouter provider support with namespaced gateway routes and paid-model opt-in
-- [ ] Remote AI Directive nodes: authenticated multi-computer model routing
+- [x] Remote AI Directive nodes: authenticated multi-computer model routing
 - [ ] Compare N models side-by-side
 - [ ] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations
