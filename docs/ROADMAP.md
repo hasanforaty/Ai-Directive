@@ -3,7 +3,7 @@ covers: docs/ROADMAP.md, README.md roadmap section, cross-session planning
 directive: Keep this roadmap current when priorities, phase boundaries, or
            cross-AI ownership rules change. Update README's public roadmap when
            user-visible milestones move.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # Roadmap And Work Order
@@ -29,8 +29,15 @@ Already merged:
   curated gateway catalog, paid/default-off activation, and
   LiteLLM/OpenAI-compatible routing.
 - Remote AI Directive nodes design: context ownership, node API, token flow,
-  model-id scheme, CLI behavior, security boundaries, and implementation slices
-  documented in [REMOTE_NODES.md](REMOTE_NODES.md).
+  model-id scheme, CLI behavior, security boundaries, full implementation,
+  Settings UI, CLI display, token rotation, and usage telemetry documented in
+  [REMOTE_NODES.md](REMOTE_NODES.md).
+- Settings workspace section rail, direct primary section content, collapsed
+  secondary catalogs/import panels, response profile control, and provider key
+  management.
+- Estimated usage telemetry for chat, CLI, and remote-node streams.
+- Provider route clarity for duplicate upstream models across direct providers,
+  OpenRouter, AgentRouter, local Ollama, and remote nodes.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -61,26 +68,60 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Remote Nodes Implementation
+### 2. Evaluation Harness Expansion
 
-Goal: let one AI Directive app use models hosted by several trusted AI
-Directive nodes.
+Goal: make the eval harness useful for decisions, not just runnable.
 
-Phases:
+Scope:
 
-1. Node server API: `/api/node/health`, `/api/node/models`, `/api/node/complete`,
-   bearer-token validation, and tests.
-2. Controller node registry + encrypted token storage.
-3. Model discovery and `remote/<node>/<model>` IDs.
-4. Routing through the existing model hub.
-5. Settings UI and CLI display.
-6. Hardening: timeouts, request limits, token rotation, warnings, audit events.
+- Add at least one negative-control dataset where orchestration may regress.
+- Add report output that is easy to compare across runs.
+- Optionally add CLI/script presets for local-vs-cloud and council-size sweeps.
 
-Owner/worktree: several sequential feature worktrees. Do not run in parallel
-with unrelated edits to `registry.py`, `main.py`, `db.py`, `frontend/src/api.ts`,
-or `frontend/src/types.ts`.
+Owner/worktree: backend-only eval worktree.
 
-### 3. GitHub Role/Skill Import Review Pipeline (Merged)
+### 3. Provider Routing Policy
+
+Goal: help the user choose between duplicate upstream models across direct
+provider, OpenRouter, AgentRouter, local, and remote routes.
+
+Scope:
+
+- Keep distinct ids; do not merge routes.
+- Add optional route preference metadata such as free-first, low-latency,
+  high-context, tools, vision, or provider credit.
+- Consider a picker sort/filter mode, not automatic hidden rerouting.
+- Use usage telemetry and manual activation state as inputs.
+
+Owner/worktree: frontend/backend model metadata worktree.
+
+### 4. Usage Telemetry Upgrade
+
+Goal: move beyond estimates where providers expose reliable usage/cost.
+
+Scope:
+
+- Capture provider-reported prompt/completion tokens when LiteLLM returns them.
+- Add optional per-conversation/session aggregate usage display.
+- Keep estimated usage as fallback for local Ollama and remote SSE streams.
+
+Owner/worktree: model runtime + UI worktree.
+
+### 5. Remote Nodes V2 Hardening
+
+Goal: improve operational safety for multi-server use.
+
+Scope:
+
+- Per-node timeout and request-size limits.
+- Node-side and controller-side audit events.
+- Better last-check diagnostics and latency display.
+- Optional token display/rotation flow for this app acting as a serving node.
+
+Owner/worktree: remote-node focused worktree; avoid parallel edits to
+`main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
+
+### 6. GitHub Role/Skill Import Review Pipeline (Merged)
 
 Goal: allow discovery/import of roles and skills from GitHub without blindly
 trusting them.
@@ -97,18 +138,6 @@ Status: merged 2026-06-27. Backend preview/install APIs and Settings review UI
 are in place. Future work can add curated remote source lists, search, and
 batch review.
 
-### 4. Evaluation Harness Expansion
-
-Goal: make the eval harness useful for decisions, not just runnable.
-
-Scope:
-
-- Add at least one negative-control dataset where orchestration may regress.
-- Add report output that is easy to compare across runs.
-- Optionally add CLI/script presets for local-vs-cloud and council-size sweeps.
-
-Owner/worktree: backend-only eval worktree.
-
 ## Parallel Work Rules For Upcoming Phases
 
 - Use a new worktree for every independent phase or fix.
@@ -122,5 +151,5 @@ Owner/worktree: backend-only eval worktree.
 ## Recommended Immediate Start
 
 Start with **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, start **Remote Nodes Implementation phase 1**
-from [REMOTE_NODES.md](REMOTE_NODES.md): node server API and token validation.
+ready. If the report is not ready, start **Evaluation Harness Expansion** because
+it is mostly backend-local and low-conflict with UI/provider work.
