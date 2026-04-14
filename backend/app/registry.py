@@ -107,6 +107,7 @@ def _cloud_models() -> list[dict]:
                 "id": m["id"],
                 "label": m["label"],
                 "provider": m["provider"],
+                "upstream_provider": m["provider"],
                 "type": "cloud",
                 # Only usable once the provider's key is set.
                 "available": keys.get(m["provider"]) is not None,

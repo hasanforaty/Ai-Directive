@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-06-25
+last-verified: 2026-06-28
 -->
 
 # Providers
@@ -55,6 +55,19 @@ lists a repo's `.gguf` files with sizes, detected quant, mmproj flag, and a read
 download URL each. Feeds the "import from URL" flow (`/api/models/download`).
 Surfaced via `/api/models/hf/*`. (On HF every GGUF repo is just an `owner/name`,
 even the official one — the `publisher` flag is what marks it.)
+
+## Gateway route metadata
+Cloud gateways can expose the same upstream model family through different
+routes with different billing, latency, and availability. Provider rows should
+preserve both:
+- `provider` — the route the app will call (`openrouter`, `agentrouter`,
+  `anthropic`, etc.).
+- `upstream_provider` — the model owner/family when known (`anthropic`,
+  `openai`, `meta-llama`, etc.).
+
+The frontend uses this to label rows such as "Anthropic via OpenRouter" versus
+"Anthropic via AgentRouter" without merging the ids. Keep duplicate upstream
+models as separate stable ids unless the routing/cost semantics are identical.
 
 ## Adding a provider
 Keep the same shape: an async module that returns plain dicts/lists; expose it

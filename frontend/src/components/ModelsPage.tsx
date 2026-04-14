@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { CloudModel, HfFile, HfRepo, Library, LibraryModel, SearchResult } from '../types'
+import { capabilityLabels, routeDetail, routeLabel } from '@/lib/modelDisplay'
 
 const FIT_LABEL: Record<string, string> = {
   ok: 'fits well', tight: 'tight', over: "won't fit", unknown: 'size unknown',
@@ -28,14 +29,8 @@ const CLOUD_PROVIDER_LABEL: Record<string, string> = {
   ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter', agentrouter: 'AgentRouter',
 }
 
-function providerLabel(provider: string): string {
+function cloudProviderLabel(provider: string): string {
   return CLOUD_PROVIDER_LABEL[provider] ?? provider
-}
-
-function formatContextLength(value: number | null | undefined): string | null {
-  if (!value) return null
-  if (value >= 1000) return `${Math.round(value / 1000)}k ctx`
-  return `${value} ctx`
 }
 
 // A small pill (tags, provenance, cloud markers).
@@ -95,13 +90,13 @@ export function ModelsPage({ onChanged }: Props) {
   const [cloudPricing, setCloudPricing] = useState('__all__')
   const [cloudCapability, setCloudCapability] = useState('__all__')
   const cloudProviders = useMemo(
-    () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => providerLabel(a).localeCompare(providerLabel(b))),
+    () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => cloudProviderLabel(a).localeCompare(cloudProviderLabel(b))),
     [cloud],
   )
   const filteredCloud = useMemo(() => {
     const q = cloudQuery.trim().toLowerCase()
     return cloud.filter((m) => {
-      const matchesQuery = !q || [m.label, m.id, m.provider].some((v) => v.toLowerCase().includes(q))
+      const matchesQuery = !q || [m.label, m.id, m.provider, routeDetail(m), m.upstream_provider ?? ''].some((v) => v.toLowerCase().includes(q))
       const matchesProvider = cloudProvider === '__all__' || m.provider === cloudProvider
       const matchesPricing = cloudPricing === '__all__'
         || (cloudPricing === 'free' && m.free)
@@ -657,7 +652,7 @@ export function ModelsPage({ onChanged }: Props) {
               <SelectContent>
                 <SelectItem value="__all__">All providers</SelectItem>
                 {cloudProviders.map((provider) => (
-                  <SelectItem key={provider} value={provider}>{providerLabel(provider)}</SelectItem>
+                  <SelectItem key={provider} value={provider}>{cloudProviderLabel(provider)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -682,7 +677,7 @@ export function ModelsPage({ onChanged }: Props) {
           {Object.entries(cloudByProvider).map(([prov, models]) => (
             <div key={prov} className="mb-4 last:mb-0">
               <div className="mb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                <span>{providerLabel(prov)}</span>
+                <span>{cloudProviderLabel(prov)}</span>
                 <Pill className="border border-border text-muted-foreground">{models.filter((m) => m.enabled).length} active</Pill>
                 <Pill className="border border-border text-muted-foreground">{models.length} shown</Pill>
               </div>
@@ -691,13 +686,23 @@ export function ModelsPage({ onChanged }: Props) {
                   <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{m.label}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{m.id} · no download</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">{routeDetail(m)} · no download</span>
                       <span className="mt-1 flex flex-wrap gap-1">
-                        {m.free && <Pill className="bg-emerald-500/15 text-emerald-400">free</Pill>}
-                        {m.paid && <Pill className="bg-amber-500/15 text-amber-400">paid</Pill>}
-                        {m.tools && <Pill className="bg-primary/15 text-primary">tools</Pill>}
-                        {m.vision && <Pill className="bg-sky-500/15 text-sky-300">vision</Pill>}
-                        {formatContextLength(m.context_length) && <Pill className="border border-border text-muted-foreground">{formatContextLength(m.context_length)}</Pill>}
+                        <Pill className="border border-border text-muted-foreground">{routeLabel(m)}</Pill>
+                        {capabilityLabels(m).map((label) => (
+                          <Pill
+                            key={label}
+                            className={
+                              label === 'free' ? 'bg-emerald-500/15 text-emerald-400'
+                                : label === 'paid' ? 'bg-amber-500/15 text-amber-400'
+                                  : label === 'tools' ? 'bg-primary/15 text-primary'
+                                    : label === 'vision' ? 'bg-sky-500/15 text-sky-300'
+                                      : 'border border-border text-muted-foreground'
+                            }
+                          >
+                            {label}
+                          </Pill>
+                        ))}
                       </span>
                     </span>
                     <Switch
