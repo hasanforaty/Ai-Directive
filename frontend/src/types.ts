@@ -105,6 +105,24 @@ export interface Settings {
   secrets_key_env: string
 }
 
+export interface NodeServingInfo {
+  configured: boolean
+  token_source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'none'
+  token_env: string
+  token_manageable: boolean
+  secrets_key_configured: boolean
+  secrets_key_env: string
+  node: {
+    id: string
+    name: string
+    version: string
+    protocol_version: number
+  }
+  request_base_url: string
+  suggested_urls: string[]
+  token_visible: boolean
+}
+
 export interface RemoteNode {
   id: number
   slug: string

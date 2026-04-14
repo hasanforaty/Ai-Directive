@@ -20,7 +20,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/models` | local + cloud + reachable remote-node models, each `{id,label,provider,type,available,chat}` plus optional metadata (`free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`, `remote`, `node_slug`, `node_name`, `node_model_id`); `chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated/default-off cloud models excluded; remote ids are `remote/<node_slug>/<node_model_id>` |
 | GET | `/api/models/cloud` | every available cloud model (Ollama Cloud + OpenRouter + AgentRouter + keyed providers OpenAI/Anthropic/Gemini), incl. deactivated/default-off, with `enabled` and optional provider metadata — for the Models page; empty without any cloud key |
 | PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate any cloud model (deactivated → out of the pickers) |
-| GET | `/api/node/health` | bearer-token protected remote-node liveness: `{ok,node:{id,name,version,protocol_version},time}`; 503 until `AIDIR_NODE_TOKEN` is configured |
+| GET | `/api/node/health` | bearer-token protected remote-node liveness: `{ok,node:{id,name,version,protocol_version},time}`; 503 until `AIDIR_NODE_TOKEN` or a Settings-managed serving token is configured |
 | GET | `/api/node/models` | bearer-token protected list of chat-capable node-local models; excludes unavailable, embedding-only, and already-remote ids |
 | POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...`; emits the same final usage status frame as `/api/complete` |
 | GET | `/api/patterns` | registered interaction patterns |
@@ -42,6 +42,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
+| GET | `/api/settings/node-serving` | safe serving-node share status for Settings: configured flag, token source, node identity, current base URL, and LAN URL candidates; never returns the token |
+| POST | `/api/settings/node-serving/token` | generate/rotate a Settings-managed serving token, encrypted in SQLite; returns the plaintext token only once for copying |
+| DELETE | `/api/settings/node-serving/token` | remove the Settings-managed serving token; rejected when `AIDIR_NODE_TOKEN` env override is active |
 | GET | `/api/remote-nodes` | list configured trusted AI Directive nodes; token ciphertext is never returned |
 | POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?}` validates URL/slug, encrypts token, and stores a controller-side node definition |
 | PUT | `/api/remote-nodes/{id}` | update name, slug, base URL, token, or enabled flag; token updates are encrypted |

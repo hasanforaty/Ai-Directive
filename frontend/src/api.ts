@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -402,6 +402,22 @@ export const api = {
 
   async remoteNodes(): Promise<RemoteNode[]> {
     return (await json<{ nodes: RemoteNode[] }>(await fetch('/api/remote-nodes'))).nodes
+  },
+
+  async nodeServing(): Promise<NodeServingInfo> {
+    return json<NodeServingInfo>(await fetch('/api/settings/node-serving'))
+  },
+
+  async rotateNodeServingToken(): Promise<{ info: NodeServingInfo; token: string }> {
+    return json<{ info: NodeServingInfo; token: string }>(
+      await fetch('/api/settings/node-serving/token', { method: 'POST' }),
+    )
+  },
+
+  async deleteNodeServingToken(): Promise<NodeServingInfo> {
+    return (await json<{ info: NodeServingInfo }>(
+      await fetch('/api/settings/node-serving/token', { method: 'DELETE' }),
+    )).info
   },
 
   async createRemoteNode(body: { name: string; base_url: string; token: string; slug?: string; enabled?: boolean }): Promise<RemoteNode> {

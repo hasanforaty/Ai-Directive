@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, RemoteNode, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -63,6 +63,9 @@ export function SettingsPage({ onSaved }: Props) {
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
   const [mcpTools, setMcpTools] = useState<ToolSpec[]>([])
   const [expandedMcp, setExpandedMcp] = useState<Record<string, boolean>>({})
+  const [nodeServing, setNodeServing] = useState<NodeServingInfo | null>(null)
+  const [nodeServingToken, setNodeServingToken] = useState('')
+  const [savingNodeServing, setSavingNodeServing] = useState(false)
   const [remoteNodes, setRemoteNodes] = useState<RemoteNode[]>([])
   const [remoteDraft, setRemoteDraft] = useState({ name: '', slug: '', base_url: '', token: '' })
   const [remoteTokenDrafts, setRemoteTokenDrafts] = useState<Record<number, string>>({})
@@ -121,6 +124,14 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not load remote nodes', { description: (e as Error).message })
     } finally {
       setRemoteLoading(false)
+    }
+  }
+
+  async function loadNodeServing() {
+    try {
+      setNodeServing(await api.nodeServing())
+    } catch (e) {
+      toast.error('Could not load node sharing status', { description: (e as Error).message })
     }
   }
 
@@ -265,6 +276,7 @@ export function SettingsPage({ onSaved }: Props) {
     const id = window.setTimeout(() => {
       void load()
       void loadMcp()
+      void loadNodeServing()
       void loadRemoteNodes()
       void loadRoles()
       void loadSkills()
@@ -440,6 +452,44 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error(`Could not update ${node.name} token`, { description: (e as Error).message })
     } finally {
       setSavingRemote(null)
+    }
+  }
+
+  async function rotateNodeServingToken() {
+    setSavingNodeServing(true)
+    try {
+      const result = await api.rotateNodeServingToken()
+      setNodeServing(result.info)
+      setNodeServingToken(result.token)
+      toast.success('Node sharing token generated', { description: 'Copy it now; it will not be shown again.' })
+    } catch (e) {
+      toast.error('Could not generate node token', { description: (e as Error).message })
+    } finally {
+      setSavingNodeServing(false)
+    }
+  }
+
+  async function disableNodeServingToken() {
+    setSavingNodeServing(true)
+    try {
+      const info = await api.deleteNodeServingToken()
+      setNodeServing(info)
+      setNodeServingToken('')
+      toast.success('Node sharing token removed')
+    } catch (e) {
+      toast.error('Could not remove node token', { description: (e as Error).message })
+    } finally {
+      setSavingNodeServing(false)
+    }
+  }
+
+  async function copyText(label: string, value: string) {
+    if (!value) return
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.success(`${label} copied`)
+    } catch (e) {
+      toast.error(`Could not copy ${label.toLowerCase()}`, { description: (e as Error).message })
     }
   }
 
@@ -664,6 +714,128 @@ export function SettingsPage({ onSaved }: Props) {
         </div>
 
         <div className="space-y-4">
+            <div className="rounded-lg border border-border bg-secondary/15 p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold">Share this computer</h3>
+                    {nodeServing && (
+                      <Badge variant="outline" className={cn(
+                        nodeServing.configured ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-amber-900/60 bg-amber-500/10 text-amber-300',
+                      )}>
+                        {nodeServing.configured ? `serving via ${nodeServing.token_source}` : 'not serving'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Give another AI Directive app one reachable address plus the bearer token. Model calls run here; their chat history stays on their computer.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void loadNodeServing()}>
+                  <RefreshCw className="size-3.5" />
+                  Refresh
+                </Button>
+              </div>
+
+              {!nodeServing ? (
+                <p className="text-sm text-muted-foreground">Loading node sharing status...</p>
+              ) : (
+                <div className="space-y-3">
+                  {!nodeServing.secrets_key_configured && nodeServing.token_manageable && (
+                    <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
+                      <div className="flex gap-2">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                        <p>
+                          Set <code>{nodeServing.secrets_key_env}</code> before generating a Settings-managed node token.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(220px,0.65fr)]">
+                    <div className="rounded-lg border border-border bg-background/30 p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Address to share</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1.5"
+                          disabled={(nodeServing.suggested_urls[0] ?? nodeServing.request_base_url).length === 0}
+                          onClick={() => void copyText('Address', nodeServing.suggested_urls[0] ?? nodeServing.request_base_url)}
+                        >
+                          <Copy className="size-3.5" />
+                          Copy
+                        </Button>
+                      </div>
+                      <div className="truncate rounded-md border border-border bg-secondary/30 px-3 py-2 font-mono text-sm">
+                        {nodeServing.suggested_urls[0] ?? nodeServing.request_base_url}
+                      </div>
+                      {nodeServing.suggested_urls.length > 1 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {nodeServing.suggested_urls.slice(1).map((url) => (
+                            <button
+                              key={url}
+                              type="button"
+                              className="rounded-full border border-border bg-secondary px-2 py-1 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                              onClick={() => void copyText('Address', url)}
+                            >
+                              {url}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        If another machine cannot connect, restart the backend with <code>--host 0.0.0.0</code> and allow the backend port in the firewall.
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-background/30 p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Bearer token</span>
+                        {nodeServingToken && (
+                          <Button variant="ghost" size="sm" className="h-7 gap-1.5" onClick={() => void copyText('Token', nodeServingToken)}>
+                            <Copy className="size-3.5" />
+                            Copy
+                          </Button>
+                        )}
+                      </div>
+                      {nodeServingToken ? (
+                        <Input className="font-mono text-xs" readOnly value={nodeServingToken} />
+                      ) : (
+                        <div className="rounded-md border border-border bg-secondary/30 px-3 py-2 text-sm text-muted-foreground">
+                          {nodeServing.configured ? 'Configured; token value is hidden.' : 'No serving token configured.'}
+                        </div>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          className="gap-1.5"
+                          disabled={savingNodeServing || !nodeServing.token_manageable || !nodeServing.secrets_key_configured}
+                          onClick={() => void rotateNodeServingToken()}
+                        >
+                          {savingNodeServing ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
+                          {nodeServing.configured ? 'Rotate token' : 'Generate token'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={savingNodeServing || !nodeServing.token_manageable || !nodeServing.configured}
+                          onClick={() => void disableNodeServingToken()}
+                        >
+                          Disable
+                        </Button>
+                      </div>
+                      {!nodeServing.token_manageable && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          This token comes from <code>{nodeServing.token_env}</code>; rotate it in the backend environment.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {!settings.secrets_key_configured && (
               <div className="rounded-lg border border-amber-900/60 bg-amber-500/10 p-3 text-sm text-amber-200">
                 <div className="flex gap-2">

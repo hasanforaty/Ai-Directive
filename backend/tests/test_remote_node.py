@@ -4,7 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from app import config, main
+from app import config, main, secret_store
 
 
 class _Ev:
@@ -25,11 +25,48 @@ def _sse_events(text: str) -> list[dict]:
 
 def test_node_routes_require_configured_token(monkeypatch):
     monkeypatch.setattr(config, "NODE_TOKEN", "")
+    monkeypatch.setattr(main.db, "get_setting", lambda key, default=None: default)
     with TestClient(main.app) as client:
         resp = client.get("/api/node/health")
 
     assert resp.status_code == 503
     assert "not configured" in resp.text
+
+
+def test_node_routes_accept_settings_managed_token(monkeypatch):
+    monkeypatch.setattr(config, "NODE_TOKEN", "")
+    monkeypatch.setenv(secret_store.SECRETS_KEY_ENV, "test-secret")
+    ciphertext = secret_store.encrypt_secret("stored-node-token")
+    monkeypatch.setattr(
+        main.db,
+        "get_setting",
+        lambda key, default=None: ciphertext if key == main.NODE_SERVING_TOKEN_KEY else default,
+    )
+
+    with TestClient(main.app) as client:
+        resp = client.get("/api/node/health", headers=_auth("stored-node-token"))
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+
+
+def test_node_serving_token_can_be_generated_once_from_settings(monkeypatch):
+    monkeypatch.setattr(config, "NODE_TOKEN", "")
+    monkeypatch.setenv(secret_store.SECRETS_KEY_ENV, "test-secret")
+    settings: dict[str, str] = {}
+    monkeypatch.setattr(main.db, "get_setting", lambda key, default=None: settings.get(key, default))
+    monkeypatch.setattr(main.db, "set_setting", lambda key, value: settings.__setitem__(key, value))
+
+    with TestClient(main.app) as client:
+        generated = client.post("/api/settings/node-serving/token")
+        token = generated.json()["token"]
+        health = client.get("/api/node/health", headers=_auth(token))
+
+    assert generated.status_code == 200
+    assert generated.json()["info"]["configured"] is True
+    assert generated.json()["info"]["token_source"] == "encrypted"
+    assert token
+    assert health.status_code == 200
 
 
 def test_node_routes_reject_missing_or_wrong_token(monkeypatch):

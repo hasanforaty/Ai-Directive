@@ -9,8 +9,9 @@ last-verified: 2026-06-28
 # Frontend
 
 React + Vite + TypeScript, no router — a single `App.tsx` with a left **NavRail**
-that switches a `view`. The Vite dev server proxies `/api` to FastAPI (:8000),
-so the browser talks to one origin.
+that switches a `view`. The Vite dev server proxies `/api` to FastAPI (:8000 by
+default, or `AIDIR_BACKEND_PROXY` for isolated worktree testing), so the browser
+talks to one origin.
 
 ## Styling: Tailwind v4 + shadcn/ui (sleek dark)
 Styling is **Tailwind CSS v4** (the `@tailwindcss/vite` plugin; no `tailwind.config.js`)
@@ -42,6 +43,7 @@ in `index.css`.
   `reloadAgentSkills`, `agentSkillCatalog`, `installAgentSkill`), quarantined
   GitHub role/skill imports (`previewAgentImport`, `installAgentImport`),
   remote AI Directive node registry management (`remoteNodes`,
+  `nodeServing`, `rotateNodeServingToken`, `deleteNodeServingToken`,
   `createRemoteNode`, `updateRemoteNode`, `checkRemoteNode`,
   `deleteRemoteNode`), chat attachment
   upload (`uploadChatAttachment`), plus two SSE helpers:
@@ -79,7 +81,7 @@ in `index.css`.
 | `ScheduleBuilder` | friendly schedule → cron |
 | `PathPicker` | server-side filesystem picker (`/api/fs/*`) with root jumping, breadcrumbs, selection preview, and file/folder mode |
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, searchable grouped `ModelSelector`, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
-| `SettingsPage` | full settings workspace with an internal section rail (Models & keys, Remote nodes, GitHub import, Agent roles, Agent skills, MCP servers) so only one settings area is shown at a time. Primary section content is visible directly (remote nodes, installed roles/skills, configured MCP servers); only secondary catalogs/import/add panels stay collapsed. It covers Ollama host, response profile (`balanced`/`concise` for chat + CLI-style completions), encrypted cloud API-key management, remote AI Directive nodes (add URL/token, rotate token, check reachability/model count, enable/disable, delete), GitHub role/skill imports, installed/catalog roles, installed/catalog skills, and MCP server/catalog management; key/token values are write-only and never echoed back |
+| `SettingsPage` | full settings workspace with an internal section rail (Models & keys, Remote nodes, GitHub import, Agent roles, Agent skills, MCP servers) so only one settings area is shown at a time. Primary section content is visible directly (remote nodes, installed roles/skills, configured MCP servers); only secondary catalogs/import/add panels stay collapsed. It covers Ollama host, response profile (`balanced`/`concise` for chat + CLI-style completions), encrypted cloud API-key management, remote AI Directive nodes (share this computer with LAN URL candidates and Settings-managed serving-token generation; add URL/token for other nodes, rotate token, check reachability/model count, enable/disable, delete), GitHub role/skill imports, installed/catalog roles, installed/catalog skills, and MCP server/catalog management; saved key/token values are write-only and never echoed back except the one-time generated serving token |
 | `RagPage` | the "Knowledge" page (`/api/rag/*` via `api.ragDocuments/ragIngest/ragSearch/ragDelete`): ingest a document from pasted text or a URL, list documents with chunk/dim counts (ingestion observability), delete, and a retrieval test box showing matched passages with their source + score (citations). The same corpus is reachable by agents via the `rag_search` tool |
 | `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |
 
