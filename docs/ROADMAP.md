@@ -30,8 +30,8 @@ Already merged:
   LiteLLM/OpenAI-compatible routing.
 - Remote AI Directive nodes design: context ownership, node API, token flow,
   model-id scheme, CLI behavior, security boundaries, full implementation,
-  Settings UI, CLI display, token rotation, and usage telemetry documented in
-  [REMOTE_NODES.md](REMOTE_NODES.md).
+  Settings UI, serving-node share panel, CLI display, token rotation, and usage
+  telemetry documented in [REMOTE_NODES.md](REMOTE_NODES.md).
 - Settings workspace section rail, direct primary section content, collapsed
   secondary catalogs/import panels, response profile control, and provider key
   management.
@@ -54,7 +54,38 @@ The UI should make the provider/gateway obvious instead of merging the rows.
 
 ## Recommended Order
 
-### 1. Debug Orchestrator Report Triage
+### 1. Workflow Generated-Code Safety
+
+Goal: close the highest-risk gap found in
+[GAP_AUDIT.md](GAP_AUDIT.md): AI-planned workflow `code` steps can run on the
+host unless the optional workflow sandbox is enabled.
+
+Scope:
+
+- Fail closed or require explicit user confirmation before running
+  model-generated Python outside Docker.
+- Surface workflow-code sandbox status in the Workflows UI before Run.
+- Keep hand-written trusted workflow code usable, but make the risk visible.
+
+Owner/worktree: workflow safety worktree; touches `planner.py`, `workflow.py`,
+`WorkflowsPage.tsx`, and `docs/backend/workflow.md`.
+
+### 2. MCP Catalog Trust Gate
+
+Goal: close the second high-risk gap from
+[GAP_AUDIT.md](GAP_AUDIT.md): one-click MCP catalog installs can start
+third-party host code before any scan gate exists.
+
+Scope:
+
+- Add explicit trust confirmation before installing catalog MCP servers.
+- Pin catalog versions where practical.
+- Add a scan/verify hook or keep installed catalog servers disabled until the
+  user explicitly enables them after reading the risk.
+
+Owner/worktree: MCP Settings/backend worktree; avoid parallel MCP UI changes.
+
+### 3. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -68,7 +99,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Evaluation Harness Expansion
+### 4. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -80,7 +111,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 3. Provider Routing Policy
+### 5. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -95,7 +126,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 4. Usage Telemetry Upgrade
+### 6. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -107,7 +138,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 5. Remote Nodes V2 Hardening
+### 7. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -116,12 +147,13 @@ Scope:
 - Per-node timeout and request-size limits.
 - Node-side and controller-side audit events.
 - Better last-check diagnostics and latency display.
-- Optional token display/rotation flow for this app acting as a serving node.
+- Serving bind/reachability diagnostics so users know whether a copied LAN URL
+  can actually be reached from another computer.
 
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 6. GitHub Role/Skill Import Review Pipeline (Merged)
+### 8. GitHub Role/Skill Import Review Pipeline (Merged)
 
 Goal: allow discovery/import of roles and skills from GitHub without blindly
 trusting them.
@@ -150,6 +182,8 @@ batch review.
 
 ## Recommended Immediate Start
 
-Start with **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, start **Evaluation Harness Expansion** because
-it is mostly backend-local and low-conflict with UI/provider work.
+Start with **Workflow Generated-Code Safety**, then **MCP Catalog Trust Gate**.
+These two are higher-risk than normal feature polish because they concern host
+code execution. After those, resume **Debug Orchestrator Report Triage** once
+the user says the report is ready; if the report is not ready, continue with
+**Evaluation Harness Expansion**.
