@@ -69,6 +69,13 @@ The frontend uses this to label rows such as "Anthropic via OpenRouter" versus
 "Anthropic via AgentRouter" without merging the ids. Keep duplicate upstream
 models as separate stable ids unless the routing/cost semantics are identical.
 
+`agentrouter.py` also exposes `check_auth(api_key)`, a no-cost `/models`
+preflight used by diagnostics. AgentRouter can return
+`unauthorized_client_error` before a model call even when a token is saved; the
+preflight lets the app report that as "provider rejected this client/token"
+instead of a generic LiteLLM chat failure. The request sends only transparent app
+identity headers and does not masquerade as another supported client.
+
 ## Adding a provider
 Keep the same shape: an async module that returns plain dicts/lists; expose it
 through a `main.py` endpoint; never leak provider-specific kwargs outside

@@ -1,6 +1,7 @@
 """First-run diagnostics tests (mocked Ollama + registry — no real services)."""
 
 from app import diagnostics
+from app.providers.agentrouter import AuthCheck
 
 
 def _mock(monkeypatch, *, reachable, local, cloud, in_docker=False, host="http://localhost:11434"):
@@ -18,6 +19,7 @@ def _mock(monkeypatch, *, reachable, local, cloud, in_docker=False, host="http:/
     monkeypatch.setattr(diagnostics.ollama, "ollama_host", lambda: host)
     monkeypatch.setattr(diagnostics.registry, "list_models", fake_models)
     monkeypatch.setattr(diagnostics, "running_in_docker", lambda: in_docker)
+    monkeypatch.setattr(diagnostics.config, "cloud_api_keys", lambda: {})
 
 
 def _by_id(result):
@@ -72,3 +74,26 @@ async def test_docker_with_remote_host_no_localhost_fix(monkeypatch):
           host="http://192.168.1.50:11434")
     r = await diagnostics.collect()
     assert "ollama_unreachable" in _by_id(r)                 # plain variant, not the docker one
+
+
+async def test_diagnostics_flags_agentrouter_unauthorized_client(monkeypatch):
+    _mock(monkeypatch, reachable=False, local=0, cloud=1)
+
+    async def fake_agentrouter_check(key):
+        assert key == "AR_KEY"
+        return AuthCheck(
+            ok=False,
+            status_code=401,
+            error_type="unauthorized_client_error",
+            message="unauthorized client detected",
+        )
+
+    monkeypatch.setattr(diagnostics.config, "cloud_api_keys", lambda: {"agentrouter": "AR_KEY"})
+    monkeypatch.setattr(diagnostics.agentrouter, "check_auth", fake_agentrouter_check)
+
+    out = await diagnostics.collect()
+    checks = _by_id(out)
+
+    assert checks["agentrouter_auth_rejected"]["level"] == "warn"
+    assert "unauthorized_client_error" in checks["agentrouter_auth_rejected"]["detail"]
+    assert "rejected this app/client" in checks["agentrouter_auth_rejected"]["fix"]

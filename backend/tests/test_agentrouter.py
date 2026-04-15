@@ -84,3 +84,15 @@ def test_resolve_routes_agentrouter_through_openai_compatible_base(monkeypatch):
     assert resolved["model"] == "openai/claude-sonnet-4-5-20250929"
     assert resolved["api_base"] == config.AGENTROUTER_BASE
     assert resolved["api_key"] == "AR_KEY"
+
+
+def test_agentrouter_unauthorized_client_error_is_actionable():
+    from app import model_runtime
+
+    text = model_runtime.provider_error_text(
+        "agentrouter/claude-sonnet-4-5-20250929",
+        Exception("litellm.AuthenticationError: unauthorized_client_error"),
+    )
+
+    assert "AgentRouter rejected this app/client" in text
+    assert "OpenRouter or a direct provider route" in text

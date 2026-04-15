@@ -80,6 +80,6 @@ class GroupChatPattern(Pattern):
                         yield StreamEvent("token", source=pid, text=piece)
                 yield StreamEvent("done", source=pid)
             except Exception as exc:
-                yield StreamEvent("error", source=pid, text=str(exc))
+                yield StreamEvent("error", source=pid, text=model_runtime.provider_error_text(pid, exc))
 
             round_replies.append((me, reply))

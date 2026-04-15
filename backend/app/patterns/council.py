@@ -35,7 +35,7 @@ async def _run_member(model_id: str, messages: list[dict], queue: asyncio.Queue)
                 await queue.put(StreamEvent("token", source=model_id, text=piece))
         await queue.put(StreamEvent("done", source=model_id))
     except Exception as exc:
-        await queue.put(StreamEvent("error", source=model_id, text=str(exc)))
+        await queue.put(StreamEvent("error", source=model_id, text=model_runtime.provider_error_text(model_id, exc)))
 
 
 def _build_judge_messages(history: list[dict], answers: dict[str, str]) -> list[dict]:
@@ -95,4 +95,4 @@ class CouncilPattern(Pattern):
                     yield StreamEvent("token", source="judge", text=piece)
             yield StreamEvent("done", source="judge")
         except Exception as exc:
-            yield StreamEvent("error", source="judge", text=str(exc))
+            yield StreamEvent("error", source="judge", text=model_runtime.provider_error_text(judge, exc))

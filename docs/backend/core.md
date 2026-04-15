@@ -157,12 +157,24 @@ and LiteLLM. Remote ids (`remote/<node_slug>/<node_model_id>`) are routed by
 `remote_nodes.py` to the configured node's `/api/node/complete` SSE endpoint.
 The helper returns the small subset of LiteLLM's response/chunk shape that the
 patterns, structured-output layer, workflow engine, and context summarizer use.
+`provider_error_text(model_id, exc)` translates known provider failures into
+user-actionable stream errors; currently AgentRouter's
+`unauthorized_client_error` is rewritten to explain that the saved token exists
+but AgentRouter rejected this app/client before the model call.
 
 `remote_nodes.list_models()` discovers enabled configured nodes, decrypts their
 stored token with `AI_DIRECTIVE_SECRETS_KEY`, calls `/api/node/models`, and
 rewrites returned node-local ids into `remote/<node>/<model>` rows. Offline or
 locked nodes are skipped from `/api/models`; the Settings registry still keeps
 their saved definitions.
+
+## diagnostics.py — first-run and provider readiness
+`collect()` gathers Ollama reachability, local/cloud model availability, and
+targeted provider preflights into ordered checks for `FirstRunBanner`.
+AgentRouter keys are probed with `agentrouter.check_auth()` against the
+OpenAI-compatible `/models` endpoint so a stored-but-client-rejected token
+surfaces as `agentrouter_auth_rejected` instead of only failing later inside a
+chat stream.
 
 ## structured.py — the reliability core
 `complete_json(model_id, instruction, input_data, output_schema, max_retries=2,
