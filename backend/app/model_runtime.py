@@ -52,3 +52,20 @@ async def acompletion(model_id: str, *, messages: list[dict], stream: bool = Fal
         return _Response(choices=[_Choice(message=_Message(content=text))])
 
     return await litellm.acompletion(messages=messages, stream=stream, **kwargs, **registry.resolve(model_id))
+
+
+def provider_error_text(model_id: str, exc: Exception) -> str:
+    """Human-facing provider failure text for chat streams.
+
+    Keep the original provider message when we do not recognize it, but translate
+    common gateway/auth failures into something actionable for the user.
+    """
+    raw = str(exc)
+    lowered = raw.lower()
+    if model_id.startswith("agentrouter/") and "unauthorized_client" in lowered:
+        return (
+            "AgentRouter rejected this app/client before the model call. "
+            "The token is present, but AgentRouter returned unauthorized_client_error; "
+            "use OpenRouter or a direct provider route for now, or contact AgentRouter support to allow this client."
+        )
+    return raw

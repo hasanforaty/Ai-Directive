@@ -34,6 +34,6 @@ class SingleChatPattern(Pattern):
             yield StreamEvent(
                 type="error",
                 source=req.model_id,
-                text=str(exc),
+                text=model_runtime.provider_error_text(req.model_id, exc),
                 data={"model_id": req.model_id},
             )

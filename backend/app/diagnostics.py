@@ -11,8 +11,8 @@ one click (e.g. repoint a Dockerised app at `host.docker.internal`).
 import os
 from pathlib import Path
 
-from . import registry
-from .providers import ollama
+from . import config, registry
+from .providers import agentrouter, ollama
 
 
 def running_in_docker() -> bool:
@@ -88,6 +88,34 @@ async def collect() -> dict:
             "No cloud provider keys are configured.",
             "Add a key in Settings to chat with cloud models (e.g. Anthropic, OpenAI).",
         ))
+
+    # --- Provider auth preflights for known client-gated gateways ---
+    keys = config.cloud_api_keys()
+    agentrouter_key = keys.get("agentrouter")
+    if agentrouter_key:
+        auth = await agentrouter.check_auth(agentrouter_key)
+        if auth.ok:
+            checks.append(_check(
+                "ok", "agentrouter_auth_ready", "AgentRouter token accepted",
+                "AgentRouter accepted the saved token during a no-cost /models preflight.",
+            ))
+        else:
+            if auth.error_type == "unauthorized_client_error":
+                detail = "AgentRouter returned 401 unauthorized_client_error during the /models preflight."
+                fix = (
+                    "This means the token is saved, but AgentRouter rejected this app/client before any model call. "
+                    "Use OpenRouter or a direct provider route for now, or contact AgentRouter support to allow this client."
+                )
+            else:
+                suffix = f" ({auth.error_type})" if auth.error_type else ""
+                status = f"HTTP {auth.status_code}" if auth.status_code else "network error"
+                detail = f"AgentRouter token preflight failed: {status}{suffix}."
+                fix = "Check the token in Settings, retry later, or use another provider route."
+            checks.append(_check(
+                "warn", "agentrouter_auth_rejected", "AgentRouter is not usable",
+                detail,
+                fix,
+            ))
 
     return {
         "ok": usable,

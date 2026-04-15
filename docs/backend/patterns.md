@@ -3,7 +3,7 @@ covers: backend/app/patterns/*.py
 directive: If you add/change a pattern or the Pattern interface, update this file
            in the same change (the contract, the pattern list, the "how to add
            one" steps). Register new patterns in patterns/__init__.py.
-last-verified: 2026-06-25
+last-verified: 2026-06-28
 -->
 
 # Patterns
@@ -33,7 +33,10 @@ class Pattern(ABC):
 `main.chat` accumulates `token` text per `source`; `status` signals structural
 changes (council phase, agent step); `done`/`error` end a source's turn. The
 frontend renders this event shape generically, so new patterns need no UI
-plumbing for the stream itself.
+plumbing for the stream itself. Patterns that call models directly should pass
+caught provider exceptions through `model_runtime.provider_error_text()` before
+yielding `error`, so known gateway/auth failures become actionable user-facing
+messages.
 
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
