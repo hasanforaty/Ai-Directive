@@ -93,6 +93,18 @@ export function ModelsPage({ onChanged }: Props) {
     () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => cloudProviderLabel(a).localeCompare(cloudProviderLabel(b))),
     [cloud],
   )
+  const cloudProviderStats = useMemo(
+    () => cloudProviders.map((provider) => {
+      const models = cloud.filter((m) => m.provider === provider)
+      return {
+        provider,
+        total: models.length,
+        active: models.filter((m) => m.enabled).length,
+      }
+    }),
+    [cloud, cloudProviders],
+  )
+  const anyCloudFilter = cloudQuery.trim() !== '' || cloudProvider !== '__all__' || cloudPricing !== '__all__' || cloudCapability !== '__all__'
   const filteredCloud = useMemo(() => {
     const q = cloudQuery.trim().toLowerCase()
     return cloud.filter((m) => {
@@ -637,7 +649,26 @@ export function ModelsPage({ onChanged }: Props) {
           <p className="mb-3 text-xs text-muted-foreground">
             Hosted models from your cloud providers. Free text models can appear by default; paid or specialized entries stay out of pickers until activated.
           </p>
-          <div className="mb-4 grid gap-2 md:grid-cols-[minmax(220px,1fr)_180px_150px_170px]">
+          <div className="mb-3 flex gap-2 overflow-x-auto rounded-lg border border-border bg-secondary/20 p-2">
+            <ProviderFilterChip
+              active={cloudProvider === '__all__'}
+              label="All"
+              count={cloud.length}
+              activeCount={cloud.filter((m) => m.enabled).length}
+              onClick={() => setCloudProvider('__all__')}
+            />
+            {cloudProviderStats.map((stat) => (
+              <ProviderFilterChip
+                key={stat.provider}
+                active={cloudProvider === stat.provider}
+                label={cloudProviderLabel(stat.provider)}
+                count={stat.total}
+                activeCount={stat.active}
+                onClick={() => setCloudProvider(stat.provider)}
+              />
+            ))}
+          </div>
+          <div className="mb-4 grid gap-2 md:grid-cols-[minmax(220px,1fr)_150px_170px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -647,15 +678,6 @@ export function ModelsPage({ onChanged }: Props) {
                 className="pl-8"
               />
             </div>
-            <Select value={cloudProvider} onValueChange={setCloudProvider}>
-              <SelectTrigger><SelectValue placeholder="Provider" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">All providers</SelectItem>
-                {cloudProviders.map((provider) => (
-                  <SelectItem key={provider} value={provider}>{cloudProviderLabel(provider)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Select value={cloudPricing} onValueChange={setCloudPricing}>
               <SelectTrigger><SelectValue placeholder="Price" /></SelectTrigger>
               <SelectContent>
@@ -673,6 +695,21 @@ export function ModelsPage({ onChanged }: Props) {
                 <SelectItem value="vision">Vision</SelectItem>
               </SelectContent>
             </Select>
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-10 gap-2"
+              disabled={!anyCloudFilter}
+              onClick={() => {
+                setCloudQuery('')
+                setCloudProvider('__all__')
+                setCloudPricing('__all__')
+                setCloudCapability('__all__')
+              }}
+            >
+              <X className="size-4" />
+              Clear
+            </Button>
           </div>
           {Object.entries(cloudByProvider).map(([prov, models]) => (
             <div key={prov} className="mb-4 last:mb-0">
@@ -739,6 +776,38 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
       )}
     >
       {children}
+    </button>
+  )
+}
+
+function ProviderFilterChip({
+  active,
+  label,
+  count,
+  activeCount,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  count: number
+  activeCount: number
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'flex min-w-max items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        active ? 'border-primary bg-primary/15 text-foreground' : 'border-border bg-background/50 text-muted-foreground hover:bg-accent hover:text-foreground',
+      )}
+    >
+      <span className="font-medium">{label}</span>
+      <span className="rounded-full border border-border/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">{count}</span>
+      {activeCount > 0 && (
+        <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-400">{activeCount} active</span>
+      )}
     </button>
   )
 }
