@@ -14,6 +14,24 @@ def test_normalize_snaps_bad_model_and_drops_junk():
     steps = planner._normalize(wf, "ollama/real", ["ollama/real"])
     assert [s["type"] for s in steps] == ["ai", "code"]
     assert steps[0]["config"]["model_id"] == "ollama/real"  # snapped to a real id
+    assert steps[1]["config"]["generated_by"] == "ai_planner"
+
+
+def test_normalize_marks_nested_generated_code_steps():
+    wf = {"name": "t", "steps": [
+        {
+            "type": "map",
+            "config": {
+                "over": "items",
+                "step": {
+                    "type": "code",
+                    "config": {"source": "def run(data):\n    return data"},
+                },
+            },
+        },
+    ]}
+    steps = planner._normalize(wf, "ollama/real", ["ollama/real"])
+    assert steps[0]["config"]["step"]["config"]["generated_by"] == "ai_planner"
 
 
 def test_normalize_council_defaults_judge():

@@ -430,6 +430,13 @@ export interface WorkflowStep {
   output_schema?: Record<string, unknown> | null
 }
 
+export interface WorkflowSafety {
+  sandbox_code_step_enabled: boolean
+  sandbox_available: boolean
+  code_steps_sandboxed: boolean
+  generated_code_requires_approval: boolean
+}
+
 export interface Workflow {
   id: number
   name: string

@@ -27,16 +27,33 @@ CODE_TIMEOUT = 30  # seconds a code step may run
 
 # --- code steps -------------------------------------------------------------
 
-def _run_code(source: str, data) -> dict:
+def code_safety_status() -> dict:
+    """Current workflow-code execution posture for API/UI diagnostics."""
+    sandbox_available = sandbox.available()
+    return {
+        "sandbox_code_step_enabled": config.SANDBOX_CODE_STEP,
+        "sandbox_available": sandbox_available,
+        "code_steps_sandboxed": config.SANDBOX_CODE_STEP and sandbox_available,
+        "generated_code_requires_approval": True,
+    }
+
+
+def _run_code(source: str, data, *, generated: bool = False, allow_host_generated_code: bool = False) -> dict:
     """Run user Python with `def run(data)`: JSON in, JSON out.
 
     Prefer the Docker sandbox when it's enabled and available (AIDIR_SANDBOX_
     CODE_STEP=1); otherwise fall back to a local subprocess. The fallback runs
-    user-authored code on the host — fine for the workflow code step the user
-    wrote themselves, but agent-written code always goes through the sandbox.
+    user-authored code on the host. AI-planned code steps fail closed unless the
+    sandbox is active or the caller explicitly allows generated code on the host
+    for this run.
     """
     if config.SANDBOX_CODE_STEP and sandbox.available():
         return sandbox.run_python_step(source, data, timeout=CODE_TIMEOUT)
+    if generated and not allow_host_generated_code:
+        raise RuntimeError(
+            "AI-generated workflow code is blocked because the workflow code sandbox is not active. "
+            "Enable AIDIR_SANDBOX_CODE_STEP=1 with Docker available, or explicitly allow this run to execute generated code on the host."
+        )
     return _run_code_subprocess(source, data)
 
 
@@ -193,7 +210,7 @@ async def _run_loop(cfg: dict, data, schema: dict | None) -> dict:
             "rounds": rounds, "feedback": verdict.get("feedback", "")}
 
 
-async def _run_map(cfg: dict, data) -> dict:
+async def _run_map(cfg: dict, data, *, allow_host_generated_code: bool = False) -> dict:
     """Run a sub-step once per item of a list, collecting the outputs."""
     over = cfg.get("over")
     if over and isinstance(data, dict) and isinstance(data.get(over), list):
@@ -205,7 +222,7 @@ async def _run_map(cfg: dict, data) -> dict:
     sub = cfg.get("step") or {}
     results = []
     for item in items:
-        out = await run_step(sub, item)
+        out = await run_step(sub, item, allow_host_generated_code=allow_host_generated_code)
         # Merge the source item into the result so the original fields (e.g. a
         # file's path) survive — the sub-step's output wins on key clashes.
         if isinstance(item, dict) and isinstance(out, dict):
@@ -216,7 +233,11 @@ async def _run_map(cfg: dict, data) -> dict:
 
 # --- step dispatch ----------------------------------------------------------
 
-async def run_step(step: dict, data) -> dict:
+def _is_ai_generated_code_step(step: dict, cfg: dict) -> bool:
+    return step.get("type") == "code" and cfg.get("generated_by") == "ai_planner"
+
+
+async def run_step(step: dict, data, *, allow_host_generated_code: bool = False) -> dict:
     cfg = step.get("config") or {}
     schema = step.get("output_schema")
     stype = step["type"]
@@ -245,9 +266,15 @@ async def run_step(step: dict, data) -> dict:
         ctx = tools.ToolContext(data=data)
         out = await asyncio.to_thread(tool.run, cfg.get("params") or {}, ctx)
     elif stype == "code":
-        out = await asyncio.to_thread(_run_code, cfg.get("source", ""), data)
+        out = await asyncio.to_thread(
+            _run_code,
+            cfg.get("source", ""),
+            data,
+            generated=_is_ai_generated_code_step(step, cfg),
+            allow_host_generated_code=allow_host_generated_code,
+        )
     elif stype == "map":
-        out = await _run_map(cfg, data)
+        out = await _run_map(cfg, data, allow_host_generated_code=allow_host_generated_code)
     else:
         raise ValueError(f"unknown step type '{stype}'")
 
@@ -256,7 +283,7 @@ async def run_step(step: dict, data) -> dict:
     return out
 
 
-async def run_workflow(workflow: dict, on_progress=None):
+async def run_workflow(workflow: dict, on_progress=None, *, allow_host_generated_code: bool = False):
     """Run all steps in order. Returns (status, log). Stops at the first error.
 
     Each log entry carries started_at / status / duration so the UI can show
@@ -278,7 +305,7 @@ async def run_workflow(workflow: dict, on_progress=None):
         log.append(entry)
         await emit()
         try:
-            data = await run_step(step, data)
+            data = await run_step(step, data, allow_host_generated_code=allow_host_generated_code)
             entry["output"] = data
             entry["status"] = "done"
         except Exception as exc:

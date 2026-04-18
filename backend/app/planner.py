@@ -77,6 +77,15 @@ def _normalize(wf: dict, default_model: str, model_ids: list[str]) -> list[dict]
             continue  # unknown tool — drop the step
         if t == "code" and not cfg.get("source"):
             continue
+        if t == "code":
+            cfg["generated_by"] = "ai_planner"
+        if t == "map" and isinstance(cfg.get("step"), dict):
+            sub = dict(cfg["step"])
+            sub_cfg = dict(sub.get("config") or {})
+            if sub.get("type") == "code" and sub_cfg.get("source"):
+                sub_cfg["generated_by"] = "ai_planner"
+                sub["config"] = sub_cfg
+                cfg["step"] = sub
         steps.append({
             "type": t, "label": s.get("label") or t, "config": cfg,
             "output_schema": s.get("output_schema"),

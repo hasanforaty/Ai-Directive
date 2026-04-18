@@ -2,7 +2,7 @@
 covers: backend/app/workflow.py, scheduler.py
 directive: If you add a step type, change the run log shape, or alter the
            scheduler, update this file in the same change.
-last-verified: 2026-06-24
+last-verified: 2026-06-28
 -->
 
 # Workflow engine
@@ -18,7 +18,7 @@ decides its own — see [agent.md](agent.md)).
 | `ai` | model call constrained to `output_schema` via `structured.complete_json`; `raw_text:true` returns plain `{text}` (for OCR/transcription) | `{model_id, instruction, images_from?, raw_text?}` |
 | `council` | a panel + judge as one step (`_run_council`) | `{members, judge, instruction, images_from?}` |
 | `tool` | a built-in tool from `tools.REGISTRY` (read_file/write_file/list_dir/…) | `{tool, params}` |
-| `code` | user Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else subprocess (`_run_code` → `sandbox.run_python_step` or `_run_code_subprocess`) | `{source}` |
+| `code` | Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else host subprocess for user-authored code. AI-planned code is tagged and blocked from host fallback unless the run explicitly allows it (`_run_code` → `sandbox.run_python_step` or `_run_code_subprocess`) | `{source, generated_by?}` |
 | `map` | run a sub-step once per item of a list, merging each source item into its result (`_run_map`) | `{over, step}` |
 | `loop` | evaluator-optimizer: generate → judge → revise until approved or `max_rounds` (`_run_loop`); a `structured.complete_json` verdict (`_VERDICT_SCHEMA`) decides. Returns `{result, approved, rounds, feedback}` | `{model_id, instruction, criteria, judge?, max_rounds?, content_schema?}` |
 
@@ -38,6 +38,14 @@ live counter, then updated on completion. `on_progress(log)` is called after eac
 change — `main.run_workflow_now` uses it to write `db.update_run_log` for the
 polling UI, and supports cancel via the `_run_tasks` task dict.
 
+Workflow code posture is exposed through `code_safety_status()` and
+`GET /api/workflows/safety`. If the sandbox is inactive, user-authored `code`
+steps still use the existing host subprocess fallback, but code steps marked
+`generated_by: "ai_planner"` fail closed unless the caller passes
+`allow_host_generated_code=true` for that run. The Workflows UI shows the
+sandbox status and requires an explicit per-run confirmation before sending that
+override.
+
 ## Scheduling (`scheduler.py`)
 APScheduler `AsyncIOScheduler`. `start()` registers a cron job per workflow that
 has a `schedule`; `reschedule(wid)` keeps a single workflow's job in sync and is
@@ -52,7 +60,8 @@ workflow won't double-fire), `misfire_grace_time=3600`.
 runnable workflow draft (`{name, steps}`) via `structured.complete_json` against
 `WORKFLOW_SCHEMA`, then `_normalize` makes it safe to run: snaps model ids to
 ones that actually exist, drops unknown step types / tools, fills labels +
-council judge, and repairs (re-prompts) if no usable steps come back. Exposed at
+council judge, tags AI-generated top-level and nested `map` `code` steps with
+`generated_by: "ai_planner"`, and repairs (re-prompts) if no usable steps come back. Exposed at
 `POST /api/workflows/plan` — it returns the draft only; the user reviews it in
 the editor and runs it with the normal engine (we never auto-execute a generated
 plan). "Plan with the agent, run with the engine."

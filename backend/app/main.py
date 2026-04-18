@@ -184,6 +184,10 @@ class WorkflowBody(BaseModel):
     steps: list[WorkflowStep] = []
 
 
+class WorkflowRunBody(BaseModel):
+    allow_host_generated_code: bool = False
+
+
 class ImportBody(BaseModel):
     name: str
     path: str
@@ -907,6 +911,11 @@ async def plan_workflow_ep(body: PlanBody) -> dict:
         raise HTTPException(422, f"could not plan a workflow: {exc}")
 
 
+@app.get("/api/workflows/safety")
+def workflow_safety() -> dict:
+    return workflow.code_safety_status()
+
+
 @app.get("/api/workflows/{wid}")
 def one_workflow(wid: int) -> dict:
     wf = db.get_workflow(wid)
@@ -935,7 +944,7 @@ _run_tasks: dict[int, asyncio.Task] = {}  # run_id -> task, for cancellation
 
 
 @app.post("/api/workflows/{wid}/run")
-async def run_workflow_now(wid: int) -> dict:
+async def run_workflow_now(wid: int, body: WorkflowRunBody | None = None) -> dict:
     """Start a run in the background and return its record immediately.
 
     Workflows can take minutes (cold local models), so we don't block the
@@ -944,6 +953,7 @@ async def run_workflow_now(wid: int) -> dict:
     wf = db.get_workflow(wid)
     if wf is None:
         raise HTTPException(404, "workflow not found")
+    run_options = body or WorkflowRunBody()
     run_id = db.start_run(wid)
 
     async def _go() -> None:
@@ -954,7 +964,11 @@ async def run_workflow_now(wid: int) -> dict:
             db.update_run_log(run_id, log)
 
         try:
-            status, log = await workflow.run_workflow(wf, progress)
+            status, log = await workflow.run_workflow(
+                wf,
+                progress,
+                allow_host_generated_code=run_options.allow_host_generated_code,
+            )
             error = next((e["error"] for e in log if e.get("error")), None)
             db.finish_run(run_id, status, log, error)
         except asyncio.CancelledError:

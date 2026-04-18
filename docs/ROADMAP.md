@@ -39,6 +39,9 @@ Already merged:
 - Estimated usage telemetry for chat, CLI, and remote-node streams.
 - Provider route clarity for duplicate upstream models across direct providers,
   OpenRouter, AgentRouter, local Ollama, and remote nodes.
+- Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
+  status is visible in the Workflows UI, and generated code is blocked from host
+  fallback unless explicitly allowed for that run.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -63,23 +66,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Workflow Generated-Code Safety
-
-Goal: close the highest-risk gap found in
-[GAP_AUDIT.md](GAP_AUDIT.md): AI-planned workflow `code` steps can run on the
-host unless the optional workflow sandbox is enabled.
-
-Scope:
-
-- Fail closed or require explicit user confirmation before running
-  model-generated Python outside Docker.
-- Surface workflow-code sandbox status in the Workflows UI before Run.
-- Keep hand-written trusted workflow code usable, but make the risk visible.
-
-Owner/worktree: workflow safety worktree; touches `planner.py`, `workflow.py`,
-`WorkflowsPage.tsx`, and `docs/backend/workflow.md`.
-
-### 2. MCP Catalog Trust Gate
+### 1. MCP Catalog Trust Gate
 
 Goal: close the second high-risk gap from
 [GAP_AUDIT.md](GAP_AUDIT.md): one-click MCP catalog installs can start
@@ -94,7 +81,7 @@ Scope:
 
 Owner/worktree: MCP Settings/backend worktree; avoid parallel MCP UI changes.
 
-### 3. Live Provider Smoke / Error Diagnostics
+### 2. Live Provider Smoke / Error Diagnostics
 
 Goal: catch real provider failures before the user discovers them in chat.
 OpenRouter rate/quota/upstream failures and AgentRouter client rejections showed
@@ -114,7 +101,7 @@ Owner/worktree: provider diagnostics worktree; touches provider modules,
 `diagnostics.py`, model runtime error classification, and possibly Settings /
 Models UI.
 
-### 4. Debug Orchestrator Report Triage
+### 3. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -128,7 +115,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 5. Evaluation Harness Expansion
+### 4. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -140,7 +127,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 6. Provider Routing Policy
+### 5. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -155,7 +142,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 7. Usage Telemetry Upgrade
+### 6. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -167,7 +154,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 8. Remote Nodes V2 Hardening
+### 7. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -182,7 +169,7 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 9. API Docs Mechanical Verification
+### 8. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -194,7 +181,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 10. Curated Role/Skill Source Expansion
+### 9. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
