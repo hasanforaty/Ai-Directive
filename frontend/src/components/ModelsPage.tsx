@@ -720,8 +720,8 @@ export function ModelsPage({ onChanged }: Props) {
               </div>
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {models.map((m) => (
-                  <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10 opacity-60')}>
-                    <span className="min-w-0 flex-1">
+                  <div key={m.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', m.enabled ? 'border-border bg-secondary/30' : 'border-border/50 bg-secondary/10')}>
+                    <span className={cn('min-w-0 flex-1', !m.enabled && 'opacity-60')}>
                       <span className="block truncate text-sm font-medium">{m.label}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">{routeDetail(m)} · no download</span>
                       <span className="mt-1 flex flex-wrap gap-1">
@@ -747,6 +747,7 @@ export function ModelsPage({ onChanged }: Props) {
                       disabled={togglingCloud === m.id}
                       aria-label={`${m.enabled ? 'Deactivate' : 'Activate'} ${m.label}`}
                       onCheckedChange={() => void toggleCloud(m)}
+                      className="data-[state=unchecked]:border-border data-[state=unchecked]:bg-secondary data-[state=unchecked]:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
                     />
                   </div>
                 ))}
