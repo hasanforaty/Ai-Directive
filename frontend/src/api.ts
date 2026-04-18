@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -269,8 +269,15 @@ export const api = {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal, model_id }),
     }))
   },
-  async runWorkflow(id: number): Promise<WorkflowRun> {
-    return json<WorkflowRun>(await fetch(`/api/workflows/${id}/run`, { method: 'POST' }))
+  async workflowSafety(): Promise<WorkflowSafety> {
+    return json<WorkflowSafety>(await fetch('/api/workflows/safety'))
+  },
+  async runWorkflow(id: number, options?: { allow_host_generated_code?: boolean }): Promise<WorkflowRun> {
+    return json<WorkflowRun>(await fetch(`/api/workflows/${id}/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(options ?? {}),
+    }))
   },
   async workflowRuns(id: number): Promise<WorkflowRun[]> {
     return (await json<{ runs: WorkflowRun[] }>(await fetch(`/api/workflows/${id}/runs`))).runs

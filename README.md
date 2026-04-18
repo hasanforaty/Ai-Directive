@@ -252,6 +252,7 @@ Open logical gaps from the latest audit live in
 - [x] OpenRouter provider support with free-model discovery and paid-model opt-in
 - [x] AgentRouter provider support with namespaced gateway routes and paid-model opt-in
 - [x] Remote AI Directive nodes: authenticated multi-computer model routing
+- [x] Workflow generated-code safety: AI-planned Python runs in sandbox or needs explicit host-run approval
 - [ ] Compare N models side-by-side
 - [ ] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations

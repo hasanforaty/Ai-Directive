@@ -106,8 +106,9 @@ persists the same usage object in assistant message metadata.
 |---|---|---|
 | GET/POST | `/api/workflows` | list / create |
 | POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run) |
+| GET | `/api/workflows/safety` | workflow code execution posture: `{sandbox_code_step_enabled, sandbox_available, code_steps_sandboxed, generated_code_requires_approval}` |
 | GET/PUT/DELETE | `/api/workflows/{id}` | fetch / save / delete |
-| POST | `/api/workflows/{id}/run` | start a background run, returns the run record |
+| POST | `/api/workflows/{id}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active |
 | GET | `/api/workflows/{id}/runs` | run history |
 | GET/DELETE | `/api/runs/{run_id}` | poll a run / delete it |
 | POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run |

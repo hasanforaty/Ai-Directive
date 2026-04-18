@@ -28,29 +28,16 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
 - **AgentRouter raw auth failure**: AgentRouter token preflight failures are now
   surfaced through diagnostics, and chat/council/group rewrite
   `unauthorized_client_error` into an actionable provider message.
+- **AI-planned workflow code host execution**: Planner-created top-level and
+  nested `map` Python steps are tagged with `generated_by: "ai_planner"`.
+  Workflow runs block those steps from host subprocess fallback unless the
+  Docker workflow-code sandbox is active or the user explicitly allows host
+  execution for that run. The Workflows UI shows sandbox status and per-step
+  warnings.
 
 ## Open Gaps
 
-### 1. AI-planned workflow code can run on the host
-
-Severity: high.
-
-`/api/workflows/plan` allows the model to draft `code` steps. The workflow editor
-requires the user to review before running, but the default runtime for workflow
-code is a host subprocess unless `AIDIR_SANDBOX_CODE_STEP=1` and Docker is
-available. That is acceptable for hand-written trusted workflow code, but it is
-too easy for a user to treat "Build with AI" as safe automation and then run
-model-produced Python on the host.
-
-Relevant files: `backend/app/planner.py`, `backend/app/workflow.py`,
-`frontend/src/components/WorkflowsPage.tsx`, `docs/backend/workflow.md`.
-
-Recommended fix: fail closed for AI-generated `code` steps unless the Docker
-sandbox is available, or mark generated code steps as requiring an explicit
-"run on host" confirmation. The UI should show sandbox status next to any code
-step before Run.
-
-### 2. MCP catalog installs unsandboxed third-party code without a scan gate
+### 1. MCP catalog installs unsandboxed third-party code without a scan gate
 
 Severity: high.
 
@@ -67,7 +54,7 @@ versions where possible, and add a scan/verify step before enabling a catalog
 server. Until then, catalog installs should be described as "trusted local code",
 not just "recommended tools".
 
-### 3. Provider live smoke coverage is incomplete
+### 2. Provider live smoke coverage is incomplete
 
 Severity: medium.
 
@@ -87,7 +74,7 @@ rate-limit, quota, upstream outage, unsupported-model, and client-rejected
 failures without printing secrets. Paid/credit-consuming checks should require
 explicit user intent and use tiny prompts.
 
-### 4. Remote-node share panel cannot prove LAN reachability
+### 3. Remote-node share panel cannot prove LAN reachability
 
 Severity: medium.
 
@@ -102,7 +89,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 5. Provider route choice is visible but not decision-friendly
+### 4. Provider route choice is visible but not decision-friendly
 
 Severity: medium.
 
@@ -117,7 +104,7 @@ Relevant files: `backend/app/registry.py`, `frontend/src/components/ModelSelecto
 Recommended fix: add route preference metadata and filters/sort modes. Do not
 auto-reroute hiddenly; keep explicit model ids.
 
-### 6. Usage telemetry is still estimated and not aggregated
+### 5. Usage telemetry is still estimated and not aggregated
 
 Severity: medium.
 
@@ -132,7 +119,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 7. Eval harness is runnable but not decision-grade
+### 6. Eval harness is runnable but not decision-grade
 
 Severity: medium.
 
@@ -145,7 +132,7 @@ Relevant files: `backend/evals/*`, `docs/backend/evals.md`, `docs/ROADMAP.md`.
 Recommended fix: add negative controls, stable report output, and model/provider
 presets for local-vs-cloud and council-size sweeps.
 
-### 8. API docs are human-readable but hard to mechanically verify
+### 7. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

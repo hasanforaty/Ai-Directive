@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
-import type { Model, RunStep, SavedSchema, ToolSpec, Workflow, WorkflowRun } from '../types'
+import type { Model, RunStep, SavedSchema, ToolSpec, Workflow, WorkflowRun, WorkflowSafety } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { ModelChip } from './ParticipantPicker'
@@ -86,6 +86,14 @@ function stepSummary(s: EditStep): string {
   return ''
 }
 
+function stepHasGeneratedCode(s: EditStep | any): boolean {
+  if (!s) return false
+  const cfg = s.config || {}
+  if (s.type === 'code' && cfg.generated_by === 'ai_planner') return true
+  if (s.type === 'map' && cfg.step) return stepHasGeneratedCode(cfg.step)
+  return false
+}
+
 export function WorkflowsPage() {
   const [list, setList] = useState<Workflow[]>([])
   const [models, setModels] = useState<Model[]>([])
@@ -105,12 +113,15 @@ export function WorkflowsPage() {
   const [planGoal, setPlanGoal] = useState('')
   const [planModel, setPlanModel] = useState('')
   const [workflowQuery, setWorkflowQuery] = useState('')
+  const [safety, setSafety] = useState<WorkflowSafety | null>(null)
+  const [allowHostGeneratedCode, setAllowHostGeneratedCode] = useState(false)
 
   useEffect(() => {
     void api.workflows().then(setList)
     void api.models().then((m) => setModels(m.filter((x) => x.available && x.chat)))
     void api.schemas().then(setSavedSchemas)
     void api.tools().then(setToolSpecs)
+    void api.workflowSafety().then(setSafety)
   }, [])
 
   // Reset the field builder when switching steps.
@@ -129,6 +140,9 @@ export function WorkflowsPage() {
     if (!q) return list
     return list.filter((w) => [w.name, w.schedule ?? ''].some((value) => value.toLowerCase().includes(q)))
   }, [list, workflowQuery])
+  const hasGeneratedCode = useMemo(() => steps.some(stepHasGeneratedCode), [steps])
+  const sandboxActive = Boolean(safety?.code_steps_sandboxed)
+  const generatedCodeBlocked = hasGeneratedCode && !sandboxActive && !allowHostGeneratedCode
 
   async function open(id: number) {
     const wf = await api.getWorkflow(id)
@@ -146,6 +160,7 @@ export function WorkflowsPage() {
     }))
     setSelectedStep(wf.steps.length ? 0 : null)
     setLastRun(null); setMsg(null)
+    setAllowHostGeneratedCode(false)
     setRuns(await api.workflowRuns(id))
   }
 
@@ -166,6 +181,7 @@ export function WorkflowsPage() {
       setList(await api.workflows())
       await open(wf.id)
       setShowPlan(false); setPlanGoal('')
+      setAllowHostGeneratedCode(false)
       setMsg('Drafted by AI — review each step, then Run.')
     } catch (e) {
       setMsg(`⚠ ${(e as Error).message}`)
@@ -250,12 +266,16 @@ export function WorkflowsPage() {
 
   async function run() {
     if (!sel) return
+    if (generatedCodeBlocked) {
+      setMsg('⚠ This workflow contains AI-generated code and the code sandbox is not active. Enable the sandbox or confirm host execution for this run.')
+      return
+    }
     setMsg(null); setLastRun(null); setBusy('run')  // busy stays 'run' the whole time -> Stop shows
     try {
       await persist()
       // Start in the background, then poll — workflows can take minutes on cold
       // local models. We update on every poll so steps appear live.
-      let r = await api.runWorkflow(sel.id)
+      let r = await api.runWorkflow(sel.id, { allow_host_generated_code: allowHostGeneratedCode })
       setRunId(r.id); setLastRun(r)
       while (r.status === 'running') {
         await new Promise((res) => setTimeout(res, 1500))
@@ -371,8 +391,37 @@ export function WorkflowsPage() {
               <Button variant="secondary" onClick={save} disabled={busy !== ''}>{busy === 'save' ? 'Saving…' : 'Save'}</Button>
               {busy === 'run'
                 ? <Button variant="destructive" className="gap-1.5" onClick={stop}><Square className="size-4" /> Stop</Button>
-                : <Button className="gap-1.5" onClick={run} disabled={busy !== ''}><Play className="size-4" /> Run now</Button>}
+                : <Button className="gap-1.5" onClick={run} disabled={busy !== '' || generatedCodeBlocked}><Play className="size-4" /> Run now</Button>}
             </div>
+            {(hasGeneratedCode || safety) && (
+              <div className={cn(
+                'mb-4 rounded-lg border px-3 py-2 text-sm',
+                hasGeneratedCode && !sandboxActive
+                  ? 'border-amber-900/60 bg-amber-500/10 text-amber-200'
+                  : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300',
+              )}>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasGeneratedCode && !sandboxActive ? <AlertTriangle className="size-4 shrink-0" /> : <CheckCircle2 className="size-4 shrink-0" />}
+                  <span>
+                    {sandboxActive
+                      ? 'Workflow code steps are running in the Docker sandbox.'
+                      : 'Workflow code steps run on the host unless sandboxing is enabled.'}
+                    {hasGeneratedCode && ' This workflow includes AI-generated code.'}
+                  </span>
+                </div>
+                {hasGeneratedCode && !sandboxActive && (
+                  <label className="mt-2 flex items-start gap-2 text-xs leading-relaxed">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 accent-[var(--primary)]"
+                      checked={allowHostGeneratedCode}
+                      onChange={(e) => setAllowHostGeneratedCode(e.target.checked)}
+                    />
+                    <span>I reviewed the generated Python and allow this run to execute it on the host.</span>
+                  </label>
+                )}
+              </div>
+            )}
             {msg && (
               <div className={cn('mb-4 rounded-lg border px-3 py-2 text-sm',
                 msg.startsWith('⚠') ? 'border-red-900/60 bg-red-950/40 text-red-300' : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300')}>
@@ -485,8 +534,22 @@ export function WorkflowsPage() {
                     </>
                   )}
                   {s.type === 'code' && (
-                    <Textarea rows={6} className="font-mono text-xs" value={s.config.source || ''}
-                      onChange={(e) => patchConfig(i, { source: e.target.value })} />
+                    <>
+                      {s.config.generated_by === 'ai_planner' && (
+                        <div className={cn(
+                          'rounded-lg border px-3 py-2 text-xs leading-relaxed',
+                          sandboxActive
+                            ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300'
+                            : 'border-amber-900/60 bg-amber-500/10 text-amber-200',
+                        )}>
+                          {sandboxActive
+                            ? 'AI-planned Python will run in the Docker sandbox.'
+                            : 'AI-planned Python is blocked by default while the Docker sandbox is inactive. Review it before allowing host execution.'}
+                        </div>
+                      )}
+                      <Textarea rows={6} className="font-mono text-xs" value={s.config.source || ''}
+                        onChange={(e) => patchConfig(i, { source: e.target.value })} />
+                    </>
                   )}
                   {s.type === 'tool' && (
                     <WorkflowToolFields
