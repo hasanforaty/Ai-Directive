@@ -20,6 +20,14 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   `docs/REMOTE_NODES.md`, `docs/API.md`, `docs/DATA_MODEL.md`,
   `docs/backend/core.md`, and `docs/frontend.md` now describe the implemented
   serving-node token flow instead of treating it as future work.
+- **Settings / Models UX polish**: Settings now has a section rail with primary
+  content shown directly, cloud API keys are collapsed/scrollable, secondary
+  role/skill/MCP catalogs stay collapsed, Models → Cloud has provider chips, and
+  inactive cloud-model toggles remain visible. This is no longer a standalone
+  remaining phase; future UI work should be scoped to specific feature gaps.
+- **AgentRouter raw auth failure**: AgentRouter token preflight failures are now
+  surfaced through diagnostics, and chat/council/group rewrite
+  `unauthorized_client_error` into an actionable provider message.
 
 ## Open Gaps
 
@@ -59,7 +67,27 @@ versions where possible, and add a scan/verify step before enabling a catalog
 server. Until then, catalog installs should be described as "trusted local code",
 not just "recommended tools".
 
-### 3. Remote-node share panel cannot prove LAN reachability
+### 3. Provider live smoke coverage is incomplete
+
+Severity: medium.
+
+Unit tests cover provider configuration and routing, but they do not prove that a
+freshly saved provider key can complete a real request, that a selected free
+OpenRouter model is currently usable, or that a gateway is rejecting this client
+before chat. AgentRouter now has a preflight diagnostic, but OpenRouter
+rate-limit/quota/upstream failures and direct-provider auth failures still need
+a deliberate opt-in smoke path.
+
+Relevant files: `backend/app/diagnostics.py`, `backend/app/model_runtime.py`,
+`backend/app/providers/*.py`, `frontend/src/components/SettingsPage.tsx`,
+`frontend/src/components/ModelsPage.tsx`.
+
+Recommended fix: add an opt-in provider smoke command/API that classifies auth,
+rate-limit, quota, upstream outage, unsupported-model, and client-rejected
+failures without printing secrets. Paid/credit-consuming checks should require
+explicit user intent and use tiny prompts.
+
+### 4. Remote-node share panel cannot prove LAN reachability
 
 Severity: medium.
 
@@ -74,7 +102,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 4. Provider route choice is visible but not decision-friendly
+### 5. Provider route choice is visible but not decision-friendly
 
 Severity: medium.
 
@@ -89,7 +117,7 @@ Relevant files: `backend/app/registry.py`, `frontend/src/components/ModelSelecto
 Recommended fix: add route preference metadata and filters/sort modes. Do not
 auto-reroute hiddenly; keep explicit model ids.
 
-### 5. Usage telemetry is still estimated and not aggregated
+### 6. Usage telemetry is still estimated and not aggregated
 
 Severity: medium.
 
@@ -104,7 +132,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 6. Eval harness is runnable but not decision-grade
+### 7. Eval harness is runnable but not decision-grade
 
 Severity: medium.
 
@@ -117,7 +145,7 @@ Relevant files: `backend/evals/*`, `docs/backend/evals.md`, `docs/ROADMAP.md`.
 Recommended fix: add negative controls, stable report output, and model/provider
 presets for local-vs-cloud and council-size sweeps.
 
-### 7. API docs are human-readable but hard to mechanically verify
+### 8. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 
@@ -130,4 +158,3 @@ Relevant files: `docs/API.md`, `backend/app/main.py`.
 Recommended fix: eventually split compressed rows into one exact method/path per
 route, then add a small CI/doc check that every `@app.*("/api/...")` route appears
 in the API doc.
-

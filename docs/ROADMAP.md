@@ -27,14 +27,15 @@ Already merged:
   LiteLLM/OpenAI-compatible routing.
 - AgentRouter provider support with encrypted `AGENT_ROUTER_TOKEN` plumbing,
   curated gateway catalog, paid/default-off activation, and
-  LiteLLM/OpenAI-compatible routing.
+  LiteLLM/OpenAI-compatible routing, plus diagnostics for AgentRouter
+  `unauthorized_client_error` preflight failures.
 - Remote AI Directive nodes design: context ownership, node API, token flow,
   model-id scheme, CLI behavior, security boundaries, full implementation,
   Settings UI, serving-node share panel, CLI display, token rotation, and usage
   telemetry documented in [REMOTE_NODES.md](REMOTE_NODES.md).
 - Settings workspace section rail, direct primary section content, collapsed
   secondary catalogs/import panels, response profile control, and provider key
-  management.
+  management; Models → Cloud provider chips and high-contrast inactive toggles.
 - Estimated usage telemetry for chat, CLI, and remote-node streams.
 - Provider route clarity for duplicate upstream models across direct providers,
   OpenRouter, AgentRouter, local Ollama, and remote nodes.
@@ -51,6 +52,14 @@ route as a distinct model id. Example: a direct Anthropic Claude id, an
 OpenRouter Claude id, and an AgentRouter Claude id must remain separate because
 pricing, credits, rate limits, outages, logging, and request routing differ.
 The UI should make the provider/gateway obvious instead of merging the rows.
+
+## Gap Source
+
+The authoritative implementation/product gap list is
+[GAP_AUDIT.md](GAP_AUDIT.md), especially its **Open Gaps** section. This roadmap
+turns those gaps plus requested future improvements into a work order. When a
+gap closes, move it out of `GAP_AUDIT.md`'s open list and update this order in
+the same change.
 
 ## Recommended Order
 
@@ -85,7 +94,27 @@ Scope:
 
 Owner/worktree: MCP Settings/backend worktree; avoid parallel MCP UI changes.
 
-### 3. Debug Orchestrator Report Triage
+### 3. Live Provider Smoke / Error Diagnostics
+
+Goal: catch real provider failures before the user discovers them in chat.
+OpenRouter rate/quota/upstream failures and AgentRouter client rejections showed
+that unit tests are not enough for cloud-provider readiness.
+
+Scope:
+
+- Add an opt-in smoke command/API for configured providers without printing
+  secrets.
+- Classify auth, rate-limit, quota, upstream outage, unsupported-model, and
+  client-rejected failures.
+- Test at least one activated OpenRouter free text route, AgentRouter preflight,
+  direct keyed providers when present, and local Ollama.
+- Keep paid/credit-consuming checks explicit and tiny.
+
+Owner/worktree: provider diagnostics worktree; touches provider modules,
+`diagnostics.py`, model runtime error classification, and possibly Settings /
+Models UI.
+
+### 4. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -99,7 +128,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 4. Evaluation Harness Expansion
+### 5. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -111,7 +140,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 5. Provider Routing Policy
+### 6. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -126,7 +155,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 6. Usage Telemetry Upgrade
+### 7. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -138,7 +167,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 7. Remote Nodes V2 Hardening
+### 8. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -153,22 +182,31 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 8. GitHub Role/Skill Import Review Pipeline (Merged)
+### 9. API Docs Mechanical Verification
 
-Goal: allow discovery/import of roles and skills from GitHub without blindly
-trusting them.
+Goal: make endpoint docs mechanically checkable.
 
 Scope:
 
-- Fetch candidate files into a quarantine/review area.
-- Parse frontmatter and body, surface provenance/license/source URL.
-- Show diffs and warnings before install.
-- Install only after explicit user approval.
-- Never execute repo code as part of import.
+- Split compressed method/path rows into exact route rows where needed.
+- Add a small route-vs-doc check for `@app.*("/api/...")`.
+- Keep API docs useful for humans, not only machines.
 
-Status: merged 2026-06-27. Backend preview/install APIs and Settings review UI
-are in place. Future work can add curated remote source lists, search, and
-batch review.
+Owner/worktree: docs/backend test worktree.
+
+### 10. Curated Role/Skill Source Expansion
+
+Goal: build on the already-merged GitHub role/skill import review pipeline with
+reviewed remote source lists.
+
+Scope:
+
+- Add curated source lists for useful GitHub role/skill repositories.
+- Review entries before they become one-click suggestions.
+- Keep quarantine/preview/install approval in the existing pipeline.
+- Never execute repo code as part of discovery/import.
+
+Owner/worktree: role/skill catalog worktree.
 
 ## Parallel Work Rules For Upcoming Phases
 
@@ -186,4 +224,5 @@ Start with **Workflow Generated-Code Safety**, then **MCP Catalog Trust Gate**.
 These two are higher-risk than normal feature polish because they concern host
 code execution. After those, resume **Debug Orchestrator Report Triage** once
 the user says the report is ready; if the report is not ready, continue with
-**Evaluation Harness Expansion**.
+**Live Provider Smoke / Error Diagnostics** and then **Evaluation Harness
+Expansion**.
