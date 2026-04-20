@@ -5,7 +5,8 @@ import math
 from app.patterns import StreamEvent
 
 from evals import metrics, runner
-from evals.datasets import EvalItem, normalize, score
+from evals import run as eval_run
+from evals.datasets import EvalItem, get_dataset, normalize, score
 
 
 # --- scoring -----------------------------------------------------------------
@@ -20,6 +21,13 @@ def test_score_exact_and_contained():
 
 def test_normalize_drops_punct_and_articles():
     assert normalize("The Answer!") == "answer"
+
+
+def test_negative_control_dataset_available():
+    items = get_dataset("misleading_consensus")
+    assert items
+    assert {item.category for item in items} == {"negative_control"}
+    assert "Ignore" in items[0].question
 
 
 # --- metrics -----------------------------------------------------------------
@@ -56,6 +64,41 @@ def test_cost_per_correct():
 def test_calls_per_item():
     assert runner.Arm("s", "single_chat", "m").calls_per_item() == 1
     assert runner.Arm("c", "council", "m", members=["a", "b", "c"]).calls_per_item() == 4  # 3 + judge
+
+
+# --- stable reports ----------------------------------------------------------
+
+def test_build_report_can_surface_council_regression():
+    single = runner.ArmResult(
+        runner.Arm("single", "single_chat", "m"),
+        [runner.ItemResult("1", "4", True), runner.ItemResult("2", "Rome", True)],
+    )
+    council = runner.ArmResult(
+        runner.Arm("council", "council", "m", members=["m1", "m2"], judge="m1"),
+        [runner.ItemResult("1", "11", False), runner.ItemResult("2", "Paris", False)],
+    )
+
+    report = eval_run.build_report("misleading_consensus", single, council)
+    assert report["verdict"] == "council_regression"
+    assert report["arms"]["single"]["accuracy"] == 1.0
+    assert report["arms"]["council"]["calls_per_item"] == 3
+    assert report["mcnemar"]["b"] == 2
+
+
+def test_markdown_report_is_stable():
+    single = runner.ArmResult(runner.Arm("single", "single_chat", "m"), [runner.ItemResult("1", "4", True)])
+    council = runner.ArmResult(
+        runner.Arm("council", "council", "m", members=["m1"], judge="m1"),
+        [runner.ItemResult("1", "4", True)],
+    )
+    md = eval_run.format_markdown_report(eval_run.build_report("arithmetic", single, council))
+    assert "# Eval Report: arithmetic" in md
+    assert "| Arm | Accuracy | Correct | Calls/item | Cost/correct |" in md
+    assert "McNemar" in md
+
+
+def test_eval_presets_include_negative_control():
+    assert eval_run.PRESETS["negative-control"]["dataset"] == "misleading_consensus"
 
 
 # --- runner over a mocked pattern --------------------------------------------
