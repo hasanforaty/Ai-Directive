@@ -161,6 +161,29 @@ export interface Diagnostics {
   checks: DiagnosticCheck[]
 }
 
+export interface ProviderSmokeResult {
+  model_id: string
+  provider: string
+  checked_at: number
+  ok: boolean
+  category: string
+  message: string
+  duration_ms: number
+}
+
+export interface DevStatus {
+  health: { ok: boolean; ollama_reachable: boolean }
+  diagnostics: Diagnostics
+  providers: Record<string, ProviderKeyStatus>
+  models: {
+    total: number
+    available_chat: number
+    by_provider: Record<string, number>
+  }
+  smoke_results: ProviderSmokeResult[]
+  test_commands: { id: string; label: string; command: string }[]
+}
+
 export interface RagDocument {
   id: number
   title: string

@@ -37,7 +37,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -299,6 +299,12 @@ class RagSearchBody(BaseModel):
     k: int | None = None
 
 
+class ProviderSmokeBody(BaseModel):
+    model_id: str
+    allow_paid: bool = False
+    timeout_seconds: float = 20
+
+
 class ApprovalBody(BaseModel):
     approved: bool = True
 
@@ -314,6 +320,54 @@ async def health() -> dict:
 async def get_diagnostics() -> dict:
     """First-run diagnostics: can the user chat, and if not, how to fix it."""
     return await diagnostics.collect()
+
+
+def _test_commands() -> list[dict]:
+    return [
+        {"id": "backend", "label": "Backend tests", "command": "cd backend && uv run pytest"},
+        {"id": "frontend", "label": "Frontend build", "command": "cd frontend && npm run build"},
+        {"id": "cli", "label": "CLI tests", "command": "cd cli && uv run pytest"},
+    ]
+
+
+@app.get("/api/dev/status")
+async def dev_status() -> dict:
+    """Developer status dashboard data. No external provider calls here."""
+    diag = await diagnostics.collect()
+    all_models = await registry.list_models()
+    available_chat = [m for m in all_models if m.get("available") and m.get("chat")]
+    by_provider: dict[str, int] = {}
+    for model in available_chat:
+        provider = str(model.get("provider") or "unknown")
+        by_provider[provider] = by_provider.get(provider, 0) + 1
+    return {
+        "health": {"ok": True, "ollama_reachable": diag["ollama"]["reachable"]},
+        "diagnostics": diag,
+        "providers": config.provider_key_status(),
+        "models": {
+            "total": len(all_models),
+            "available_chat": len(available_chat),
+            "by_provider": by_provider,
+        },
+        "smoke_results": provider_smoke.recent_results(),
+        "test_commands": _test_commands(),
+    }
+
+
+@app.post("/api/dev/provider-smoke")
+async def dev_provider_smoke(body: ProviderSmokeBody) -> dict:
+    """Run one user-selected live completion smoke check."""
+    if body.timeout_seconds <= 0 or body.timeout_seconds > 60:
+        raise HTTPException(400, "timeout_seconds must be between 0 and 60")
+    all_models = await registry.list_models()
+    model = next((m for m in all_models if m.get("id") == body.model_id), None)
+    if model is None:
+        raise HTTPException(404, "model not found")
+    if not model.get("available") or not model.get("chat"):
+        raise HTTPException(400, "model is not available for chat")
+    if model.get("paid") and not body.allow_paid:
+        raise HTTPException(400, "paid model smoke checks require allow_paid=true")
+    return await provider_smoke.smoke_model(body.model_id, timeout_seconds=body.timeout_seconds)
 
 
 @app.get("/api/models")

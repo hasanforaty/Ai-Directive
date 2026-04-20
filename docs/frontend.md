@@ -32,12 +32,13 @@ in `index.css`.
   group `participants`, and `view`. The active page maps to a pattern
   (`chat→single_chat`, `council→council`, `group→group_chat`); each page keeps
   its own conversation `kind`. `navigate()` swaps page + history. Renders
-  Models / Workflows / Agent / Knowledge pages directly, else the chat workspace.
+  Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
   The chat header has **Docs/Web grounding toggles** (`useDocs`/`useWeb`) passed
   to `streamChat` as `use_docs`/`use_web`; the `status {phase:"sources"}` event is
   captured onto the assistant message's `sources` for the `SourcesStrip`.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
-  data, MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
+  data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),
+  MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
   trust-confirmed disabled catalog installs via `mcpInstall`, `tools`), agent-role catalog management (`agentRoles`, `agentRoleCatalog`,
   `installAgentRole`), agent-skill management (`agentSkills`,
   `reloadAgentSkills`, `agentSkillCatalog`, `installAgentSkill`), quarantined
@@ -65,7 +66,7 @@ in `index.css`.
 ## Components
 | Component | Role |
 |---|---|
-| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/settings) |
+| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/dev/settings) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into branch/compare rounds, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, exports the conversation to Markdown, and renders source chips plus estimated usage chips (input/output/total tokens + duration) under assistant answers |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ModelSelector` | reusable searchable grouped model picker for chat contexts: clipped popover trigger, Local/Cloud filter chips, compact provider sections with an internal scroll area, keyboard navigation, disabled unavailable cloud rows, route detail labels, and capability badges. Gateway duplicates stay separate rows, e.g. direct Anthropic vs OpenRouter vs AgentRouter for the same Claude family, because billing/routing differ |
@@ -83,6 +84,7 @@ in `index.css`.
 | `AgentPage` | run an agent (or the **Team** pipeline via the toggle), full-width shadcn/Tailwind compose controls, searchable grouped `ModelSelector`, built-in/MCP tool picker backed by `/api/tools`, structured live step timeline cards, approve/reject bar, workspace files, history replay, and Markdown export for the open run; renders any role sub-agent's sub-steps inline; **Attach data** (PathPicker) for the data-analysis agent and inline chart/image preview of `.png` outputs (via `/api/agent/{id}/file`) |
 | `SettingsPage` | full settings workspace with an internal section rail (Models & keys, Remote nodes, GitHub import, Agent roles, Agent skills, MCP servers) so only one settings area is shown at a time. Primary section content is visible directly (remote nodes, installed roles/skills, configured MCP servers); only secondary catalogs/import/add panels stay collapsed. It covers Ollama host, response profile (`balanced`/`concise` for chat + CLI-style completions), encrypted cloud API-key management, remote AI Directive nodes (share this computer with LAN URL candidates and Settings-managed serving-token generation; add URL/token for other nodes, rotate token, check reachability/model count, enable/disable, delete), GitHub role/skill imports, installed/catalog roles, installed/catalog skills, and MCP server/catalog management. Catalog MCP installs require a trust checkbox, are added disabled, and enabling a server confirms host-code execution; saved key/token values are write-only and never echoed back except the one-time generated serving token |
 | `RagPage` | the "Knowledge" page (`/api/rag/*` via `api.ragDocuments/ragIngest/ragSearch/ragDelete`): ingest a document from pasted text or a URL, list documents with chunk/dim counts (ingestion observability), delete, and a retrieval test box showing matched passages with their source + score (citations). The same corpus is reachable by agents via the `rag_search` tool |
+| `DevPage` | developer status workspace (`/api/dev/status`, `/api/dev/provider-smoke`): server/Ollama readiness, model counts by provider, diagnostics, local test commands, recent provider-smoke results, and an opt-in selected-model smoke check with a paid-route checkbox |
 | `FirstRunBanner` | top-of-app health banner: polls `api.diagnostics()`, shows each non-`ok` check (Ollama unreachable / no models / no cloud keys) with its fix; applies a `set_ollama_host` `fix_action` (Docker → `host.docker.internal`) in one click via `updateSettings`, re-checks, and refreshes models. Renders nothing when healthy; dismissible |
 
 ## Conventions

@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, web.py, embeddings.py, rag.py, grounding.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, web.py, embeddings.py, rag.py, grounding.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -179,6 +179,16 @@ AgentRouter keys are probed with `agentrouter.check_auth()` against the
 OpenAI-compatible `/models` endpoint so a stored-but-client-rejected token
 surfaces as `agentrouter_auth_rejected` instead of only failing later inside a
 chat stream.
+
+## provider_smoke.py — opt-in live provider checks
+`smoke_model(model_id, timeout_seconds=20)` runs one tiny non-streaming
+completion (`Reply with exactly: OK`) through `model_runtime.acompletion` and
+records the latest process-local results for the Dev page. It classifies common
+failures into `auth`, `rate_limit`, `quota`, `unsupported_model`,
+`client_rejected`, `network`, `upstream`, or `unknown`. The API guard lives in
+`main.dev_provider_smoke`: a user must select one available chat model, paid
+models require `allow_paid:true`, and `/api/dev/status` only reads local state
+and diagnostics without making live provider calls.
 
 ## structured.py — the reliability core
 `complete_json(model_id, instruction, input_data, output_schema, max_retries=2,

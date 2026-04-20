@@ -17,6 +17,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 |---|---|---|
 | GET | `/api/health` | liveness + ollama reachability |
 | GET | `/api/diagnostics` | first-run readiness: `{ok, running_in_docker, ollama, cloud, checks[]}` — each check is `{id, level: ok\|warn\|error, title, detail, fix?, fix_action?}`; `fix_action` (e.g. `set_ollama_host` → `host.docker.internal`) is one-click-applicable |
+| GET | `/api/dev/status` | developer dashboard data: health, diagnostics, provider key status, model counts by provider, recent provider-smoke results, and local test commands. Does not call live model providers |
+| POST | `/api/dev/provider-smoke` | opt-in live completion smoke for one selected model: `{model_id, allow_paid:false, timeout_seconds:20}` → `{ok, category, message, duration_ms, provider, checked_at}`. Paid models require `allow_paid:true` |
 | GET | `/api/models` | local + cloud + reachable remote-node models, each `{id,label,provider,type,available,chat}` plus optional metadata (`free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`, `remote`, `node_slug`, `node_name`, `node_model_id`); `chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated/default-off cloud models excluded; remote ids are `remote/<node_slug>/<node_model_id>` |
 | GET | `/api/models/cloud` | every available cloud model (Ollama Cloud + OpenRouter + AgentRouter + keyed providers OpenAI/Anthropic/Gemini), incl. deactivated/default-off, with `enabled` and optional provider metadata — for the Models page; empty without any cloud key |
 | PUT | `/api/models/cloud` | `{id, enabled}` activate/deactivate any cloud model (deactivated → out of the pickers) |

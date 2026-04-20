@@ -1,8 +1,8 @@
-import { BookOpen, Bot, Boxes, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
+import { Activity, BookOpen, Bot, Boxes, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type View = 'chat' | 'council' | 'group' | 'agent' | 'workflows' | 'knowledge' | 'models' | 'settings'
+export type View = 'chat' | 'council' | 'group' | 'agent' | 'workflows' | 'knowledge' | 'models' | 'dev' | 'settings'
 
 const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
@@ -12,6 +12,7 @@ const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps', icon: Workflow },
   { id: 'knowledge', label: 'Knowledge', hint: 'Documents + retrieval', icon: BookOpen },
   { id: 'models', label: 'Models', hint: 'Install & manage models', icon: Boxes },
+  { id: 'dev', label: 'Dev', hint: 'Status + smoke tests', icon: Activity },
 ]
 
 interface Props {
