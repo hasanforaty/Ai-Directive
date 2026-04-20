@@ -23,6 +23,11 @@ def test_to_config_with_env_and_version():
     assert pinned["args"][-1] == "pkg@1.2.3"
 
 
+def test_to_config_can_write_disabled_server():
+    cfg = mcp_catalog.to_config(mcp_catalog.get("git"), enabled=False)
+    assert cfg["enabled"] is False
+
+
 def test_add_then_remove_server_roundtrip(tmp_path, monkeypatch):
     cfg_path = tmp_path / "mcp_servers.json"
     monkeypatch.setenv("AIDIR_MCP_CONFIG", str(cfg_path))

@@ -149,6 +149,54 @@ def test_toggle_endpoint_persists_override_and_resyncs(tmp_path, monkeypatch):
         assert client.put("/api/mcp/servers/missing", json={"enabled": True}).status_code == 404
 
 
+def test_catalog_install_requires_trust_confirmation(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(tmp_path / "mcp.json"))
+
+    with TestClient(main.app) as client:
+        res = client.post("/api/mcp/install", json={"key": "git"})
+
+    assert res.status_code == 400
+    assert "trust confirmation" in res.json()["detail"]
+    assert mcp_client.load_configured_servers() == {}
+
+
+def test_catalog_install_writes_disabled_and_does_not_start_server(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "mcp.json"
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(cfg_path))
+
+    async def fail_discover(cfg):
+        raise AssertionError("disabled catalog install must not start discovery")
+
+    monkeypatch.setattr(mcp_client, "_discover", fail_discover)
+
+    with TestClient(main.app) as client:
+        res = client.post("/api/mcp/install", json={"key": "git", "trust_confirmed": True})
+        assert res.status_code == 200
+        body = res.json()
+        row = next(s for s in body["servers"] if s["name"] == "git")
+        assert row["enabled"] is False
+        assert row["connected"] is False
+        assert row["tool_count"] == 0
+        assert body["total_tools"] == 0
+
+        duplicate = client.post("/api/mcp/install", json={"key": "git", "trust_confirmed": True})
+        assert duplicate.status_code == 409
+
+    data = json.loads(cfg_path.read_text())
+    assert data["mcpServers"]["git"]["enabled"] is False
+    assert tools.get("mcp__git__search") is None
+
+
+def test_catalog_install_still_requires_env_after_trust(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(tmp_path / "mcp.json"))
+
+    with TestClient(main.app) as client:
+        res = client.post("/api/mcp/install", json={"key": "github", "trust_confirmed": True})
+
+    assert res.status_code == 400
+    assert "GITHUB_PERSONAL_ACCESS_TOKEN" in res.json()["detail"]
+
+
 def test_list_specs_marks_builtin_and_mcp():
     specs = {s["name"]: s for s in tools.list_specs()}
     # a builtin is present and tagged builtin

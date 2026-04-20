@@ -5,9 +5,11 @@ ecosystem churns, so verify package names/versions against the official registry
 (registry.modelcontextprotocol.io) and treat the live registry as the real list.
 
 SECURITY: an MCP server is third-party code that runs **unsandboxed on the host**
-(unlike agent code in Docker). So: prefer official publishers, pin versions where
-you can (set `version`), and gate with the planned mcp-scan check before enabling.
-Mutating MCP tools are already approval-gated in the agent loop.
+(unlike agent code in Docker). Catalog installs require explicit trust and are
+written disabled so install does not start host code. Prefer official publishers,
+pin versions where you can (set `version`), and add package scanning before
+enabling when that gate exists. Mutating MCP tools are already approval-gated in
+the agent loop.
 """
 
 from __future__ import annotations
@@ -76,12 +78,14 @@ def get(key: str) -> CatalogEntry | None:
     return next((e for e in CATALOG if e.key == key), None)
 
 
-def to_config(entry: CatalogEntry, env_values: dict | None = None) -> dict:
+def to_config(entry: CatalogEntry, env_values: dict | None = None, *, enabled: bool | None = None) -> dict:
     """Build the stdio server config (Claude-Desktop shape) for a catalog entry."""
     args = list(entry.args)
     if entry.version and args:
         args[-1] = f"{args[-1]}@{entry.version}"   # pin the package spec
     cfg: dict = {"command": entry.command, "args": args}
+    if enabled is not None:
+        cfg["enabled"] = enabled
     if entry.env:
         cfg["env"] = {k: (env_values or {}).get(k, "") for k in entry.env}
     return cfg

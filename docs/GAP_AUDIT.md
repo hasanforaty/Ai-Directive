@@ -34,27 +34,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   Docker workflow-code sandbox is active or the user explicitly allows host
   execution for that run. The Workflows UI shows sandbox status and per-step
   warnings.
+- **MCP catalog host-code startup**: Catalog installs now require explicit trust
+  confirmation, reject duplicate overwrites, and write recommended servers as
+  disabled. Install no longer starts `npx`/`uvx`; the user must review the
+  command and enable the server separately, with a second confirmation in
+  Settings.
 
 ## Open Gaps
 
-### 1. MCP catalog installs unsandboxed third-party code without a scan gate
-
-Severity: high.
-
-The MCP catalog is intentionally curated and warns that MCP servers run
-unsandboxed, but Settings can install catalog entries and run discovery through
-`npx`/`uvx` without the planned `mcp-scan` gate. Mutating MCP tools are approval
-gated after discovery, but server startup itself is still host code execution.
-
-Relevant files: `backend/app/mcp_catalog.py`, `backend/app/mcp_client.py`,
-`frontend/src/components/SettingsPage.tsx`, `docs/backend/agent.md`.
-
-Recommended fix: add an explicit trust confirmation before install, pin package
-versions where possible, and add a scan/verify step before enabling a catalog
-server. Until then, catalog installs should be described as "trusted local code",
-not just "recommended tools".
-
-### 2. Provider live smoke coverage is incomplete
+### 1. Provider live smoke coverage is incomplete
 
 Severity: medium.
 
@@ -74,7 +62,7 @@ rate-limit, quota, upstream outage, unsupported-model, and client-rejected
 failures without printing secrets. Paid/credit-consuming checks should require
 explicit user intent and use tiny prompts.
 
-### 3. Remote-node share panel cannot prove LAN reachability
+### 2. Remote-node share panel cannot prove LAN reachability
 
 Severity: medium.
 
@@ -89,7 +77,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 4. Provider route choice is visible but not decision-friendly
+### 3. Provider route choice is visible but not decision-friendly
 
 Severity: medium.
 
@@ -104,7 +92,7 @@ Relevant files: `backend/app/registry.py`, `frontend/src/components/ModelSelecto
 Recommended fix: add route preference metadata and filters/sort modes. Do not
 auto-reroute hiddenly; keep explicit model ids.
 
-### 5. Usage telemetry is still estimated and not aggregated
+### 4. Usage telemetry is still estimated and not aggregated
 
 Severity: medium.
 
@@ -119,7 +107,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 6. Eval harness is runnable but not decision-grade
+### 5. Eval harness is runnable but not decision-grade
 
 Severity: medium.
 
@@ -132,7 +120,7 @@ Relevant files: `backend/evals/*`, `docs/backend/evals.md`, `docs/ROADMAP.md`.
 Recommended fix: add negative controls, stable report output, and model/provider
 presets for local-vs-cloud and council-size sweeps.
 
-### 7. API docs are human-readable but hard to mechanically verify
+### 6. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

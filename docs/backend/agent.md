@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-06-27
+last-verified: 2026-06-28
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -126,9 +126,12 @@ hand-editing JSON. **`mcp_catalog.py`** is a curated "recommended servers" seed
 (git, github, sequential-thinking, memory, time) with `to_config()` building the
 stdio entry (pinned `version`, required `env`); `GET /api/mcp/catalog`,
 `POST /api/mcp/install`, and `DELETE /api/mcp/servers/{name}` drive one-click
-add/remove. SECURITY: MCP servers run **unsandboxed on the host** — the catalog is
-a seed (verify/pin against the official registry), and the planned mcp-scan gate
-should scan before enabling.
+add/remove. `POST /api/mcp/install` requires explicit trust confirmation and
+writes catalog servers with `enabled:false`, so install itself never starts
+`npx`/`uvx`; the user must review the configured command and enable the server
+separately. SECURITY: MCP servers run **unsandboxed on the host** — the catalog is
+a seed (verify/pin against the official registry), and a future scan gate can add
+package verification before enabling.
 
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a

@@ -154,9 +154,9 @@ export const api = {
     return (await json<{ entries: McpCatalogEntry[] }>(await fetch('/api/mcp/catalog'))).entries
   },
 
-  async mcpInstall(key: string, env?: Record<string, string>): Promise<{ servers: McpServer[]; total_tools: number }> {
+  async mcpInstall(key: string, env?: Record<string, string>, trust_confirmed = false): Promise<{ servers: McpServer[]; total_tools: number }> {
     return json<{ servers: McpServer[]; total_tools: number }>(await fetch('/api/mcp/install', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, env }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, env, trust_confirmed }),
     }))
   },
 

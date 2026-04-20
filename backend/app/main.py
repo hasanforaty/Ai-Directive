@@ -261,6 +261,7 @@ class McpToggleBody(BaseModel):
 class McpInstallBody(BaseModel):
     key: str                          # a catalog entry key
     env: dict[str, str] | None = None  # values for the entry's required env vars
+    trust_confirmed: bool = False      # user acknowledged this starts unsandboxed host code when enabled
 
 
 class RoleInstallBody(BaseModel):
@@ -678,14 +679,20 @@ async def mcp_catalog_list() -> dict:
 
 @app.post("/api/mcp/install")
 async def mcp_install(body: McpInstallBody) -> dict:
-    """Add a recommended server from the catalog to the config, then resync."""
+    """Add a recommended server from the catalog as disabled, then resync."""
     entry = mcp_catalog.get(body.key)
     if entry is None:
         raise HTTPException(404, f"unknown catalog entry '{body.key}'")
+    if entry.key in mcp_client.load_configured_servers():
+        raise HTTPException(409, f"MCP server '{entry.key}' is already configured")
+    if not body.trust_confirmed:
+        raise HTTPException(400, "MCP catalog installs require explicit trust confirmation")
     missing = [k for k in entry.env if not (body.env or {}).get(k)]
     if missing:
         raise HTTPException(400, f"missing required value(s): {', '.join(missing)}")
-    mcp_client.add_server(entry.key, mcp_catalog.to_config(entry, body.env))
+    # Catalog installs are written disabled so install itself never starts npx/uvx.
+    # The user must enable the server after reviewing the configured command.
+    mcp_client.add_server(entry.key, mcp_catalog.to_config(entry, body.env, enabled=False))
     return await mcp_client.sync()
 
 
