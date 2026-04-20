@@ -82,6 +82,7 @@ export function SettingsPage({ onSaved }: Props) {
   const [catalog, setCatalog] = useState<McpCatalogEntry[]>([])
   const [installing, setInstalling] = useState<string | null>(null)
   const [envDrafts, setEnvDrafts] = useState<Record<string, Record<string, string>>>({})
+  const [mcpTrust, setMcpTrust] = useState<Record<string, boolean>>({})
   const [roles, setRoles] = useState<AgentRolesResponse | null>(null)
   const [roleCatalog, setRoleCatalog] = useState<AgentRoleCatalogEntry[]>([])
   const [rolesLoading, setRolesLoading] = useState(false)
@@ -177,13 +178,18 @@ export function SettingsPage({ onSaved }: Props) {
   }
 
   async function installFromCatalog(entry: McpCatalogEntry) {
+    if (!mcpTrust[entry.key]) {
+      toast.error('Trust confirmation required', { description: 'MCP servers run unsandboxed on your machine.' })
+      return
+    }
     setInstalling(entry.key)
     try {
-      const result = await api.mcpInstall(entry.key, envDrafts[entry.key])
+      const result = await api.mcpInstall(entry.key, envDrafts[entry.key], true)
       setMcpServers(result.servers)
       setCatalog(await api.mcpCatalog())
       setEnvDrafts((d) => ({ ...d, [entry.key]: {} }))
-      toast.success(`Added ${entry.name}`, { description: `${result.total_tools} MCP tool${result.total_tools === 1 ? '' : 's'} registered.` })
+      setMcpTrust((d) => ({ ...d, [entry.key]: false }))
+      toast.success(`Added ${entry.name}`, { description: 'It was added disabled. Review the command, then enable it to start the server.' })
     } catch (e) {
       toast.error(`Could not add ${entry.name}`, { description: (e as Error).message })
     } finally {
@@ -359,6 +365,9 @@ export function SettingsPage({ onSaved }: Props) {
   }
 
   async function toggleMcp(server: McpServer, enabled: boolean) {
+    if (enabled && !window.confirm(`${server.name} will run an MCP server process on this machine outside the agent sandbox. Enable it?`)) {
+      return
+    }
     setSavingMcp(server.name)
     try {
       const updated = await api.setMcpServer(server.name, enabled)
@@ -1436,7 +1445,7 @@ export function SettingsPage({ onSaved }: Props) {
             </summary>
             <div className="space-y-3 border-t border-border p-3">
               <p className="text-xs text-muted-foreground">
-                One-click add. MCP servers run on your machine (not the sandbox) — only add ones you trust.
+                Catalog servers are added disabled. Enabling one starts an unsandboxed process on this machine, so only install tools you trust.
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {catalog.map((entry) => (
@@ -1458,6 +1467,17 @@ export function SettingsPage({ onSaved }: Props) {
                         onChange={(e) => setEnvDrafts((d) => ({ ...d, [entry.key]: { ...d[entry.key], [name]: e.target.value } }))}
                       />
                     ))}
+                    {!entry.installed && (
+                      <label className="flex items-start gap-2 rounded-md border border-amber-900/50 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 accent-[var(--primary)]"
+                          checked={!!mcpTrust[entry.key]}
+                          onChange={(e) => setMcpTrust((d) => ({ ...d, [entry.key]: e.target.checked }))}
+                        />
+                        <span>I trust this server source and understand enabling it will run host code outside the sandbox.</span>
+                      </label>
+                    )}
                     <div className="flex items-center justify-between">
                       <span className="font-mono text-[11px] text-muted-foreground">{[entry.command, ...entry.args].join(' ')}</span>
                       {entry.installed ? (
@@ -1466,11 +1486,11 @@ export function SettingsPage({ onSaved }: Props) {
                         <Button
                           size="sm"
                           className="gap-1.5"
-                          disabled={installing === entry.key || entry.env.some((n) => !(envDrafts[entry.key]?.[n]))}
+                          disabled={installing === entry.key || !mcpTrust[entry.key] || entry.env.some((n) => !(envDrafts[entry.key]?.[n]))}
                           onClick={() => void installFromCatalog(entry)}
                         >
                           {installing === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                          Add
+                          Add disabled
                         </Button>
                       )}
                     </div>

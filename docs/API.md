@@ -38,7 +38,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
 | GET | `/api/mcp/catalog` | curated "recommended" MCP servers for one-click add, each with `installed` state |
-| POST | `/api/mcp/install` | `{key, env?}` adds a catalog server to the config (400 if a required env value is missing), resyncs → `{servers,total_tools}` |
+| POST | `/api/mcp/install` | `{key, env?, trust_confirmed:true}` adds a catalog server to the config as disabled (400 without explicit trust confirmation or required env value, 409 if already configured), resyncs without starting the disabled server → `{servers,total_tools}` |
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |

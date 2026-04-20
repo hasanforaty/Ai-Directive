@@ -42,6 +42,9 @@ Already merged:
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
+- MCP catalog trust gate: recommended servers require explicit trust
+  confirmation, install disabled, and must be enabled separately before
+  unsandboxed host code starts.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -66,22 +69,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. MCP Catalog Trust Gate
-
-Goal: close the second high-risk gap from
-[GAP_AUDIT.md](GAP_AUDIT.md): one-click MCP catalog installs can start
-third-party host code before any scan gate exists.
-
-Scope:
-
-- Add explicit trust confirmation before installing catalog MCP servers.
-- Pin catalog versions where practical.
-- Add a scan/verify hook or keep installed catalog servers disabled until the
-  user explicitly enables them after reading the risk.
-
-Owner/worktree: MCP Settings/backend worktree; avoid parallel MCP UI changes.
-
-### 2. Live Provider Smoke / Error Diagnostics
+### 1. Live Provider Smoke / Error Diagnostics
 
 Goal: catch real provider failures before the user discovers them in chat.
 OpenRouter rate/quota/upstream failures and AgentRouter client rejections showed
@@ -101,7 +89,7 @@ Owner/worktree: provider diagnostics worktree; touches provider modules,
 `diagnostics.py`, model runtime error classification, and possibly Settings /
 Models UI.
 
-### 3. Debug Orchestrator Report Triage
+### 2. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -115,7 +103,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 4. Evaluation Harness Expansion
+### 3. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -127,7 +115,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 5. Provider Routing Policy
+### 4. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -142,7 +130,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 6. Usage Telemetry Upgrade
+### 5. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -154,7 +142,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 7. Remote Nodes V2 Hardening
+### 6. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -169,7 +157,7 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 8. API Docs Mechanical Verification
+### 7. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -181,7 +169,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 9. Curated Role/Skill Source Expansion
+### 8. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -207,9 +195,7 @@ Owner/worktree: role/skill catalog worktree.
 
 ## Recommended Immediate Start
 
-Start with **Workflow Generated-Code Safety**, then **MCP Catalog Trust Gate**.
-These two are higher-risk than normal feature polish because they concern host
-code execution. After those, resume **Debug Orchestrator Report Triage** once
-the user says the report is ready; if the report is not ready, continue with
-**Live Provider Smoke / Error Diagnostics** and then **Evaluation Harness
-Expansion**.
+Resume **Debug Orchestrator Report Triage** once the user says the report is
+ready. If the report is not ready, continue with **Live Provider Smoke / Error
+Diagnostics**, then **Evaluation Harness Expansion**, and then the model-routing
+and telemetry phases before **Remote Nodes V2 Hardening**.
