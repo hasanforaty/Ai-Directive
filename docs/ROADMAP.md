@@ -48,6 +48,8 @@ Already merged:
 - Dev status and live provider smoke: `/api/dev/status` and the Dev page show
   server diagnostics/test commands, while `/api/dev/provider-smoke` runs
   one selected completion check with classified failures and paid-route opt-in.
+- Evaluation harness expansion: negative-control dataset, stable JSON/Markdown
+  reports, repeatable presets, and regression-aware verdicts.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -86,19 +88,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Evaluation Harness Expansion
-
-Goal: make the eval harness useful for decisions, not just runnable.
-
-Scope:
-
-- Add at least one negative-control dataset where orchestration may regress.
-- Add report output that is easy to compare across runs.
-- Optionally add CLI/script presets for local-vs-cloud and council-size sweeps.
-
-Owner/worktree: backend-only eval worktree.
-
-### 3. Provider Routing Policy
+### 2. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -113,7 +103,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 4. Usage Telemetry Upgrade
+### 3. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -125,7 +115,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 5. Remote Nodes V2 Hardening
+### 4. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -140,7 +130,7 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 6. API Docs Mechanical Verification
+### 5. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -152,7 +142,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 7. Curated Role/Skill Source Expansion
+### 6. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -179,6 +169,5 @@ Owner/worktree: role/skill catalog worktree.
 ## Recommended Immediate Start
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, continue with **Evaluation Harness
-Expansion**, then the model-routing and telemetry phases before **Remote Nodes
-V2 Hardening**.
+ready. If the report is not ready, continue with **Provider Routing Policy**,
+then **Usage Telemetry Upgrade**, then **Remote Nodes V2 Hardening**.

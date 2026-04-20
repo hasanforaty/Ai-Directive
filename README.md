@@ -246,6 +246,7 @@ Open logical gaps from the latest audit live in
 - [x] Web search + retrieval-augmented chat: SearXNG/web fetch, local RAG, Knowledge page, sources
 - [x] CI + security gate: tests/build on PRs, gitleaks + pip-audit blocking, Semgrep/Trivy report-only
 - [x] Evaluation harness for single vs council/group/team quality and cost
+- [x] Evaluation harness expansion: negative controls and stable reports
 - [x] File-backed agent roles + skills with reviewed starter roles and Settings management
 - [x] Curated skills catalog and install flow
 - [x] GitHub role/skill import review pipeline

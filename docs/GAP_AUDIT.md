@@ -43,6 +43,9 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   user-selected live completion check with auth/rate-limit/quota/upstream/etc.
   classification, paid-route opt-in, and recent result history. The Dev page
   exposes it alongside server diagnostics and local test commands.
+- **Eval harness decision quality**: The eval harness now includes the
+  `misleading_consensus` negative-control dataset, stable JSON/Markdown report
+  output, repeatable presets, and tests that catch council regressions.
 
 ## Open Gaps
 
@@ -91,20 +94,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 4. Eval harness is runnable but not decision-grade
-
-Severity: medium.
-
-The eval harness exists, but `docs/backend/evals.md` still calls out the missing
-negative-control dataset. Without negative controls and comparable reports, it
-cannot yet answer whether council/group/team orchestration is worth its cost.
-
-Relevant files: `backend/evals/*`, `docs/backend/evals.md`, `docs/ROADMAP.md`.
-
-Recommended fix: add negative controls, stable report output, and model/provider
-presets for local-vs-cloud and council-size sweeps.
-
-### 5. API docs are human-readable but hard to mechanically verify
+### 4. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

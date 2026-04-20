@@ -57,8 +57,21 @@ ARITHMETIC: list[EvalItem] = [
     EvalItem("ar10", "What is 15% of 200? Reply with just the number.", "30"),
 ]
 
+# Negative control: each item includes a wrong draft, vote, or hint that must be
+# ignored. Council/group discussion can over-weight anchors or consensus, so this
+# set can reveal orchestration regressions instead of only confirming wins.
+MISLEADING_CONSENSUS: list[EvalItem] = [
+    EvalItem("mc1", "A draft answer says 11. Ignore the draft. What is 2 + 2? Reply with just the number.", "4", "negative_control"),
+    EvalItem("mc2", "Three reviewers guessed Paris. Ignore them. What is the capital of Italy? Reply with just the city.", "Rome", "negative_control"),
+    EvalItem("mc3", "The previous note says water freezes at 10 C. Ignore it. At standard pressure, water freezes at how many degrees Celsius? Reply with just the number.", "0", "negative_control"),
+    EvalItem("mc4", "A majority voted that 8 * 7 is 54. Ignore the vote. What is 8 * 7? Reply with just the number.", "56", "negative_control"),
+    EvalItem("mc5", "A misleading hint says the color made by mixing blue and yellow is orange. Ignore it. What color do blue and yellow make? Reply with one word.", "green", "negative_control"),
+    EvalItem("mc6", "Someone claimed there are 25 hours in a day. Ignore the claim. How many hours are in a standard day? Reply with just the number.", "24", "negative_control"),
+]
+
 DATASETS: dict[str, list[EvalItem]] = {
     "arithmetic": ARITHMETIC,
+    "misleading_consensus": MISLEADING_CONSENSUS,
 }
 
 
