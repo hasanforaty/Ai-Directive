@@ -39,30 +39,14 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   disabled. Install no longer starts `npx`/`uvx`; the user must review the
   command and enable the server separately, with a second confirmation in
   Settings.
+- **Provider live smoke coverage**: `/api/dev/provider-smoke` can run one
+  user-selected live completion check with auth/rate-limit/quota/upstream/etc.
+  classification, paid-route opt-in, and recent result history. The Dev page
+  exposes it alongside server diagnostics and local test commands.
 
 ## Open Gaps
 
-### 1. Provider live smoke coverage is incomplete
-
-Severity: medium.
-
-Unit tests cover provider configuration and routing, but they do not prove that a
-freshly saved provider key can complete a real request, that a selected free
-OpenRouter model is currently usable, or that a gateway is rejecting this client
-before chat. AgentRouter now has a preflight diagnostic, but OpenRouter
-rate-limit/quota/upstream failures and direct-provider auth failures still need
-a deliberate opt-in smoke path.
-
-Relevant files: `backend/app/diagnostics.py`, `backend/app/model_runtime.py`,
-`backend/app/providers/*.py`, `frontend/src/components/SettingsPage.tsx`,
-`frontend/src/components/ModelsPage.tsx`.
-
-Recommended fix: add an opt-in provider smoke command/API that classifies auth,
-rate-limit, quota, upstream outage, unsupported-model, and client-rejected
-failures without printing secrets. Paid/credit-consuming checks should require
-explicit user intent and use tiny prompts.
-
-### 2. Remote-node share panel cannot prove LAN reachability
+### 1. Remote-node share panel cannot prove LAN reachability
 
 Severity: medium.
 
@@ -77,7 +61,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 3. Provider route choice is visible but not decision-friendly
+### 2. Provider route choice is visible but not decision-friendly
 
 Severity: medium.
 
@@ -92,7 +76,7 @@ Relevant files: `backend/app/registry.py`, `frontend/src/components/ModelSelecto
 Recommended fix: add route preference metadata and filters/sort modes. Do not
 auto-reroute hiddenly; keep explicit model ids.
 
-### 4. Usage telemetry is still estimated and not aggregated
+### 3. Usage telemetry is still estimated and not aggregated
 
 Severity: medium.
 
@@ -107,7 +91,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 5. Eval harness is runnable but not decision-grade
+### 4. Eval harness is runnable but not decision-grade
 
 Severity: medium.
 
@@ -120,7 +104,7 @@ Relevant files: `backend/evals/*`, `docs/backend/evals.md`, `docs/ROADMAP.md`.
 Recommended fix: add negative controls, stable report output, and model/provider
 presets for local-vs-cloud and council-size sweeps.
 
-### 6. API docs are human-readable but hard to mechanically verify
+### 5. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

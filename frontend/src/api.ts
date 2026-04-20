@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -62,6 +62,18 @@ export const api = {
 
   async diagnostics(): Promise<Diagnostics> {
     return json<Diagnostics>(await fetch('/api/diagnostics'))
+  },
+
+  async devStatus(): Promise<DevStatus> {
+    return json<DevStatus>(await fetch('/api/dev/status'))
+  },
+
+  async providerSmoke(model_id: string, allow_paid = false, timeout_seconds = 20): Promise<ProviderSmokeResult> {
+    return json<ProviderSmokeResult>(await fetch('/api/dev/provider-smoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model_id, allow_paid, timeout_seconds }),
+    }))
   },
 
   async ragDocuments(): Promise<RagDocument[]> {

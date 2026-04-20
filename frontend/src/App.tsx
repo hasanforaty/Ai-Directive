@@ -16,6 +16,7 @@ import { AgentPage } from './components/AgentPage'
 import { RagPage } from './components/RagPage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
+import { DevPage } from './components/DevPage'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
@@ -224,6 +225,8 @@ export default function App() {
         <AgentPage />
       ) : view === 'knowledge' ? (
         <RagPage />
+      ) : view === 'dev' ? (
+        <DevPage />
       ) : view === 'settings' ? (
         <SettingsPage onSaved={() => { void refreshModels() }} />
       ) : (

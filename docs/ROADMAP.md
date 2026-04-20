@@ -45,6 +45,9 @@ Already merged:
 - MCP catalog trust gate: recommended servers require explicit trust
   confirmation, install disabled, and must be enabled separately before
   unsandboxed host code starts.
+- Dev status and live provider smoke: `/api/dev/status` and the Dev page show
+  server diagnostics/test commands, while `/api/dev/provider-smoke` runs
+  one selected completion check with classified failures and paid-route opt-in.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
 
 The only untracked project file currently expected in the main checkout is
@@ -69,27 +72,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Live Provider Smoke / Error Diagnostics
-
-Goal: catch real provider failures before the user discovers them in chat.
-OpenRouter rate/quota/upstream failures and AgentRouter client rejections showed
-that unit tests are not enough for cloud-provider readiness.
-
-Scope:
-
-- Add an opt-in smoke command/API for configured providers without printing
-  secrets.
-- Classify auth, rate-limit, quota, upstream outage, unsupported-model, and
-  client-rejected failures.
-- Test at least one activated OpenRouter free text route, AgentRouter preflight,
-  direct keyed providers when present, and local Ollama.
-- Keep paid/credit-consuming checks explicit and tiny.
-
-Owner/worktree: provider diagnostics worktree; touches provider modules,
-`diagnostics.py`, model runtime error classification, and possibly Settings /
-Models UI.
-
-### 2. Debug Orchestrator Report Triage
+### 1. Debug Orchestrator Report Triage
 
 Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
 one by one.
@@ -103,7 +86,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 3. Evaluation Harness Expansion
+### 2. Evaluation Harness Expansion
 
 Goal: make the eval harness useful for decisions, not just runnable.
 
@@ -115,7 +98,7 @@ Scope:
 
 Owner/worktree: backend-only eval worktree.
 
-### 4. Provider Routing Policy
+### 3. Provider Routing Policy
 
 Goal: help the user choose between duplicate upstream models across direct
 provider, OpenRouter, AgentRouter, local, and remote routes.
@@ -130,7 +113,7 @@ Scope:
 
 Owner/worktree: frontend/backend model metadata worktree.
 
-### 5. Usage Telemetry Upgrade
+### 4. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -142,7 +125,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 6. Remote Nodes V2 Hardening
+### 5. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -157,7 +140,7 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 7. API Docs Mechanical Verification
+### 6. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -169,7 +152,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 8. Curated Role/Skill Source Expansion
+### 7. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -196,6 +179,6 @@ Owner/worktree: role/skill catalog worktree.
 ## Recommended Immediate Start
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, continue with **Live Provider Smoke / Error
-Diagnostics**, then **Evaluation Harness Expansion**, and then the model-routing
-and telemetry phases before **Remote Nodes V2 Hardening**.
+ready. If the report is not ready, continue with **Evaluation Harness
+Expansion**, then the model-routing and telemetry phases before **Remote Nodes
+V2 Hardening**.
