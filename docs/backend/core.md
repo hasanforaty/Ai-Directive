@@ -114,8 +114,9 @@ The single source of truth for "what can I chat with" and how to call it.
   (when the `agentrouter` key is set) + **reachable remote AI Directive nodes**
   from `remote_nodes` + cloud catalog, each
   `{id,label,provider,type,available,chat}` plus optional cloud metadata such as
-  `free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`, and
-  remote metadata (`remote`, `node_slug`, `node_name`, `node_model_id`). Cloud catalog
+  `free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`,
+  `route_tags`, and remote metadata (`remote`, `node_slug`, `node_name`,
+  `node_model_id`). Cloud catalog
   entries are `available` only when their key is set. **Ollama Cloud** models
   (provider `ollama`, type `cloud`, id `ollamacloud/<name>`) are live-listed from
   `ollama.list_cloud_models` so they appear without `ollama signin` or a local
@@ -153,6 +154,12 @@ The single source of truth for "what can I chat with" and how to call it.
   `list_cloud_catalog()` returns **every available** cloud model (Ollama Cloud +
   OpenRouter + AgentRouter + keyed-provider catalog) with an `enabled` flag for
   the Models-page management view (`GET/PUT /api/models/cloud`).
+- **Route metadata** — `route_tags` are stable chooser hints added at the
+  registry boundary (and provider modules set them where known): `local`,
+  `remote-node`, `cloud`, `direct`, `gateway`, `hosted`, `private`,
+  `no-api-key`, `free`, `paid`, `tools`, `vision`, and `high-context`.
+  They are UI decision support only; they do not auto-reroute requests or merge
+  duplicate upstream models.
 
 ## model_runtime.py / remote_nodes.py — model execution
 `model_runtime.acompletion(model_id, messages, stream, **kwargs)` is the unified

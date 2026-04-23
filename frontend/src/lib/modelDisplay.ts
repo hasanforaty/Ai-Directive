@@ -1,7 +1,7 @@
 import type { CloudModel, Model } from '../types'
 
 type DisplayModel = Pick<Model | CloudModel,
-  'id' | 'label' | 'provider' | 'type' | 'free' | 'paid' | 'vision' | 'tools' | 'context_length' | 'upstream_provider'
+  'id' | 'label' | 'provider' | 'type' | 'free' | 'paid' | 'vision' | 'tools' | 'context_length' | 'upstream_provider' | 'route_tags'
 > & Partial<Pick<Model, 'remote' | 'node_name' | 'node_slug' | 'node_model_id'>>
 
 const PROVIDER_LABEL: Record<string, string> = {
@@ -52,4 +52,20 @@ export function capabilityLabels(model: DisplayModel): string[] {
     model.vision ? 'vision' : null,
     formatContextLength(model.context_length),
   ].filter((item): item is string => Boolean(item))
+}
+
+const ROUTE_TAG_LABEL: Record<string, string> = {
+  local: 'local',
+  'remote-node': 'remote',
+  direct: 'direct',
+  gateway: 'gateway',
+  hosted: 'hosted',
+  private: 'private',
+  'no-api-key': 'no key',
+}
+
+export function routeDecisionLabels(model: DisplayModel): string[] {
+  return (model.route_tags ?? [])
+    .map((tag) => ROUTE_TAG_LABEL[tag])
+    .filter((label): label is string => Boolean(label))
 }

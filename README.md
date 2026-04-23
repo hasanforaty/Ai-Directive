@@ -252,6 +252,7 @@ Open logical gaps from the latest audit live in
 - [x] GitHub role/skill import review pipeline
 - [x] OpenRouter provider support with free-model discovery and paid-model opt-in
 - [x] AgentRouter provider support with namespaced gateway routes and paid-model opt-in
+- [x] Provider route filters and badges for local/direct/gateway/remote model choices
 - [x] Remote AI Directive nodes: authenticated multi-computer model routing
 - [x] Workflow generated-code safety: AI-planned Python runs in sandbox or needs explicit host-run approval
 - [x] MCP catalog trust gate: recommended servers install disabled and require explicit trust before host execution

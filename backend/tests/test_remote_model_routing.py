@@ -55,6 +55,7 @@ async def test_registry_lists_reachable_remote_models(monkeypatch):
             "node_slug": "studio-mac",
             "node_name": "Studio Mac",
             "node_model_id": "ollama/qwen:latest",
+            "route_tags": ["remote-node", "private"],
         }
     ]
 

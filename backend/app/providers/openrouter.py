@@ -33,6 +33,13 @@ def is_free_model(raw: dict) -> bool:
     return prompt == 0 and completion == 0
 
 
+def _is_high_context(raw: dict) -> bool:
+    try:
+        return int(raw.get("context_length") or 0) >= 100_000
+    except (TypeError, ValueError):
+        return False
+
+
 def normalize_model(raw: dict) -> dict | None:
     model_id = raw.get("id")
     if not isinstance(model_id, str) or not model_id.strip():
@@ -65,6 +72,14 @@ def normalize_model(raw: dict) -> dict | None:
         "output_modalities": output_modalities,
         "pricing": raw.get("pricing") or {},
         "upstream_provider": upstream_provider,
+        "route_tags": [
+            "cloud",
+            "gateway",
+            "free" if free else "paid",
+            *(["tools"] if tools else []),
+            *(["vision"] if vision else []),
+            *(["high-context"] if _is_high_context(raw) else []),
+        ],
         # Free text models are a good default. Paid and non-text-first models must
         # be activated explicitly from the Cloud tab.
         "default_enabled": free and not vision,

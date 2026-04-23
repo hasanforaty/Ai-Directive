@@ -13,6 +13,7 @@ export interface Model {
   tools?: boolean
   context_length?: number | null
   upstream_provider?: string
+  route_tags?: string[]
   remote?: boolean
   node_slug?: string
   node_name?: string
@@ -343,6 +344,7 @@ export interface CloudModel {
   tools?: boolean
   context_length?: number | null
   upstream_provider?: string
+  route_tags?: string[]
   input_modalities?: string[]
   output_modalities?: string[]
   pricing?: Record<string, string>

@@ -1,7 +1,15 @@
 """Ollama Cloud: provider-key parity + cloud model listing/routing."""
 
-from app import config, registry
+import pytest
+
+from app import config, db, registry
 from app.providers import ollama
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "ollama-cloud.db")
+    db.init_db()
 
 
 def test_ollama_is_a_first_class_key_provider():
@@ -27,7 +35,7 @@ def test_resolve_local_ollama_still_uses_the_daemon(monkeypatch):
 
 async def test_list_models_adds_cloud_when_key_present(monkeypatch):
     async def fake_local():
-        return [{"id": "ollama/local-a", "type": "local"}]
+        return [{"id": "ollama/local-a", "label": "local-a", "provider": "ollama", "type": "local", "available": True, "chat": True}]
 
     async def fake_cloud(key):
         assert key == "KEY123"
@@ -43,6 +51,9 @@ async def test_list_models_adds_cloud_when_key_present(monkeypatch):
     assert "ollamacloud/big-model" in ids
     cloud = next(m for m in models if m["id"] == "ollamacloud/big-model")
     assert cloud["type"] == "cloud" and cloud["provider"] == "ollama"
+    assert cloud["route_tags"] == ["cloud", "direct", "hosted"]
+    local = next(m for m in models if m["id"] == "ollama/local-a")
+    assert local["route_tags"] == ["local", "private", "no-api-key"]
 
 
 async def test_no_cloud_fetch_without_key(monkeypatch):

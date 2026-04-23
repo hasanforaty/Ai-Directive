@@ -67,6 +67,7 @@ async def list_models(api_key: str | None) -> list[dict]:
             "tools": bool(m.get("tools")),
             "upstream_provider": m["upstream_provider"],
             "source": "curated",
+            "route_tags": ["cloud", "gateway", "paid", *(["tools"] if m.get("tools") else [])],
             # Promotional credits are still a paid gateway policy; keep these out
             # of pickers until the user explicitly activates the route.
             "default_enabled": False,

@@ -72,6 +72,7 @@ async def list_cloud_models(api_key: str) -> list[dict]:
             out.append({
                 "id": f"ollamacloud/{name}", "label": name,
                 "provider": "ollama", "type": "cloud", "available": True, "chat": True,
+                "route_tags": ["cloud", "direct", "hosted"],
             })
     return out
 
@@ -103,6 +104,7 @@ async def list_local_models() -> list[dict]:
                 "available": True,
                 # False for embedding-only models so chat selectors skip them.
                 "chat": not _is_embedding_model(name, details),
+                "route_tags": ["local", "private", "no-api-key"],
             }
         )
     return models
