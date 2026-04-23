@@ -100,7 +100,10 @@ and XLSX files are extracted into the current user turn; image attachments are
 sent as multimodal image parts to models/providers that support them. The event
 stream carries `{type, source, text, data}` per `StreamEvent`; after a completed
 turn it emits `status {phase:"usage", usage:{input_tokens_est,
-output_tokens_est,total_tokens_est,duration_ms,sources,estimated:true}}`. Chat
+output_tokens_est,total_tokens_est,input_tokens?,output_tokens?,total_tokens?,
+duration_ms,sources,estimated,usage_source}}`. Exact token fields are present
+when LiteLLM/provider stream usage is available; estimate fields remain the
+fallback for local Ollama, remote nodes, and providers that omit usage. Chat
 persists the same usage object in assistant message metadata.
 
 ## Workflows

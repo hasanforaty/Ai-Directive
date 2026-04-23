@@ -25,9 +25,12 @@ after each streamed event: if the client closed the tab it stops pulling the
 pattern (halting further model calls for sequential patterns) and skips
 persisting the partial answer.
 Completed `/api/chat` and `/api/complete` streams emit a final
-`status {phase:"usage"}` event with provider-agnostic estimated input/output
-tokens and duration. Chat turns persist the same `usage` object in message
-metadata so history reloads with cost visibility.
+`status {phase:"usage"}` event. For LiteLLM providers that return stream usage,
+the payload includes provider-reported `input_tokens`, `output_tokens`, and
+`total_tokens`; local/remote routes and providers that omit usage keep the
+`*_tokens_est` estimate fallback. Chat turns persist the same `usage` object in
+message metadata so history reloads with cost visibility and conversation
+aggregates.
 
 Untrusted input on two routes is validated before use: `_validate_ollama_host`
 (on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs

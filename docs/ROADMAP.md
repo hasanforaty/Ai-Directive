@@ -36,7 +36,9 @@ Already merged:
 - Settings workspace section rail, direct primary section content, collapsed
   secondary catalogs/import panels, response profile control, and provider key
   management; Models → Cloud provider chips and high-contrast inactive toggles.
-- Estimated usage telemetry for chat, CLI, and remote-node streams.
+- Usage telemetry for chat, CLI, and remote-node streams: provider exact tokens
+  are captured from LiteLLM streams when available, estimates remain as fallback,
+  and ChatView shows per-message plus conversation-level totals.
 - Provider route clarity for duplicate upstream models across direct providers,
   OpenRouter, AgentRouter, local Ollama, and remote nodes: backend rows expose
   `route_tags`, the model picker has route filters, and Models → Cloud shows
@@ -90,19 +92,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Usage Telemetry Upgrade
-
-Goal: move beyond estimates where providers expose reliable usage/cost.
-
-Scope:
-
-- Capture provider-reported prompt/completion tokens when LiteLLM returns them.
-- Add optional per-conversation/session aggregate usage display.
-- Keep estimated usage as fallback for local Ollama and remote SSE streams.
-
-Owner/worktree: model runtime + UI worktree.
-
-### 3. Remote Nodes V2 Hardening
+### 2. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -116,6 +106,18 @@ Scope:
 
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
+
+### 3. Agent/Workflow Usage Rollup
+
+Goal: extend usage summaries beyond chat conversations.
+
+Scope:
+
+- Propagate usage through agent/team/workflow model-call loops.
+- Summarize token usage on agent and workflow run detail views.
+- Keep chat/CLI exact-token support as the reference contract.
+
+Owner/worktree: agent/workflow telemetry worktree after remote-node hardening.
 
 ### 4. API Docs Mechanical Verification
 

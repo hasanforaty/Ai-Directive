@@ -25,8 +25,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`render.py`** — `render_stream(events, pattern)` drives a `rich.Live`: single
   chat is one streaming `Markdown`; **council** and **group** render each speaker's
   answer in its own colored `Panel` (council adds a judge below) — the per-`source`
-  attribution the backend emits. It prints the backend's final estimated usage
-  event (`~tokens`, input/output, duration) after successful streams. Returns
+  attribution the backend emits. It prints the backend's final usage event
+  (exact provider tokens when present, `~tokens` estimate otherwise, plus
+  input/output and duration) after successful streams. Returns
   `(final_text, canceled)`.
 - **`commands.py`** — the `Session` dataclass + slash-command dispatch
   (`handle_command`), `@file` expansion (`expand_files`), and questionary-backed

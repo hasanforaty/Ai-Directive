@@ -150,6 +150,11 @@ export default function App() {
                 ...usage,
                 output_tokens_est: sourceUsage.output_tokens_est ?? usage.output_tokens_est,
                 total_tokens_est: usage.input_tokens_est + (sourceUsage.output_tokens_est ?? 0),
+                input_tokens: sourceUsage.input_tokens,
+                output_tokens: sourceUsage.output_tokens,
+                total_tokens: sourceUsage.total_tokens,
+                estimated: sourceUsage.estimated ?? true,
+                usage_source: sourceUsage.estimated === false ? 'provider' : 'estimate',
                 sources: { [source]: sourceUsage },
               }
             }

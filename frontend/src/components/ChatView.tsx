@@ -106,17 +106,68 @@ function SourcesStrip({ sources }: { sources?: GroundingSource[] }) {
 
 function UsageStrip({ usage }: { usage?: UsageTelemetry }) {
   if (!usage) return null
+  const totalTokens = usage.total_tokens ?? usage.total_tokens_est
+  const inputTokens = usage.input_tokens ?? usage.input_tokens_est
+  const outputTokens = usage.output_tokens ?? usage.output_tokens_est
+  const exact = usage.estimated === false && usage.total_tokens != null
   const seconds = usage.duration_ms >= 1000
     ? `${(usage.duration_ms / 1000).toFixed(1)}s`
     : `${usage.duration_ms}ms`
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5" title="Estimated from streamed text when provider usage is unavailable.">
-        ~{usage.total_tokens_est} tokens
+      <span
+        className="rounded-md border border-border bg-secondary/50 px-2 py-0.5"
+        title={exact ? 'Provider-reported token usage.' : 'Estimated from streamed text when provider usage is unavailable.'}
+      >
+        {exact ? '' : '~'}{totalTokens} tokens
       </span>
       <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">
-        in {usage.input_tokens_est} · out {usage.output_tokens_est}
+        in {inputTokens} · out {outputTokens}
       </span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{usage.usage_source ?? (exact ? 'provider' : 'estimate')}</span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{seconds}</span>
+    </div>
+  )
+}
+
+function usageTokenTotal(usage: UsageTelemetry) {
+  return usage.total_tokens ?? usage.total_tokens_est
+}
+
+function usageInputTotal(usage: UsageTelemetry) {
+  return usage.input_tokens ?? usage.input_tokens_est
+}
+
+function usageOutputTotal(usage: UsageTelemetry) {
+  return usage.output_tokens ?? usage.output_tokens_est
+}
+
+function conversationUsage(messages: Message[]) {
+  const usages = messages.map((m) => m.usage).filter((u): u is UsageTelemetry => Boolean(u))
+  if (!usages.length) return null
+  const exactCount = usages.filter((u) => u.estimated === false && u.total_tokens != null).length
+  return {
+    total: usages.reduce((sum, u) => sum + usageTokenTotal(u), 0),
+    input: usages.reduce((sum, u) => sum + usageInputTotal(u), 0),
+    output: usages.reduce((sum, u) => sum + usageOutputTotal(u), 0),
+    duration_ms: usages.reduce((sum, u) => sum + u.duration_ms, 0),
+    source: exactCount === usages.length ? 'provider' : exactCount > 0 ? 'mixed' : 'estimate',
+  }
+}
+
+function UsageSummary({ messages }: { messages: Message[] }) {
+  const usage = conversationUsage(messages)
+  if (!usage) return null
+  const seconds = usage.duration_ms >= 1000
+    ? `${(usage.duration_ms / 1000).toFixed(1)}s`
+    : `${usage.duration_ms}ms`
+  const approximate = usage.source !== 'provider'
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">Usage this chat</span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{approximate ? '~' : ''}{usage.total} tokens</span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">in {usage.input} · out {usage.output}</span>
+      <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{usage.source}</span>
       <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{seconds}</span>
     </div>
   )
@@ -369,6 +420,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
             </p>
           </div>
         )}
+        <UsageSummary messages={messages} />
         {items.map((item) => {
           if (item.kind === 'group') {
             return (

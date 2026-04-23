@@ -74,6 +74,11 @@ class GroupChatPattern(Pattern):
             try:
                 resp = await model_runtime.acompletion(pid, messages=messages, stream=True)
                 async for chunk in resp:
+                    usage = model_runtime.provider_usage_from_chunk(chunk)
+                    if usage:
+                        yield StreamEvent("status", source=pid, data={"phase": "provider_usage", "usage": usage})
+                    if not getattr(chunk, "choices", None):
+                        continue
                     piece = getattr(chunk.choices[0].delta, "content", None)
                     if piece:
                         reply += piece

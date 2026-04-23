@@ -36,8 +36,9 @@ turn can be re-expanded later; for user turns with chat uploads, `meta` stores
 safe attachment metadata (`id,name,size,type,kind`) used by reloadable previews
 and attachment cleanup; for grounded turns `meta` stores the `sources` (docs/web)
 so citations reload with the message; assistant turns may also store `usage`
-with estimated input/output/total tokens and duration for replayable cost
-visibility. Cascades on conversation delete; the API deletes now-unreferenced
+with estimated input/output/total tokens, optional provider-reported exact token
+fields, `usage_source`, source-level usage slices, and duration for replayable
+cost visibility. Cascades on conversation delete; the API deletes now-unreferenced
 uploaded files separately.
 
 ### settings
