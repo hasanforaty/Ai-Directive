@@ -63,9 +63,20 @@ export interface UsageTelemetry {
   input_tokens_est: number
   output_tokens_est: number
   total_tokens_est: number
+  input_tokens?: number | null
+  output_tokens?: number | null
+  total_tokens?: number | null
   duration_ms: number
   estimated: boolean
-  sources?: Record<string, { output_tokens_est?: number; chars?: number }>
+  usage_source?: 'provider' | 'estimate' | 'mixed'
+  sources?: Record<string, {
+    input_tokens?: number | null
+    output_tokens?: number | null
+    total_tokens?: number | null
+    output_tokens_est?: number
+    chars?: number
+    estimated?: boolean
+  }>
 }
 
 export interface Message {

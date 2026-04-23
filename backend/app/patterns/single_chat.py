@@ -25,6 +25,11 @@ class SingleChatPattern(Pattern):
                 stream=True,
             )
             async for chunk in response:
+                usage = model_runtime.provider_usage_from_chunk(chunk)
+                if usage:
+                    yield StreamEvent(type="status", source=req.model_id, data={"phase": "provider_usage", "usage": usage})
+                if not getattr(chunk, "choices", None):
+                    continue
                 delta = chunk.choices[0].delta
                 piece = getattr(delta, "content", None)
                 if piece:

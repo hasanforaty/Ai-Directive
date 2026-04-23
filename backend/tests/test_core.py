@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app import catalog, config, structured, tools
+from app import catalog, config, model_runtime, structured, tools
 
 
 # --- tools._resolve_in: the workspace-confinement security guard -------------
@@ -58,6 +58,29 @@ def test_extract_json_with_prose():
 def test_extract_json_raises_when_absent():
     with pytest.raises(ValueError):
         structured._extract_json("no json here")
+
+
+# --- model_runtime.provider_usage_from_chunk --------------------------------
+
+def test_provider_usage_from_chunk_normalizes_stream_usage():
+    class Usage:
+        prompt_tokens = 3
+        completion_tokens = 4
+        total_tokens = 7
+
+    class Chunk:
+        usage = Usage()
+
+    assert model_runtime.provider_usage_from_chunk(Chunk()) == {
+        "input_tokens": 3,
+        "output_tokens": 4,
+        "total_tokens": 7,
+        "source": "provider",
+    }
+
+
+def test_provider_usage_from_chunk_ignores_empty_usage():
+    assert model_runtime.provider_usage_from_chunk({"usage": None}) is None
 
 
 # --- structured._extract_json: json-repair fallback for small-model breakage --

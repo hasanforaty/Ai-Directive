@@ -105,9 +105,15 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
     if live:
         sys.stdout.write("\n")
         if usage:
+            exact = usage.get("estimated") is False and usage.get("total_tokens") is not None
+            total = usage.get("total_tokens") if exact else usage.get("total_tokens_est")
+            input_tokens = usage.get("input_tokens") if exact else usage.get("input_tokens_est")
+            output_tokens = usage.get("output_tokens") if exact else usage.get("output_tokens_est")
+            prefix = "" if exact else "~"
             console.print(
-                f"[dim]~{usage.get('total_tokens_est')} tokens "
-                f"(in {usage.get('input_tokens_est')} · out {usage.get('output_tokens_est')}) "
+                f"[dim]{prefix}{total} tokens "
+                f"(in {input_tokens} · out {output_tokens}) "
+                f"· {usage.get('usage_source', 'provider' if exact else 'estimate')} "
                 f"· {usage.get('duration_ms')}ms[/]"
             )
     return by_source.get(final_source) or next(iter(by_source.values()), "")

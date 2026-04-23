@@ -98,7 +98,28 @@ def _estimate_messages_tokens(messages: list[dict]) -> int:
     return _estimate_tokens_from_chars(sum(_text_len(m.get("content")) for m in messages))
 
 
-def _usage_snapshot(*, req: ChatRequest, output_by_source: dict[str, str], started_at: float) -> dict:
+def _provider_usage_totals(provider_by_source: dict[str, dict]) -> dict:
+    totals: dict[str, int] = {}
+    for usage in provider_by_source.values():
+        for src_key, dst_key in (
+            ("input_tokens", "input_tokens"),
+            ("output_tokens", "output_tokens"),
+            ("total_tokens", "total_tokens"),
+        ):
+            value = usage.get(src_key)
+            if isinstance(value, int):
+                totals[dst_key] = totals.get(dst_key, 0) + value
+    return totals
+
+
+def _usage_snapshot(
+    *,
+    req: ChatRequest,
+    output_by_source: dict[str, str],
+    started_at: float,
+    provider_by_source: dict[str, dict] | None = None,
+) -> dict:
+    provider_by_source = provider_by_source or {}
     input_tokens = _estimate_messages_tokens(req.messages)
     transcript = req.options.get("transcript")
     if transcript:
@@ -109,18 +130,35 @@ def _usage_snapshot(*, req: ChatRequest, output_by_source: dict[str, str], start
         source: {
             "output_tokens_est": _estimate_tokens_from_chars(len(text)),
             "chars": len(text),
+            **provider_by_source.get(source, {}),
+            "estimated": source not in provider_by_source,
         }
         for source, text in output_by_source.items()
         if text
     }
-    return {
+    provider_totals = _provider_usage_totals(provider_by_source)
+    usage = {
         "input_tokens_est": input_tokens,
         "output_tokens_est": sum(item["output_tokens_est"] for item in outputs.values()),
         "total_tokens_est": input_tokens + sum(item["output_tokens_est"] for item in outputs.values()),
         "duration_ms": max(0, round((time.perf_counter() - started_at) * 1000)),
         "sources": outputs,
-        "estimated": True,
+        "estimated": not bool(provider_totals.get("total_tokens")),
+        "usage_source": "provider" if provider_totals.get("total_tokens") else "estimate",
     }
+    usage.update(provider_totals)
+    return usage
+
+
+def _consume_provider_usage(ev, provider_by_source: dict[str, dict]) -> bool:
+    if ev.type != "status" or not isinstance(ev.data, dict):
+        return False
+    if ev.data.get("phase") != "provider_usage":
+        return False
+    usage = ev.data.get("usage")
+    if isinstance(usage, dict):
+        provider_by_source[ev.source] = usage
+    return True
 
 
 @app.on_event("startup")
@@ -504,11 +542,14 @@ async def node_complete(request: Request, body: NodeCompleteBody) -> StreamingRe
     async def event_stream() -> AsyncIterator[str]:
         started_at = time.perf_counter()
         by_source: dict[str, str] = {}
+        provider_by_source: dict[str, dict] = {}
         async for ev in pattern.stream(req):
+            if _consume_provider_usage(ev, provider_by_source):
+                continue
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
         yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
     return StreamingResponse(
@@ -1426,11 +1467,14 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     async def event_stream() -> AsyncIterator[str]:
         started_at = time.perf_counter()
         by_source: dict[str, str] = {}
+        provider_by_source: dict[str, dict] = {}
         async for ev in pattern.stream(req):
+            if _consume_provider_usage(ev, provider_by_source):
+                continue
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
         yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
     return StreamingResponse(
@@ -1985,7 +2029,10 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                         "data": {"phase": "sources", "sources": ground_sources}})
         # Accumulate text per source so multi-source patterns (council) work too.
         by_source: dict[str, str] = {}
+        provider_by_source: dict[str, dict] = {}
         async for ev in pattern.stream(req):
+            if _consume_provider_usage(ev, provider_by_source):
+                continue
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
@@ -1996,7 +2043,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             if await request.is_disconnected():
                 return
 
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at)
+        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
         yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
         # Group chat: persist each AI's turn as its own message, in order.
@@ -2004,7 +2051,18 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             for pid in body.participants:
                 text = by_source.get(pid, "")
                 if text:
-                    per_source_usage = {**usage, "sources": {pid: usage["sources"].get(pid, {})}}
+                    source_usage = usage["sources"].get(pid, {})
+                    per_source_usage = {
+                        **usage,
+                        "output_tokens_est": source_usage.get("output_tokens_est", usage["output_tokens_est"]),
+                        "total_tokens_est": usage["input_tokens_est"] + source_usage.get("output_tokens_est", 0),
+                        "sources": {pid: source_usage},
+                        "estimated": source_usage.get("estimated", True),
+                        "usage_source": "estimate" if source_usage.get("estimated", True) else "provider",
+                    }
+                    for key in ("input_tokens", "output_tokens", "total_tokens"):
+                        if key in source_usage:
+                            per_source_usage[key] = source_usage[key]
                     db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps({"usage": per_source_usage}))
             return
 

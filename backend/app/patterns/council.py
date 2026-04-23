@@ -30,6 +30,11 @@ async def _run_member(model_id: str, messages: list[dict], queue: asyncio.Queue)
     try:
         resp = await model_runtime.acompletion(model_id, messages=messages, stream=True)
         async for chunk in resp:
+            usage = model_runtime.provider_usage_from_chunk(chunk)
+            if usage:
+                await queue.put(StreamEvent("status", source=model_id, data={"phase": "provider_usage", "usage": usage}))
+            if not getattr(chunk, "choices", None):
+                continue
             piece = getattr(chunk.choices[0].delta, "content", None)
             if piece:
                 await queue.put(StreamEvent("token", source=model_id, text=piece))
@@ -90,6 +95,11 @@ class CouncilPattern(Pattern):
         try:
             resp = await model_runtime.acompletion(judge, messages=_build_judge_messages(req.messages, answers), stream=True)
             async for chunk in resp:
+                usage = model_runtime.provider_usage_from_chunk(chunk)
+                if usage:
+                    yield StreamEvent("status", source="judge", data={"phase": "provider_usage", "usage": usage})
+                if not getattr(chunk, "choices", None):
+                    continue
                 piece = getattr(chunk.choices[0].delta, "content", None)
                 if piece:
                     yield StreamEvent("token", source="judge", text=piece)

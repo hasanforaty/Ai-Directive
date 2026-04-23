@@ -51,6 +51,10 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   privacy/no-key distinctions. The model picker adds route filters and the
   Models Cloud tab shows route decision badges, while keeping every provider
   route as an explicit, separate model id.
+- **Chat usage telemetry**: LiteLLM streams request provider usage when
+  supported, the backend merges exact provider tokens into the final usage frame
+  while keeping estimates as fallback, ChatView shows per-message and
+  conversation-level usage totals, and the CLI prints exact vs estimated usage.
 
 ## Open Gaps
 
@@ -69,20 +73,21 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 2. Usage telemetry is still estimated and not aggregated
+### 2. Agent/workflow usage telemetry is not aggregated
 
 Severity: medium.
 
-Streams emit estimated input/output tokens and duration, but provider-reported
-usage/cost is not captured where available, and there is no per-conversation or
-per-session aggregate. This is enough for rough visibility, not enough for
-provider cost decisions.
+Chat now has provider-reported token capture where available plus a
+conversation aggregate. Agent runs and workflow runs still expose step durations
+but do not aggregate model-token usage across the run, so longer autonomous jobs
+still lack a cost summary.
 
-Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
-`cli/aidir/render.py`, `docs/ROADMAP.md`.
+Relevant files: `backend/app/patterns/agent.py`, `backend/app/workflow.py`,
+`frontend/src/components/AgentPage.tsx`, `frontend/src/components/WorkflowsPage.tsx`,
+`docs/ROADMAP.md`.
 
-Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
-fallback, and add aggregate display for conversations, agents, and workflows.
+Recommended fix: propagate usage telemetry through agent/team/workflow model
+calls and summarize it on run detail views.
 
 ### 3. API docs are human-readable but hard to mechanically verify
 

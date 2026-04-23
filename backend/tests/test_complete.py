@@ -83,3 +83,33 @@ def test_complete_emits_usage_status(monkeypatch):
 
     assert '"phase": "usage"' in resp.text
     assert '"total_tokens_est"' in resp.text
+
+
+def test_complete_merges_provider_usage_without_leaking_internal_status(monkeypatch):
+    class _ProviderUsageEv:
+        type, source, text = "status", "x", ""
+        data = {
+            "phase": "provider_usage",
+            "usage": {"input_tokens": 5, "output_tokens": 7, "total_tokens": 12, "source": "provider"},
+        }
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _ProviderUsageEv()
+            yield _Ev()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "hello"}],
+            "model_id": "ollama/x",
+            "pattern_id": "single_chat",
+        })
+        assert resp.status_code == 200
+
+    assert '"phase": "provider_usage"' not in resp.text
+    assert '"input_tokens": 5' in resp.text
+    assert '"output_tokens": 7' in resp.text
+    assert '"total_tokens": 12' in resp.text
+    assert '"estimated": false' in resp.text
