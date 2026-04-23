@@ -255,6 +255,7 @@ Open logical gaps from the latest audit live in
 - [x] Provider route filters and badges for local/direct/gateway/remote model choices
 - [x] Chat usage telemetry: provider exact tokens when available, estimates as fallback, conversation totals
 - [x] Remote AI Directive nodes: authenticated multi-computer model routing
+- [x] Remote Nodes V2 hardening: timeouts, request limits, latency checks, safe audit events
 - [x] Workflow generated-code safety: AI-planned Python runs in sandbox or needs explicit host-run approval
 - [x] MCP catalog trust gate: recommended servers install disabled and require explicit trust before host execution
 - [x] Dev status + live provider smoke checks with classified provider failures

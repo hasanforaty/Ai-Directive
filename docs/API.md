@@ -44,14 +44,15 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` · PUT | view settings / set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
 | PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
-| GET | `/api/settings/node-serving` | safe serving-node share status for Settings: configured flag, token source, node identity, current base URL, and LAN URL candidates; never returns the token |
+| GET | `/api/settings/node-serving` | safe serving-node share status for Settings: configured flag, token source, node identity, current base URL, LAN URL candidates, and serving warnings; never returns the token |
 | POST | `/api/settings/node-serving/token` | generate/rotate a Settings-managed serving token, encrypted in SQLite; returns the plaintext token only once for copying |
 | DELETE | `/api/settings/node-serving/token` | remove the Settings-managed serving token; rejected when `AIDIR_NODE_TOKEN` env override is active |
-| GET | `/api/remote-nodes` | list configured trusted AI Directive nodes; token ciphertext is never returned |
-| POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?}` validates URL/slug, encrypts token, and stores a controller-side node definition |
-| PUT | `/api/remote-nodes/{id}` | update name, slug, base URL, token, or enabled flag; token updates are encrypted |
+| GET | `/api/remote-nodes` | list configured trusted AI Directive nodes with timeout/request-limit policy and last check metadata; token ciphertext is never returned |
+| GET | `/api/remote-nodes/events` | recent safe remote-node audit events (`check`, controller `completion`, node-side `serve_complete`) without prompt bodies or tokens |
+| POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?, timeout_seconds?, max_request_bytes?}` validates URL/slug/policy, encrypts token, and stores a controller-side node definition |
+| PUT | `/api/remote-nodes/{id}` | update name, slug, base URL, token, enabled flag, timeout, or request-size limit; token updates are encrypted |
 | DELETE | `/api/remote-nodes/{id}` | delete a configured remote node |
-| POST | `/api/remote-nodes/{id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error`, and return `{ok,node,check?}` or `{ok:false,node,error}` |
+| POST | `/api/remote-nodes/{id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error` / latency / model count, add an audit event, and return `{ok,node,check?}` or `{ok:false,node,error}` |
 | GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
 | POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; 503 if the embed model isn't installed |
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |

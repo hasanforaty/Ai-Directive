@@ -61,11 +61,19 @@ restored.
 ### remote_nodes
 Controller-side trusted AI Directive node definitions. Columns: `id`, unique
 `slug`, display `name`, `base_url`, encrypted `token_ciphertext`, `enabled`,
-`last_status`, `last_error`, `last_checked_at`, `created_at`, and `updated_at`.
+`timeout_seconds`, `max_request_bytes`, `last_status`, `last_error`,
+`last_checked_at`, `last_latency_ms`, `last_model_count`, `created_at`, and
+`updated_at`.
 The API never returns `token_ciphertext`; it returns `token_configured` instead.
 Remote node tokens use the same `AI_DIRECTIVE_SECRETS_KEY` encryption helper as
 provider keys. If the env value is missing, new node writes and token updates are
 rejected rather than storing plaintext.
+
+### remote_node_events
+Safe audit rows for controller checks/completions and node-side served
+completions. Columns: `id`, nullable `node_id`, `node_slug`, `event`, `status`,
+`error`, `latency_ms`, `model_count`, and `created_at`. Prompt bodies, response
+text, bearer tokens, and token ciphertext are never stored here.
 
 ### workflows / workflow_steps / workflow_runs
 A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map,

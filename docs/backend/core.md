@@ -50,14 +50,18 @@ chat-capable node-local models, and run stateless `single_chat` completion with
 controller-supplied messages. The token can come from `AIDIR_NODE_TOKEN` or from
 the encrypted Settings-managed `node_serving_token_ciphertext`; the env var wins
 when both exist. `/api/settings/node-serving` reports safe share status and LAN
-URL candidates, while `/api/settings/node-serving/token` generates/rotates the
-encrypted token and returns the plaintext once for copying. Node routes reject
-`remote/...` model ids so nodes cannot chain through other remote nodes.
+URL candidates plus serving warnings for loopback/no-LAN-address cases, while
+`/api/settings/node-serving/token` generates/rotates the encrypted token and
+returns the plaintext once for copying. Node routes reject `remote/...` model ids
+so nodes cannot chain through other remote nodes, and node-side completions write
+safe audit events without prompt/response bodies.
 Controller-side node registry routes under `/api/remote-nodes` store trusted
-node definitions with encrypted tokens, validate node URLs before saving them,
-return only safe metadata (`token_configured`, never token ciphertext), and can
-probe a node with `POST /api/remote-nodes/{id}/check` to persist
-`last_status` / `last_error`.
+node definitions with encrypted tokens, validate node URLs and per-node
+timeout/request-size policies before saving them, return only safe metadata
+(`token_configured`, never token ciphertext), reject oversized forwarded
+requests before sending prompts to the node, and can probe a node with
+`POST /api/remote-nodes/{id}/check` to persist `last_status` / `last_error` /
+latency / model count plus a safe audit event.
 Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
 message parts. Deleting a conversation removes its now-unreferenced attachment

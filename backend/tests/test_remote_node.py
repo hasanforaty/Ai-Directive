@@ -4,7 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from app import config, main, secret_store
+from app import config, db, main, secret_store
 
 
 class _Ev:
@@ -95,6 +95,16 @@ def test_node_health_returns_identity(monkeypatch):
     assert body["node"]["protocol_version"] == config.NODE_PROTOCOL_VERSION
 
 
+def test_node_serving_info_warns_for_loopback(monkeypatch):
+    monkeypatch.setattr(config, "NODE_TOKEN", "node-token")
+
+    with TestClient(main.app, base_url="http://localhost:8000") as client:
+        resp = client.get("/api/settings/node-serving")
+
+    assert resp.status_code == 200
+    assert any("--host 0.0.0.0" in warning for warning in resp.json()["serving_warnings"])
+
+
 async def test_node_models_lists_only_chat_capable_node_local_models(monkeypatch):
     monkeypatch.setattr(config, "NODE_TOKEN", "node-token")
 
@@ -152,6 +162,7 @@ def test_node_complete_streams_single_chat_without_options(monkeypatch):
     assert events[0] == {"type": "token", "source": "ollama/x", "text": "hello", "data": {"n": 1}}
     assert events[1]["type"] == "status"
     assert events[1]["data"]["phase"] == "usage"
+    assert any(event["event"] == "serve_complete" and event["status"] == "ok" for event in db.list_remote_node_events())
     assert captured == {
         "messages": [{"role": "user", "content": "hi"}],
         "model_id": "ollama/qwen",

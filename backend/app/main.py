@@ -195,6 +195,8 @@ class RemoteNodeBody(BaseModel):
     token: str
     slug: str | None = None
     enabled: bool = True
+    timeout_seconds: float = 120
+    max_request_bytes: int = 1_048_576
 
 
 class RemoteNodePatch(BaseModel):
@@ -203,6 +205,8 @@ class RemoteNodePatch(BaseModel):
     token: str | None = None
     slug: str | None = None
     enabled: bool | None = None
+    timeout_seconds: float | None = None
+    max_request_bytes: int | None = None
 
 
 class ModelName(BaseModel):
@@ -488,6 +492,12 @@ def _node_candidate_urls(request: Request) -> list[str]:
 def _node_serving_info(request: Request) -> dict:
     token, source = _active_node_token()
     request_url = str(request.base_url).rstrip("/")
+    parsed = urlparse(request_url)
+    warnings: list[str] = []
+    if parsed.hostname in {"127.0.0.1", "localhost", "::1"}:
+        warnings.append("Current request is loopback; LAN clients need the backend started with --host 0.0.0.0 and an allowed firewall port.")
+    if not _node_candidate_urls(request):
+        warnings.append("No private IPv4 address was detected for sharing on the LAN.")
     return {
         "configured": bool(token),
         "token_source": source,
@@ -498,6 +508,7 @@ def _node_serving_info(request: Request) -> dict:
         "node": _node_identity(),
         "request_base_url": request_url,
         "suggested_urls": _node_candidate_urls(request),
+        "serving_warnings": warnings,
         "token_visible": False,
     }
 
@@ -543,14 +554,32 @@ async def node_complete(request: Request, body: NodeCompleteBody) -> StreamingRe
         started_at = time.perf_counter()
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}
-        async for ev in pattern.stream(req):
-            if _consume_provider_usage(ev, provider_by_source):
-                continue
-            if ev.type == "token":
-                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
-            yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
-        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
+        try:
+            async for ev in pattern.stream(req):
+                if _consume_provider_usage(ev, provider_by_source):
+                    continue
+                if ev.type == "token":
+                    by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+                yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+            usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
+            db.add_remote_node_event(
+                node_id=None,
+                node_slug=_node_slug(),
+                event="serve_complete",
+                status="ok",
+                latency_ms=usage["duration_ms"],
+            )
+            yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
+        except Exception as exc:
+            db.add_remote_node_event(
+                node_id=None,
+                node_slug=_node_slug(),
+                event="serve_complete",
+                status="error",
+                error=str(exc),
+                latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            )
+            raise
 
     return StreamingResponse(
         event_stream(),
@@ -1587,6 +1616,29 @@ def _remote_node_token_ciphertext(token: str) -> str:
         raise HTTPException(400, f"{secret_store.SECRETS_KEY_ENV} must be set before saving remote nodes") from exc
 
 
+def _remote_node_timeout(value: float) -> float:
+    try:
+        timeout = float(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "remote node timeout must be a number") from exc
+    if timeout < remote_nodes.MIN_TIMEOUT_SECONDS or timeout > remote_nodes.MAX_TIMEOUT_SECONDS:
+        raise HTTPException(400, f"remote node timeout must be between {remote_nodes.MIN_TIMEOUT_SECONDS:g} and {remote_nodes.MAX_TIMEOUT_SECONDS:g} seconds")
+    return timeout
+
+
+def _remote_node_max_request_bytes(value: int) -> int:
+    try:
+        limit = int(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "remote node request limit must be an integer") from exc
+    if limit < remote_nodes.MIN_MAX_REQUEST_BYTES or limit > remote_nodes.MAX_MAX_REQUEST_BYTES:
+        raise HTTPException(
+            400,
+            f"remote node request limit must be between {remote_nodes.MIN_MAX_REQUEST_BYTES} and {remote_nodes.MAX_MAX_REQUEST_BYTES} bytes",
+        )
+    return limit
+
+
 def _remote_node_response(row: dict) -> dict:
     return {
         "id": row["id"],
@@ -1595,11 +1647,29 @@ def _remote_node_response(row: dict) -> dict:
         "base_url": row["base_url"],
         "enabled": bool(row["enabled"]),
         "token_configured": bool(row.get("token_ciphertext")),
+        "timeout_seconds": row.get("timeout_seconds"),
+        "max_request_bytes": row.get("max_request_bytes"),
         "last_status": row.get("last_status"),
         "last_error": row.get("last_error"),
         "last_checked_at": row.get("last_checked_at"),
+        "last_latency_ms": row.get("last_latency_ms"),
+        "last_model_count": row.get("last_model_count"),
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
+    }
+
+
+def _remote_node_event_response(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "node_id": row.get("node_id"),
+        "node_slug": row.get("node_slug"),
+        "event": row.get("event"),
+        "status": row.get("status"),
+        "error": row.get("error"),
+        "latency_ms": row.get("latency_ms"),
+        "model_count": row.get("model_count"),
+        "created_at": row.get("created_at"),
     }
 
 
@@ -1615,6 +1685,11 @@ async def list_remote_nodes() -> dict:
     return {"nodes": [_remote_node_response(row) for row in db.list_remote_nodes()]}
 
 
+@app.get("/api/remote-nodes/events")
+async def list_remote_node_events() -> dict:
+    return {"events": [_remote_node_event_response(row) for row in db.list_remote_node_events()]}
+
+
 @app.post("/api/remote-nodes")
 async def create_remote_node(body: RemoteNodeBody) -> dict:
     name = body.name.strip()
@@ -1627,6 +1702,8 @@ async def create_remote_node(body: RemoteNodeBody) -> dict:
             base_url=_validate_remote_node_url(body.base_url),
             token_ciphertext=_remote_node_token_ciphertext(body.token),
             enabled=body.enabled,
+            timeout_seconds=_remote_node_timeout(body.timeout_seconds),
+            max_request_bytes=_remote_node_max_request_bytes(body.max_request_bytes),
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "remote node slug already exists") from exc
@@ -1650,6 +1727,10 @@ async def update_remote_node(node_id: int, body: RemoteNodePatch) -> dict:
         updates["token_ciphertext"] = _remote_node_token_ciphertext(body.token)
     if body.enabled is not None:
         updates["enabled"] = body.enabled
+    if body.timeout_seconds is not None:
+        updates["timeout_seconds"] = _remote_node_timeout(body.timeout_seconds)
+    if body.max_request_bytes is not None:
+        updates["max_request_bytes"] = _remote_node_max_request_bytes(body.max_request_bytes)
     try:
         row = db.update_remote_node(node_id, **updates)
     except sqlite3.IntegrityError as exc:
@@ -1671,10 +1752,31 @@ async def check_remote_node(node_id: int) -> dict:
     row = _remote_node_or_404(node_id)
     try:
         result = await remote_nodes.check_node(row)
-        updated = db.update_remote_node_status(node_id, status="ok", error=None)
+        updated = db.update_remote_node_status(
+            node_id,
+            status="ok",
+            error=None,
+            latency_ms=result.get("latency_ms"),
+            model_count=result.get("model_count"),
+        )
+        db.add_remote_node_event(
+            node_id=node_id,
+            node_slug=row.get("slug"),
+            event="check",
+            status="ok",
+            latency_ms=result.get("latency_ms"),
+            model_count=result.get("model_count"),
+        )
         return {"ok": True, "node": _remote_node_response(updated), "check": result}
     except Exception as exc:
         updated = db.update_remote_node_status(node_id, status="error", error=str(exc))
+        db.add_remote_node_event(
+            node_id=node_id,
+            node_slug=row.get("slug"),
+            event="check",
+            status="error",
+            error=str(exc),
+        )
         return {"ok": False, "node": _remote_node_response(updated), "error": str(exc)}
 
 

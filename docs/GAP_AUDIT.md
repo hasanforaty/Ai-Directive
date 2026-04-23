@@ -55,25 +55,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   supported, the backend merges exact provider tokens into the final usage frame
   while keeping estimates as fallback, ChatView shows per-message and
   conversation-level usage totals, and the CLI prints exact vs estimated usage.
+- **Remote Nodes V2 hardening**: Configured nodes now have per-node timeout and
+  max request-size policy, controller-side oversized requests fail before prompt
+  forwarding, checks persist latency/model count, Settings shows serving
+  warnings and recent safe audit events, and both controller/node completion
+  paths write audit rows without prompt bodies or tokens.
 
 ## Open Gaps
 
-### 1. Remote-node share panel cannot prove LAN reachability
-
-Severity: medium.
-
-The Settings panel now shows URL candidates and warns about `--host 0.0.0.0`,
-but it cannot tell whether the backend is actually bound to a LAN interface or
-whether the firewall allows the port. A user can still copy a correct-looking
-URL that another computer cannot reach.
-
-Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx`,
-`docs/REMOTE_NODES.md`.
-
-Recommended fix: add serving diagnostics: listener bind address, current backend
-port, last external self-check if available, and clearer launch instructions.
-
-### 2. Agent/workflow usage telemetry is not aggregated
+### 1. Agent/workflow usage telemetry is not aggregated
 
 Severity: medium.
 
@@ -89,7 +79,7 @@ Relevant files: `backend/app/patterns/agent.py`, `backend/app/workflow.py`,
 Recommended fix: propagate usage telemetry through agent/team/workflow model
 calls and summarize it on run detail views.
 
-### 3. API docs are human-readable but hard to mechanically verify
+### 2. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

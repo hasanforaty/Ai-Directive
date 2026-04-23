@@ -184,11 +184,19 @@ V1 remote nodes are inference-only:
 Remote nodes should enforce:
 
 - bearer-token auth
-- request timeouts
-- max body size
+- per-node request timeouts
+- per-node max forwarded request size
 - allowed model id validation
 - clear CORS behavior: node APIs are backend-to-backend, not browser-to-node
-- optional request audit events without storing prompt bodies by default
+- request audit events without storing prompt/response bodies by default
+
+V2 hardening stores `timeout_seconds` and `max_request_bytes` per configured
+controller-side node. The controller rejects an oversized completion payload
+before sending prompts to the remote node, applies the node timeout to health,
+model-list, and completion calls, persists last check latency/model count, and
+writes safe audit rows for checks and completions. The serving node also writes
+safe `serve_complete` audit rows and Settings reports warnings when the current
+share URL is loopback or no private IPv4 address is detected.
 
 If later versions add remote tools or remote workspaces, that must be a separate
 design with stronger authorization and user-visible approval boundaries.
@@ -218,7 +226,8 @@ listed files.
 6. **CLI smoke coverage**: add unit coverage that model resolution accepts
    remote ids; run `aidir models` against a live backend. **Unit coverage done.**
 7. **Hardening pass**: timeouts, error messages, audit events, and docs.
-   **Started:** explicit node checks persist last status/error.
+   **Done:** per-node timeout/request-size policy, check latency/model count,
+   serving warnings, and safe audit events are implemented.
 
 During phases 2-5, avoid parallel work on `main.py`, `registry.py`, `db.py`,
 `frontend/src/api.ts`, and `frontend/src/types.ts` unless one session explicitly

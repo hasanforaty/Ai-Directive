@@ -45,6 +45,8 @@ def test_remote_node_crud_response_never_returns_token():
     assert "token" not in node
     assert "token_ciphertext" not in node
     assert node["token_configured"] is True
+    assert node["timeout_seconds"] == 120
+    assert node["max_request_bytes"] == 1048576
     assert listed.json()["nodes"][0]["slug"] == "studio-mac"
     assert updated.json()["node"]["name"] == "Studio Mac M2"
     assert updated.json()["node"]["enabled"] is False
@@ -97,9 +99,31 @@ def test_remote_node_create_rejects_unsafe_urls(url):
     assert resp.status_code == 400
 
 
+def test_remote_node_create_and_update_policy_fields():
+    with TestClient(main.app) as client:
+        created = client.post("/api/remote-nodes", json=_create_payload(timeout_seconds=30, max_request_bytes=262144))
+        node_id = created.json()["node"]["id"]
+        updated = client.put(f"/api/remote-nodes/{node_id}", json={"timeout_seconds": 45, "max_request_bytes": 524288})
+
+    assert created.status_code == 200
+    assert created.json()["node"]["timeout_seconds"] == 30
+    assert created.json()["node"]["max_request_bytes"] == 262144
+    assert updated.status_code == 200
+    assert updated.json()["node"]["timeout_seconds"] == 45
+    assert updated.json()["node"]["max_request_bytes"] == 524288
+
+
+@pytest.mark.parametrize("payload", [{"timeout_seconds": 0.5}, {"timeout_seconds": 900}, {"max_request_bytes": 10}, {"max_request_bytes": 99_999_999}])
+def test_remote_node_rejects_unsafe_policy_values(payload):
+    with TestClient(main.app) as client:
+        resp = client.post("/api/remote-nodes", json=_create_payload(**payload))
+
+    assert resp.status_code == 400
+
+
 def test_remote_node_check_persists_ok_status(monkeypatch):
     async def fake_check(row):
-        return {"ok": True, "model_count": 2, "health": {"ok": True}}
+        return {"ok": True, "model_count": 2, "latency_ms": 17, "health": {"ok": True}}
 
     monkeypatch.setattr(remote_nodes, "check_node", fake_check)
     with TestClient(main.app) as client:
@@ -112,6 +136,12 @@ def test_remote_node_check_persists_ok_status(monkeypatch):
     assert body["check"]["model_count"] == 2
     assert body["node"]["last_status"] == "ok"
     assert body["node"]["last_error"] is None
+    assert body["node"]["last_latency_ms"] == 17
+    assert body["node"]["last_model_count"] == 2
+    events = db.list_remote_node_events()
+    assert events[0]["event"] == "check"
+    assert events[0]["status"] == "ok"
+    assert events[0]["latency_ms"] == 17
 
 
 def test_remote_node_check_persists_error_status(monkeypatch):
@@ -129,3 +159,21 @@ def test_remote_node_check_persists_error_status(monkeypatch):
     assert body["error"] == "bad token"
     assert body["node"]["last_status"] == "error"
     assert body["node"]["last_error"] == "bad token"
+    assert db.list_remote_node_events()[0]["status"] == "error"
+
+
+def test_remote_node_events_endpoint_returns_safe_rows(monkeypatch):
+    async def fake_check(row):
+        return {"ok": True, "model_count": 1, "latency_ms": 5, "health": {"ok": True}}
+
+    monkeypatch.setattr(remote_nodes, "check_node", fake_check)
+    with TestClient(main.app) as client:
+        created = client.post("/api/remote-nodes", json=_create_payload()).json()["node"]
+        client.post(f"/api/remote-nodes/{created['id']}/check")
+        resp = client.get("/api/remote-nodes/events")
+
+    assert resp.status_code == 200
+    event = resp.json()["events"][0]
+    assert event["node_slug"] == "studio-mac"
+    assert "token" not in event
+    assert "token_ciphertext" not in event

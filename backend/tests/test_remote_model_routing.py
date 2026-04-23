@@ -112,3 +112,16 @@ async def test_runtime_collects_remote_non_stream_completion(monkeypatch):
     )
 
     assert resp.choices[0].message.content == "done"
+
+
+async def test_remote_completion_rejects_request_above_node_limit():
+    _add_node()
+    db.update_remote_node(1, max_request_bytes=16_384)
+
+    huge = "x" * 20_000
+    with pytest.raises(remote_nodes.RemoteNodeError, match="byte limit"):
+        async for _ in remote_nodes.stream_completion(
+            "remote/studio-mac/ollama/qwen:latest",
+            messages=[{"role": "user", "content": huge}],
+        ):
+            pass

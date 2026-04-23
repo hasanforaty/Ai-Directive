@@ -33,6 +33,9 @@ Already merged:
   model-id scheme, CLI behavior, security boundaries, full implementation,
   Settings UI, serving-node share panel, CLI display, token rotation, and usage
   telemetry documented in [REMOTE_NODES.md](REMOTE_NODES.md).
+- Remote Nodes V2 hardening: per-node timeout/request-size limits, persisted
+  latency/model-count checks, serving warnings, and safe audit events for
+  controller/node activity without prompt bodies or tokens.
 - Settings workspace section rail, direct primary section content, collapsed
   secondary catalogs/import panels, response profile control, and provider key
   management; Models → Cloud provider chips and high-contrast inactive toggles.
@@ -92,22 +95,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Remote Nodes V2 Hardening
-
-Goal: improve operational safety for multi-server use.
-
-Scope:
-
-- Per-node timeout and request-size limits.
-- Node-side and controller-side audit events.
-- Better last-check diagnostics and latency display.
-- Serving bind/reachability diagnostics so users know whether a copied LAN URL
-  can actually be reached from another computer.
-
-Owner/worktree: remote-node focused worktree; avoid parallel edits to
-`main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
-
-### 3. Agent/Workflow Usage Rollup
+### 2. Agent/Workflow Usage Rollup
 
 Goal: extend usage summaries beyond chat conversations.
 

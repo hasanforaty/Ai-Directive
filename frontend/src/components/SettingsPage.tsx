@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, RemoteNodeEvent, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -52,6 +52,20 @@ function mcpStatus(server: McpServer) {
   return { label: 'not synced', tone: 'border-amber-900/60 bg-amber-500/10 text-amber-300' }
 }
 
+function formatBytes(value: number | null | undefined) {
+  if (!value) return 'n/a'
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`
+  return `${(value / (1024 * 1024)).toFixed(value >= 10 * 1024 * 1024 ? 0 : 1)} MB`
+}
+
+function formatLatency(value: number | null | undefined) {
+  return value == null ? 'n/a' : `${value}ms`
+}
+
+function formatShortTime(value: number | null | undefined) {
+  return value ? new Date(value * 1000).toLocaleTimeString() : 'n/a'
+}
+
 const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden'
 const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium hover:bg-secondary/40'
 
@@ -67,8 +81,10 @@ export function SettingsPage({ onSaved }: Props) {
   const [nodeServingToken, setNodeServingToken] = useState('')
   const [savingNodeServing, setSavingNodeServing] = useState(false)
   const [remoteNodes, setRemoteNodes] = useState<RemoteNode[]>([])
-  const [remoteDraft, setRemoteDraft] = useState({ name: '', slug: '', base_url: '', token: '' })
+  const [remoteEvents, setRemoteEvents] = useState<RemoteNodeEvent[]>([])
+  const [remoteDraft, setRemoteDraft] = useState({ name: '', slug: '', base_url: '', token: '', timeout_seconds: '120', max_request_mb: '1' })
   const [remoteTokenDrafts, setRemoteTokenDrafts] = useState<Record<number, string>>({})
+  const [remotePolicyDrafts, setRemotePolicyDrafts] = useState<Record<number, { timeout_seconds: string; max_request_mb: string }>>({})
   const [remoteLoading, setRemoteLoading] = useState(false)
   const [savingRemote, setSavingRemote] = useState<string | null>(null)
   const [host, setHost] = useState('')
@@ -120,7 +136,16 @@ export function SettingsPage({ onSaved }: Props) {
   async function loadRemoteNodes() {
     setRemoteLoading(true)
     try {
-      setRemoteNodes(await api.remoteNodes())
+      const [nodes, events] = await Promise.all([api.remoteNodes(), api.remoteNodeEvents()])
+      setRemoteNodes(nodes)
+      setRemotePolicyDrafts(Object.fromEntries(nodes.map((node) => [
+        node.id,
+        {
+          timeout_seconds: String(node.timeout_seconds ?? 120),
+          max_request_mb: String(((node.max_request_bytes ?? 1_048_576) / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')),
+        },
+      ])))
+      setRemoteEvents(events)
     } catch (e) {
       toast.error('Could not load remote nodes', { description: (e as Error).message })
     } finally {
@@ -386,12 +411,21 @@ export function SettingsPage({ onSaved }: Props) {
     const base_url = remoteDraft.base_url.trim()
     const token = remoteDraft.token.trim()
     const slug = remoteDraft.slug.trim()
+    const timeout_seconds = Number(remoteDraft.timeout_seconds || 120)
+    const max_request_bytes = Math.round(Number(remoteDraft.max_request_mb || 1) * 1024 * 1024)
     if (!name || !base_url || !token) return
     setSavingRemote('new')
     try {
-      const node = await api.createRemoteNode({ name, base_url, token, slug: slug || undefined, enabled: true })
+      const node = await api.createRemoteNode({ name, base_url, token, slug: slug || undefined, enabled: true, timeout_seconds, max_request_bytes })
       setRemoteNodes((prev) => [...prev, node].sort((a, b) => a.name.localeCompare(b.name)))
-      setRemoteDraft({ name: '', slug: '', base_url: '', token: '' })
+      setRemotePolicyDrafts((prev) => ({
+        ...prev,
+        [node.id]: {
+          timeout_seconds: String(node.timeout_seconds ?? 120),
+          max_request_mb: String(((node.max_request_bytes ?? 1_048_576) / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')),
+        },
+      }))
+      setRemoteDraft({ name: '', slug: '', base_url: '', token: '', timeout_seconds: '120', max_request_mb: '1' })
       onSaved()
       toast.success(`Added ${node.name}`, { description: 'Remote models will appear after the node is reachable.' })
     } catch (e) {
@@ -434,8 +468,9 @@ export function SettingsPage({ onSaved }: Props) {
     try {
       const result = await api.checkRemoteNode(node.id)
       setRemoteNodes((prev) => prev.map((n) => n.id === result.node.id ? result.node : n))
+      setRemoteEvents(await api.remoteNodeEvents())
       if (result.ok) {
-        toast.success(`${node.name} is reachable`, { description: `${result.check?.model_count ?? 0} model${result.check?.model_count === 1 ? '' : 's'} reported.` })
+        toast.success(`${node.name} is reachable`, { description: `${result.check?.model_count ?? 0} model${result.check?.model_count === 1 ? '' : 's'} · ${formatLatency(result.check?.latency_ms)}.` })
       } else {
         toast.error(`${node.name} check failed`, { description: result.error })
       }
@@ -459,6 +494,29 @@ export function SettingsPage({ onSaved }: Props) {
       toast.success(`${node.name} token updated`)
     } catch (e) {
       toast.error(`Could not update ${node.name} token`, { description: (e as Error).message })
+    } finally {
+      setSavingRemote(null)
+    }
+  }
+
+  async function updateRemoteNodePolicy(node: RemoteNode, timeoutSeconds: string, maxRequestMb: string) {
+    setSavingRemote(`policy-${node.id}`)
+    try {
+      const updated = await api.updateRemoteNode(node.id, {
+        timeout_seconds: Number(timeoutSeconds),
+        max_request_bytes: Math.round(Number(maxRequestMb) * 1024 * 1024),
+      })
+      setRemoteNodes((prev) => prev.map((n) => n.id === updated.id ? updated : n))
+      setRemotePolicyDrafts((prev) => ({
+        ...prev,
+        [updated.id]: {
+          timeout_seconds: String(updated.timeout_seconds ?? 120),
+          max_request_mb: String(((updated.max_request_bytes ?? 1_048_576) / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')),
+        },
+      }))
+      toast.success(`${node.name} policy updated`)
+    } catch (e) {
+      toast.error(`Could not update ${node.name} policy`, { description: (e as Error).message })
     } finally {
       setSavingRemote(null)
     }
@@ -793,6 +851,16 @@ export function SettingsPage({ onSaved }: Props) {
                           ))}
                         </div>
                       )}
+                      {nodeServing.serving_warnings.length > 0 && (
+                        <div className="mt-2 space-y-1">
+                          {nodeServing.serving_warnings.map((warning) => (
+                            <div key={warning} className="flex gap-1.5 rounded-md border border-amber-900/60 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">
+                              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                              <span>{warning}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <p className="mt-2 text-xs text-muted-foreground">
                         If another machine cannot connect, restart the backend with <code>--host 0.0.0.0</code> and allow the backend port in the firewall.
                       </p>
@@ -856,7 +924,7 @@ export function SettingsPage({ onSaved }: Props) {
               </div>
             )}
 
-            <div className="grid gap-2 lg:grid-cols-[minmax(120px,0.8fr)_minmax(110px,0.7fr)_minmax(220px,1.2fr)_minmax(160px,1fr)_auto]">
+            <div className="grid gap-2 lg:grid-cols-[minmax(120px,0.8fr)_minmax(100px,0.55fr)_minmax(200px,1.2fr)_minmax(150px,0.9fr)_90px_90px_auto]">
               <Input
                 value={remoteDraft.name}
                 onChange={(e) => setRemoteDraft((d) => ({ ...d, name: e.target.value }))}
@@ -880,6 +948,25 @@ export function SettingsPage({ onSaved }: Props) {
                 value={remoteDraft.token}
                 onChange={(e) => setRemoteDraft((d) => ({ ...d, token: e.target.value }))}
                 placeholder="Node bearer token"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Input
+                type="number"
+                min={1}
+                max={600}
+                value={remoteDraft.timeout_seconds}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, timeout_seconds: e.target.value }))}
+                placeholder="timeout s"
+                disabled={!settings.secrets_key_configured}
+              />
+              <Input
+                type="number"
+                min={0.016}
+                max={10}
+                step={0.1}
+                value={remoteDraft.max_request_mb}
+                onChange={(e) => setRemoteDraft((d) => ({ ...d, max_request_mb: e.target.value }))}
+                placeholder="max MB"
                 disabled={!settings.secrets_key_configured}
               />
               <Button
@@ -934,8 +1021,51 @@ export function SettingsPage({ onSaved }: Props) {
                       <Badge variant="secondary" className="font-mono text-[10px]">{node.slug}</Badge>
                       <Badge variant="outline" className="text-[10px]">{node.token_configured ? 'token saved' : 'token missing'}</Badge>
                       {node.last_status && <Badge variant="outline" className="text-[10px]">{node.last_status}</Badge>}
+                      {node.last_latency_ms != null && <Badge variant="outline" className="text-[10px]">{formatLatency(node.last_latency_ms)}</Badge>}
+                      {node.last_model_count != null && <Badge variant="outline" className="text-[10px]">{node.last_model_count} models</Badge>}
+                      <Badge variant="outline" className="text-[10px]">{formatBytes(node.max_request_bytes)} max</Badge>
                     </div>
                     {node.last_error && <p className="mb-3 text-xs text-red-300">{node.last_error}</p>}
+                    <div className="mb-3 grid grid-cols-[1fr_1fr_auto] gap-2">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={600}
+                        value={remotePolicyDrafts[node.id]?.timeout_seconds ?? String(node.timeout_seconds ?? 120)}
+                        onChange={(e) => setRemotePolicyDrafts((prev) => ({
+                          ...prev,
+                          [node.id]: { ...(prev[node.id] ?? { max_request_mb: String((node.max_request_bytes ?? 1_048_576) / (1024 * 1024)) }), timeout_seconds: e.target.value },
+                        }))}
+                        className="h-8 text-xs"
+                        aria-label={`${node.name} timeout seconds`}
+                      />
+                      <Input
+                        type="number"
+                        min={0.016}
+                        max={10}
+                        step={0.1}
+                        value={remotePolicyDrafts[node.id]?.max_request_mb ?? String((node.max_request_bytes ?? 1_048_576) / (1024 * 1024))}
+                        onChange={(e) => setRemotePolicyDrafts((prev) => ({
+                          ...prev,
+                          [node.id]: { ...(prev[node.id] ?? { timeout_seconds: String(node.timeout_seconds ?? 120) }), max_request_mb: e.target.value },
+                        }))}
+                        className="h-8 text-xs"
+                        aria-label={`${node.name} max request MB`}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8"
+                        disabled={savingRemote === `policy-${node.id}`}
+                        onClick={() => void updateRemoteNodePolicy(
+                          node,
+                          remotePolicyDrafts[node.id]?.timeout_seconds ?? String(node.timeout_seconds ?? 120),
+                          remotePolicyDrafts[node.id]?.max_request_mb ?? String((node.max_request_bytes ?? 1_048_576) / (1024 * 1024)),
+                        )}
+                      >
+                        {savingRemote === `policy-${node.id}` ? 'Saving…' : 'Save'}
+                      </Button>
+                    </div>
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <Input
                         type="password"
@@ -989,8 +1119,37 @@ export function SettingsPage({ onSaved }: Props) {
                 ))}
               </div>
             )}
-        </div>
-      </section>
+
+            {remoteEvents.length > 0 && (
+              <div className="rounded-lg border border-border bg-secondary/15 p-3">
+                <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <ScrollText className="size-3.5" />
+                  Recent remote activity
+                </div>
+                <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {remoteEvents.slice(0, 6).map((event) => (
+                    <div key={event.id} className="rounded-md border border-border bg-background/30 px-2.5 py-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">{event.event}</span>
+                        <Badge variant="outline" className={cn(
+                          'text-[10px]',
+                          event.status === 'ok' ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-red-900/60 bg-red-500/10 text-red-300',
+                        )}>{event.status}</Badge>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1 text-muted-foreground">
+                        <span>{event.node_slug ?? 'local node'}</span>
+                        <span>{formatShortTime(event.created_at)}</span>
+                        {event.latency_ms != null && <span>{formatLatency(event.latency_ms)}</span>}
+                        {event.model_count != null && <span>{event.model_count} models</span>}
+                      </div>
+                      {event.error && <div className="mt-1 truncate text-red-300" title={event.error}>{event.error}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
 
       <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'imports' && 'hidden')}>
         <details className={drawerClass}>

@@ -82,11 +82,26 @@ def init_db() -> None:
                 base_url         TEXT NOT NULL,
                 token_ciphertext TEXT NOT NULL,
                 enabled          INTEGER NOT NULL DEFAULT 1,
+                timeout_seconds  REAL NOT NULL DEFAULT 120,
+                max_request_bytes INTEGER NOT NULL DEFAULT 1048576,
                 last_status      TEXT,
                 last_error       TEXT,
                 last_checked_at  REAL,
+                last_latency_ms  INTEGER,
+                last_model_count INTEGER,
                 created_at       REAL NOT NULL,
                 updated_at       REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS remote_node_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                node_id     INTEGER REFERENCES remote_nodes(id) ON DELETE SET NULL,
+                node_slug   TEXT,
+                event       TEXT NOT NULL,
+                status      TEXT NOT NULL,
+                error       TEXT,
+                latency_ms  INTEGER,
+                model_count INTEGER,
+                created_at  REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS workflows (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -171,6 +186,15 @@ def init_db() -> None:
         mcols = [r[1] for r in cur.execute("PRAGMA table_info(messages)").fetchall()]
         if "meta" not in mcols:
             cur.execute("ALTER TABLE messages ADD COLUMN meta TEXT")
+        rncols = [r[1] for r in cur.execute("PRAGMA table_info(remote_nodes)").fetchall()]
+        if "timeout_seconds" not in rncols:
+            cur.execute("ALTER TABLE remote_nodes ADD COLUMN timeout_seconds REAL NOT NULL DEFAULT 120")
+        if "max_request_bytes" not in rncols:
+            cur.execute("ALTER TABLE remote_nodes ADD COLUMN max_request_bytes INTEGER NOT NULL DEFAULT 1048576")
+        if "last_latency_ms" not in rncols:
+            cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_latency_ms INTEGER")
+        if "last_model_count" not in rncols:
+            cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_model_count INTEGER")
 
 
 # --- library (the editable model list) --------------------------------------
@@ -323,20 +347,22 @@ def get_remote_node_by_slug(slug: str) -> dict | None:
 
 
 def create_remote_node(*, name: str, slug: str, base_url: str,
-                       token_ciphertext: str, enabled: bool = True) -> dict:
+                       token_ciphertext: str, enabled: bool = True,
+                       timeout_seconds: float = 120,
+                       max_request_bytes: int = 1_048_576) -> dict:
     now = time.time()
     with _cursor() as cur:
         cur.execute(
-            "INSERT INTO remote_nodes(slug, name, base_url, token_ciphertext, enabled, created_at, updated_at) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?)",
-            (slug, name, base_url, token_ciphertext, 1 if enabled else 0, now, now),
+            "INSERT INTO remote_nodes(slug, name, base_url, token_ciphertext, enabled, timeout_seconds, max_request_bytes, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, name, base_url, token_ciphertext, 1 if enabled else 0, timeout_seconds, max_request_bytes, now, now),
         )
         node_id = cur.lastrowid
     return get_remote_node(node_id)
 
 
 def update_remote_node(node_id: int, **updates) -> dict | None:
-    allowed = {"name", "slug", "base_url", "token_ciphertext", "enabled"}
+    allowed = {"name", "slug", "base_url", "token_ciphertext", "enabled", "timeout_seconds", "max_request_bytes"}
     fields: list[str] = []
     values: list[object] = []
     for key, value in updates.items():
@@ -353,14 +379,41 @@ def update_remote_node(node_id: int, **updates) -> dict | None:
 
 
 def update_remote_node_status(node_id: int, *, status: str | None,
-                              error: str | None = None) -> dict | None:
+                              error: str | None = None,
+                              latency_ms: int | None = None,
+                              model_count: int | None = None) -> dict | None:
     with _cursor() as cur:
         cur.execute(
             "UPDATE remote_nodes SET last_status = ?, last_error = ?, "
-            "last_checked_at = ?, updated_at = ? WHERE id = ?",
-            (status, error, time.time(), time.time(), node_id),
+            "last_checked_at = ?, last_latency_ms = ?, last_model_count = ?, updated_at = ? WHERE id = ?",
+            (status, error, time.time(), latency_ms, model_count, time.time(), node_id),
         )
     return get_remote_node(node_id)
+
+
+def add_remote_node_event(*, node_id: int | None, node_slug: str | None,
+                          event: str, status: str, error: str | None = None,
+                          latency_ms: int | None = None,
+                          model_count: int | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO remote_node_events(node_id, node_slug, event, status, error, latency_ms, model_count, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            (node_id, node_slug, event, status, error, latency_ms, model_count, time.time()),
+        )
+        event_id = cur.lastrowid
+        row = cur.execute("SELECT * FROM remote_node_events WHERE id = ?", (event_id,)).fetchone()
+    return dict(row)
+
+
+def list_remote_node_events(limit: int = 50) -> list[dict]:
+    safe_limit = max(1, min(200, int(limit)))
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM remote_node_events ORDER BY created_at DESC LIMIT ?",
+            (safe_limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def delete_remote_node(node_id: int) -> bool:
