@@ -1,6 +1,7 @@
 """Trusted AI Directive remote-node client helpers."""
 
 import json
+import time
 from dataclasses import dataclass
 from typing import AsyncIterator
 
@@ -9,7 +10,12 @@ import httpx
 from . import db, secret_store
 
 REMOTE_PREFIX = "remote/"
-NODE_TIMEOUT = httpx.Timeout(120.0, connect=10.0, read=120.0)
+DEFAULT_TIMEOUT_SECONDS = 120.0
+DEFAULT_MAX_REQUEST_BYTES = 1_048_576
+MIN_TIMEOUT_SECONDS = 1.0
+MAX_TIMEOUT_SECONDS = 600.0
+MIN_MAX_REQUEST_BYTES = 16_384
+MAX_MAX_REQUEST_BYTES = 10_485_760
 
 
 @dataclass
@@ -49,6 +55,23 @@ def _decrypt_token(row: dict) -> str:
         raise RemoteNodeError("remote node token could not be decrypted") from exc
 
 
+def timeout_for_node(node: dict) -> httpx.Timeout:
+    try:
+        seconds = float(node.get("timeout_seconds") or DEFAULT_TIMEOUT_SECONDS)
+    except (TypeError, ValueError):
+        seconds = DEFAULT_TIMEOUT_SECONDS
+    seconds = min(MAX_TIMEOUT_SECONDS, max(MIN_TIMEOUT_SECONDS, seconds))
+    return httpx.Timeout(seconds, connect=min(10.0, seconds), read=seconds)
+
+
+def max_request_bytes_for_node(node: dict) -> int:
+    try:
+        value = int(node.get("max_request_bytes") or DEFAULT_MAX_REQUEST_BYTES)
+    except (TypeError, ValueError):
+        value = DEFAULT_MAX_REQUEST_BYTES
+    return min(MAX_MAX_REQUEST_BYTES, max(MIN_MAX_REQUEST_BYTES, value))
+
+
 def _remote_model_row(node: dict, model: dict) -> dict:
     model_id = str(model.get("id") or "")
     return {
@@ -68,7 +91,7 @@ def _remote_model_row(node: dict, model: dict) -> dict:
 
 
 async def _fetch_node_models(node: dict, token: str) -> list[dict]:
-    async with httpx.AsyncClient(timeout=NODE_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout_for_node(node)) as client:
         resp = await client.get(_node_url(node, "/api/node/models"), headers={"Authorization": f"Bearer {token}"})
         resp.raise_for_status()
         body = resp.json()
@@ -76,7 +99,7 @@ async def _fetch_node_models(node: dict, token: str) -> list[dict]:
 
 
 async def _fetch_node_health(node: dict, token: str) -> dict:
-    async with httpx.AsyncClient(timeout=NODE_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout_for_node(node)) as client:
         resp = await client.get(_node_url(node, "/api/node/health"), headers={"Authorization": f"Bearer {token}"})
         resp.raise_for_status()
         return resp.json()
@@ -85,12 +108,14 @@ async def _fetch_node_health(node: dict, token: str) -> dict:
 async def check_node(node: dict) -> dict:
     """Validate node auth/reachability and return safe check metadata."""
     token = _decrypt_token(node)
+    started = time.perf_counter()
     health = await _fetch_node_health(node, token)
     models = await _fetch_node_models(node, token)
     return {
         "ok": True,
         "health": health,
         "model_count": len(models),
+        "latency_ms": max(0, round((time.perf_counter() - started) * 1000)),
     }
 
 
@@ -115,24 +140,49 @@ async def stream_completion(model_id: str, messages: list[dict]) -> AsyncIterato
     if node is None or not node.get("enabled"):
         raise RemoteNodeError(f"remote node '{ref.node_slug}' is not configured or is disabled")
     token = _decrypt_token(node)
-    async with httpx.AsyncClient(timeout=NODE_TIMEOUT) as client:
-        async with client.stream(
-            "POST",
-            _node_url(node, "/api/node/complete"),
-            headers={"Authorization": f"Bearer {token}"},
-            json={"messages": messages, "model_id": ref.model_id},
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line.removeprefix("data:").strip()
-                if not raw:
-                    continue
-                try:
-                    yield json.loads(raw)
-                except json.JSONDecodeError as exc:
-                    raise RemoteNodeError("remote node returned invalid SSE JSON") from exc
+    payload = {"messages": messages, "model_id": ref.model_id}
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    limit = max_request_bytes_for_node(node)
+    if size > limit:
+        raise RemoteNodeError(f"remote node request is {size} bytes, above this node's {limit} byte limit")
+
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=timeout_for_node(node)) as client:
+            async with client.stream(
+                "POST",
+                _node_url(node, "/api/node/complete"),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line.removeprefix("data:").strip()
+                    if not raw:
+                        continue
+                    try:
+                        yield json.loads(raw)
+                    except json.JSONDecodeError as exc:
+                        raise RemoteNodeError("remote node returned invalid SSE JSON") from exc
+        db.add_remote_node_event(
+            node_id=node.get("id"),
+            node_slug=node.get("slug"),
+            event="completion",
+            status="ok",
+            latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+        )
+    except Exception as exc:
+        db.add_remote_node_event(
+            node_id=node.get("id"),
+            node_slug=node.get("slug"),
+            event="completion",
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+        )
+        raise
 
 
 async def complete_text(model_id: str, messages: list[dict]) -> str:

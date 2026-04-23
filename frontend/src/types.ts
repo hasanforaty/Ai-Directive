@@ -132,6 +132,7 @@ export interface NodeServingInfo {
   }
   request_base_url: string
   suggested_urls: string[]
+  serving_warnings: string[]
   token_visible: boolean
 }
 
@@ -142,11 +143,27 @@ export interface RemoteNode {
   base_url: string
   enabled: boolean
   token_configured: boolean
+  timeout_seconds: number
+  max_request_bytes: number
   last_status: string | null
   last_error: string | null
   last_checked_at: number | null
+  last_latency_ms: number | null
+  last_model_count: number | null
   created_at: number
   updated_at: number
+}
+
+export interface RemoteNodeEvent {
+  id: number
+  node_id: number | null
+  node_slug: string | null
+  event: string
+  status: string
+  error: string | null
+  latency_ms: number | null
+  model_count: number | null
+  created_at: number
 }
 
 /** A one-click fix the UI can apply (e.g. repoint Ollama host in Docker). */

@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -423,6 +423,10 @@ export const api = {
     return (await json<{ nodes: RemoteNode[] }>(await fetch('/api/remote-nodes'))).nodes
   },
 
+  async remoteNodeEvents(): Promise<RemoteNodeEvent[]> {
+    return (await json<{ events: RemoteNodeEvent[] }>(await fetch('/api/remote-nodes/events'))).events
+  },
+
   async nodeServing(): Promise<NodeServingInfo> {
     return json<NodeServingInfo>(await fetch('/api/settings/node-serving'))
   },
@@ -439,7 +443,7 @@ export const api = {
     )).info
   },
 
-  async createRemoteNode(body: { name: string; base_url: string; token: string; slug?: string; enabled?: boolean }): Promise<RemoteNode> {
+  async createRemoteNode(body: { name: string; base_url: string; token: string; slug?: string; enabled?: boolean; timeout_seconds?: number; max_request_bytes?: number }): Promise<RemoteNode> {
     return (await json<{ node: RemoteNode }>(await fetch('/api/remote-nodes', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -447,7 +451,7 @@ export const api = {
     }))).node
   },
 
-  async updateRemoteNode(id: number, body: Partial<{ name: string; base_url: string; token: string; slug: string; enabled: boolean }>): Promise<RemoteNode> {
+  async updateRemoteNode(id: number, body: Partial<{ name: string; base_url: string; token: string; slug: string; enabled: boolean; timeout_seconds: number; max_request_bytes: number }>): Promise<RemoteNode> {
     return (await json<{ node: RemoteNode }>(await fetch(`/api/remote-nodes/${id}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -459,8 +463,8 @@ export const api = {
     await json<{ ok: boolean }>(await fetch(`/api/remote-nodes/${id}`, { method: 'DELETE' }))
   },
 
-  async checkRemoteNode(id: number): Promise<{ ok: boolean; node: RemoteNode; check?: { model_count?: number }; error?: string }> {
-    return json<{ ok: boolean; node: RemoteNode; check?: { model_count?: number }; error?: string }>(
+  async checkRemoteNode(id: number): Promise<{ ok: boolean; node: RemoteNode; check?: { model_count?: number; latency_ms?: number }; error?: string }> {
+    return json<{ ok: boolean; node: RemoteNode; check?: { model_count?: number; latency_ms?: number }; error?: string }>(
       await fetch(`/api/remote-nodes/${id}/check`, { method: 'POST' }),
     )
   },
