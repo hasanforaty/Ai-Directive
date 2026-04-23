@@ -38,7 +38,9 @@ Already merged:
   management; Models → Cloud provider chips and high-contrast inactive toggles.
 - Estimated usage telemetry for chat, CLI, and remote-node streams.
 - Provider route clarity for duplicate upstream models across direct providers,
-  OpenRouter, AgentRouter, local Ollama, and remote nodes.
+  OpenRouter, AgentRouter, local Ollama, and remote nodes: backend rows expose
+  `route_tags`, the model picker has route filters, and Models → Cloud shows
+  route decision badges without auto-rerouting or merging ids.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -88,22 +90,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Provider Routing Policy
-
-Goal: help the user choose between duplicate upstream models across direct
-provider, OpenRouter, AgentRouter, local, and remote routes.
-
-Scope:
-
-- Keep distinct ids; do not merge routes.
-- Add optional route preference metadata such as free-first, low-latency,
-  high-context, tools, vision, or provider credit.
-- Consider a picker sort/filter mode, not automatic hidden rerouting.
-- Use usage telemetry and manual activation state as inputs.
-
-Owner/worktree: frontend/backend model metadata worktree.
-
-### 3. Usage Telemetry Upgrade
+### 2. Usage Telemetry Upgrade
 
 Goal: move beyond estimates where providers expose reliable usage/cost.
 
@@ -115,7 +102,7 @@ Scope:
 
 Owner/worktree: model runtime + UI worktree.
 
-### 4. Remote Nodes V2 Hardening
+### 3. Remote Nodes V2 Hardening
 
 Goal: improve operational safety for multi-server use.
 
@@ -130,7 +117,7 @@ Scope:
 Owner/worktree: remote-node focused worktree; avoid parallel edits to
 `main.py`, `registry.py`, `db.py`, `frontend/src/api.ts`, and shared model types.
 
-### 5. API Docs Mechanical Verification
+### 4. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 

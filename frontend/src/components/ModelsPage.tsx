@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { CloudModel, HfFile, HfRepo, Library, LibraryModel, SearchResult } from '../types'
-import { capabilityLabels, routeDetail, routeLabel } from '@/lib/modelDisplay'
+import { capabilityLabels, routeDecisionLabels, routeDetail, routeLabel } from '@/lib/modelDisplay'
 
 const FIT_LABEL: Record<string, string> = {
   ok: 'fits well', tight: 'tight', over: "won't fit", unknown: 'size unknown',
@@ -737,6 +737,11 @@ export function ModelsPage({ onChanged }: Props) {
                                       : 'border border-border text-muted-foreground'
                             }
                           >
+                            {label}
+                          </Pill>
+                        ))}
+                        {routeDecisionLabels(m).map((label) => (
+                          <Pill key={label} className="border border-border text-muted-foreground">
                             {label}
                           </Pill>
                         ))}

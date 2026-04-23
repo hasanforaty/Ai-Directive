@@ -63,6 +63,7 @@ def _remote_model_row(node: dict, model: dict) -> dict:
         "node_slug": node["slug"],
         "node_name": node["name"],
         "node_model_id": model_id,
+        "route_tags": ["remote-node", "private"],
     }
 
 

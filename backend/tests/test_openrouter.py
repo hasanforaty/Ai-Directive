@@ -43,6 +43,7 @@ def test_normalize_free_text_model_defaults_on():
     assert model["tools"] is True
     assert model["vision"] is False
     assert model["context_length"] == 131072
+    assert model["route_tags"] == ["cloud", "gateway", "free", "tools", "high-context"]
     assert model["default_enabled"] is True
 
 
@@ -124,7 +125,9 @@ async def test_registry_lists_openrouter_catalog_and_hides_default_off_models(mo
     catalog = await registry.list_cloud_catalog()
     by_id = {m["id"]: m for m in catalog}
     assert by_id["openrouter/free-model"]["enabled"] is True
+    assert by_id["openrouter/free-model"]["route_tags"] == ["cloud", "gateway", "free"]
     assert by_id["openrouter/paid-model"]["enabled"] is False
+    assert by_id["openrouter/paid-model"]["route_tags"] == ["cloud", "gateway", "paid"]
 
     ids = [m["id"] for m in await registry.list_models()]
     assert "openrouter/free-model" in ids

@@ -26,6 +26,7 @@ async def test_agentrouter_curated_catalog_requires_key_and_defaults_off():
     assert all(m["provider"] == "agentrouter" for m in models)
     assert {m["upstream_provider"] for m in models} >= {"openai", "anthropic"}
     assert all(m["paid"] is True and m["free"] is False for m in models)
+    assert all({"cloud", "gateway", "paid", "tools"}.issubset(set(m["route_tags"])) for m in models)
     assert all(m["default_enabled"] is False for m in models)
 
 
@@ -61,7 +62,9 @@ async def test_registry_lists_agentrouter_catalog_without_colliding_with_same_mo
     assert "agentrouter/claude-haiku-4-5-20251001" in by_id
     assert "anthropic/claude-haiku-4-5-20251001" in by_id
     assert by_id["agentrouter/claude-haiku-4-5-20251001"]["enabled"] is False
+    assert {"cloud", "gateway", "paid", "tools"}.issubset(set(by_id["agentrouter/claude-haiku-4-5-20251001"]["route_tags"]))
     assert by_id["anthropic/claude-haiku-4-5-20251001"]["enabled"] is True
+    assert by_id["anthropic/claude-haiku-4-5-20251001"]["route_tags"] == ["cloud", "direct"]
 
     ids = [m["id"] for m in await registry.list_models()]
     assert "agentrouter/claude-haiku-4-5-20251001" not in ids

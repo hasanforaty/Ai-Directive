@@ -46,6 +46,11 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
 - **Eval harness decision quality**: The eval harness now includes the
   `misleading_consensus` negative-control dataset, stable JSON/Markdown report
   output, repeatable presets, and tests that catch council regressions.
+- **Provider route choice**: Model rows now expose stable `route_tags` for local,
+  remote-node, direct cloud, gateway, free/paid, tools, vision, high-context, and
+  privacy/no-key distinctions. The model picker adds route filters and the
+  Models Cloud tab shows route decision badges, while keeping every provider
+  route as an explicit, separate model id.
 
 ## Open Gaps
 
@@ -64,22 +69,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/SettingsPage.tsx
 Recommended fix: add serving diagnostics: listener bind address, current backend
 port, last external self-check if available, and clearer launch instructions.
 
-### 2. Provider route choice is visible but not decision-friendly
-
-Severity: medium.
-
-Duplicate upstream models remain correctly separate across local, direct cloud,
-OpenRouter, AgentRouter, and remote-node routes. The UI labels routes, but it
-does not yet help choose by price, free credit, latency, context length, tools,
-vision, privacy, or user preference.
-
-Relevant files: `backend/app/registry.py`, `frontend/src/components/ModelSelector.tsx`,
-`frontend/src/components/ModelsPage.tsx`, `docs/ROADMAP.md`.
-
-Recommended fix: add route preference metadata and filters/sort modes. Do not
-auto-reroute hiddenly; keep explicit model ids.
-
-### 3. Usage telemetry is still estimated and not aggregated
+### 2. Usage telemetry is still estimated and not aggregated
 
 Severity: medium.
 
@@ -94,7 +84,7 @@ Relevant files: `backend/app/main.py`, `frontend/src/components/ChatView.tsx`,
 Recommended fix: capture LiteLLM/provider usage when present, keep estimates as
 fallback, and add aggregate display for conversations, agents, and workflows.
 
-### 4. API docs are human-readable but hard to mechanically verify
+### 3. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

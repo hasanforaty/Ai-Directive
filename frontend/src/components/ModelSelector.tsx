@@ -8,20 +8,29 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { capabilityLabels, providerLabel, routeDetail, routeLabel, shortModelId } from '@/lib/modelDisplay'
+import { capabilityLabels, providerLabel, routeDecisionLabels, routeDetail, routeLabel, shortModelId } from '@/lib/modelDisplay'
 
 type TypeFilter = 'all' | 'local' | 'cloud'
+type RouteFilter = 'any' | 'free-local' | 'direct' | 'gateway' | 'tools' | 'vision' | 'high-context'
 
 function selectableModels(models: Model[]) {
   return models.filter((m) => m.chat !== false)
 }
 
-function filteredModels(models: Model[], query: string, typeFilter: TypeFilter) {
+function modelMatchesRouteFilter(model: Model, routeFilter: RouteFilter) {
+  const tags = new Set(model.route_tags ?? [])
+  if (routeFilter === 'any') return true
+  if (routeFilter === 'free-local') return tags.has('free') || tags.has('local') || tags.has('no-api-key')
+  return tags.has(routeFilter)
+}
+
+function filteredModels(models: Model[], query: string, typeFilter: TypeFilter, routeFilter: RouteFilter) {
   const q = query.trim().toLowerCase()
   return selectableModels(models).filter((m) => {
     if (typeFilter !== 'all' && m.type !== typeFilter) return false
+    if (!modelMatchesRouteFilter(m, routeFilter)) return false
     if (!q) return true
-    return `${m.label} ${m.id} ${m.provider} ${m.type} ${routeDetail(m)} ${m.upstream_provider ?? ''} ${m.node_name ?? ''}`.toLowerCase().includes(q)
+    return `${m.label} ${m.id} ${m.provider} ${m.type} ${routeDetail(m)} ${(m.route_tags ?? []).join(' ')} ${m.upstream_provider ?? ''} ${m.node_name ?? ''}`.toLowerCase().includes(q)
   })
 }
 
@@ -116,6 +125,9 @@ function ModelRow({
           {capabilityLabels(model).slice(0, 3).map((label) => (
             <Badge key={label} variant="outline" className="h-5 rounded-full px-1.5 text-[10px] font-medium">{label}</Badge>
           ))}
+          {routeDecisionLabels(model).slice(0, 2).map((label) => (
+            <Badge key={label} variant="outline" className="h-5 rounded-full px-1.5 text-[10px] font-medium">{label}</Badge>
+          ))}
         </span>
       </span>
       {multi && selected && (
@@ -140,8 +152,9 @@ function ModelList({
 }) {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const [routeFilter, setRouteFilter] = useState<RouteFilter>('any')
   const inputRef = useRef<HTMLInputElement>(null)
-  const visible = useMemo(() => filteredModels(models, query, typeFilter), [models, query, typeFilter])
+  const visible = useMemo(() => filteredModels(models, query, typeFilter, routeFilter), [models, query, typeFilter, routeFilter])
   const enabled = visible.filter((m) => m.available)
   const [activeId, setActiveId] = useState('')
   const groups = groupedModels(visible)
@@ -218,6 +231,15 @@ function ModelList({
         <FilterChip active={typeFilter === 'all'} onClick={() => setTypeFilter('all')}>All</FilterChip>
         <FilterChip active={typeFilter === 'local'} onClick={() => setTypeFilter('local')}>Local</FilterChip>
         <FilterChip active={typeFilter === 'cloud'} onClick={() => setTypeFilter('cloud')}>Cloud</FilterChip>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <FilterChip active={routeFilter === 'any'} onClick={() => setRouteFilter('any')}>Any route</FilterChip>
+        <FilterChip active={routeFilter === 'free-local'} onClick={() => setRouteFilter('free-local')}>Free/local</FilterChip>
+        <FilterChip active={routeFilter === 'direct'} onClick={() => setRouteFilter('direct')}>Direct</FilterChip>
+        <FilterChip active={routeFilter === 'gateway'} onClick={() => setRouteFilter('gateway')}>Gateway</FilterChip>
+        <FilterChip active={routeFilter === 'tools'} onClick={() => setRouteFilter('tools')}>Tools</FilterChip>
+        <FilterChip active={routeFilter === 'vision'} onClick={() => setRouteFilter('vision')}>Vision</FilterChip>
+        <FilterChip active={routeFilter === 'high-context'} onClick={() => setRouteFilter('high-context')}>High ctx</FilterChip>
       </div>
       <div className="max-h-[min(420px,calc(100vh-180px))] overflow-y-auto overscroll-contain pr-1">
         <div className="space-y-3 p-1">

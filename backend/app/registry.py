@@ -20,6 +20,21 @@ from .providers import agentrouter, ollama, openrouter
 # remembered here as a JSON id-list in the settings table.
 _CLOUD_DISABLED_KEY = "cloud_models_disabled"
 _CLOUD_ENABLED_KEY = "cloud_models_enabled"
+_ROUTE_TAG_ORDER = [
+    "local",
+    "remote-node",
+    "cloud",
+    "direct",
+    "gateway",
+    "hosted",
+    "private",
+    "no-api-key",
+    "free",
+    "paid",
+    "tools",
+    "vision",
+    "high-context",
+]
 
 
 def _disabled_cloud() -> set[str]:
@@ -59,11 +74,51 @@ def set_cloud_model_enabled(model_id: str, enabled: bool) -> None:
     db.set_setting(_CLOUD_ENABLED_KEY, json.dumps(sorted(enabled_ids)))
 
 
+def _route_tags(model: dict) -> list[str]:
+    tags = set(model.get("route_tags") or [])
+    provider = model.get("provider")
+    model_type = model.get("type")
+
+    if model.get("remote"):
+        tags.update({"remote-node", "private"})
+    elif provider == "ollama" and model_type == "local":
+        tags.update({"local", "private", "no-api-key"})
+    elif model_type == "cloud":
+        tags.add("cloud")
+        if provider in {"openrouter", "agentrouter"}:
+            tags.add("gateway")
+        else:
+            tags.add("direct")
+        if provider == "ollama":
+            tags.add("hosted")
+
+    if model.get("free"):
+        tags.add("free")
+    if model.get("paid"):
+        tags.add("paid")
+    if model.get("tools"):
+        tags.add("tools")
+    if model.get("vision"):
+        tags.add("vision")
+    try:
+        if int(model.get("context_length") or 0) >= 100_000:
+            tags.add("high-context")
+    except (TypeError, ValueError):
+        pass
+
+    return sorted(tags, key=lambda tag: (_ROUTE_TAG_ORDER.index(tag) if tag in _ROUTE_TAG_ORDER else len(_ROUTE_TAG_ORDER), tag))
+
+
+def _with_route_metadata(models: list[dict]) -> list[dict]:
+    return [{**m, "route_tags": _route_tags(m)} for m in models]
+
+
 def _with_enabled(models: list[dict]) -> list[dict]:
     return [
         {
             **m,
             "enabled": cloud_model_enabled(m["id"], default=m.get("default_enabled", True)),
+            "route_tags": _route_tags(m),
         }
         for m in models
     ]
@@ -146,7 +201,7 @@ async def list_models() -> list[dict]:
         for m in (ollama_cloud + openrouter_models + agentrouter_models + _cloud_models())
         if cloud_model_enabled(m["id"], default=m.get("default_enabled", True))
     ]
-    return local + cloud + remote_models
+    return _with_route_metadata(local + cloud + remote_models)
 
 
 def resolve(model_id: str) -> dict:
