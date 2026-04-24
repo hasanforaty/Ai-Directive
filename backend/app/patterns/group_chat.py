@@ -1,11 +1,12 @@
 """Group chat — several AIs discuss with you and each other.
 
-Unlike the council (parallel answers + a judge), the AIs take turns in one
-shared thread. Each one sees the conversation AND, crucially, exactly what the
-other AIs said *this round* — and is told to respond to them by name, so it's a
-real discussion rather than parallel monologues.
+Each user turn creates a room round. All participants answer in parallel from
+the same transcript snapshot: earlier user/model turns plus the latest user
+message. Same-round replies are not visible to other participants until the
+round is persisted and used as memory on the next user turn.
 """
 
+import asyncio
 from typing import AsyncIterator
 
 from .. import context, model_runtime
@@ -13,11 +14,11 @@ from .base import ChatRequest, Pattern, StreamEvent
 
 GROUP_SYSTEM = (
     "You are {name}, taking part in a group chat with a human (User) and other AIs "
-    "({others}). Behave like a participant in a real discussion: when other AIs have "
-    "already responded this round, engage with them directly — name them and say "
-    "whether you agree, disagree, or want to add something — and only then give your "
-    "own take. Keep it concise and conversational. Reply ONLY as {name}: never speak "
-    "for anyone else and don't prefix your message with your own name."
+    "({others}). Behave like a participant in a real discussion. You can refer to "
+    "what other AIs said in earlier rounds, but you cannot see their answers to "
+    "the user's latest message yet. Give your own concise response to the latest "
+    "message. Reply ONLY as {name}: never speak for anyone else and don't prefix "
+    "your message with your own name."
 )
 
 
@@ -47,44 +48,41 @@ class GroupChatPattern(Pattern):
         history: list[dict] = req.options.get("transcript") or []  # up to the user's new msg
         names = [short_name(p) for p in participants]
 
-        round_replies: list[tuple[str, str]] = []  # what AIs said THIS round
-        for pid in participants:
+        yield StreamEvent("status", data={"phase": "participants", "participants": participants})
+
+        queue: asyncio.Queue[StreamEvent] = asyncio.Queue()
+        answers: dict[str, str] = {pid: "" for pid in participants}
+
+        async def run_participant(pid: str) -> None:
             me = short_name(pid)
             others = ", ".join(n for n in names if n != me) or "no other AIs"
             convo = _trim(history, max(2000, (context.context_window(pid) - 1200) * 3))
-
-            if round_replies:
-                spoken = "\n".join(f'- {spk}: "{txt.strip()}"' for spk, txt in round_replies)
-                prev_names = " and ".join(spk for spk, _ in round_replies)
-                ask = (
-                    f"The other AIs already answered the user this round:\n{spoken}\n\n"
-                    f"You are {me}. Your reply MUST start by addressing {prev_names} by name and "
-                    f"saying whether you agree or disagree with their point, then add your own view. "
-                    f"For example: \"I agree with {round_replies[0][0]} that…\" or "
-                    f"\"I see it differently from {round_replies[0][0]}: …\". Be brief."
-                )
-            else:
-                ask = f"Reply to the latest message as {me}:"
-
             messages = [
                 {"role": "system", "content": GROUP_SYSTEM.format(name=me, others=others)},
-                {"role": "user", "content": f"Conversation so far:\n{convo}\n\n{ask}"},
+                {"role": "user", "content": f"Conversation so far:\n{convo}\n\nReply to the latest message as {me}:"},
             ]
-            reply = ""
             try:
                 resp = await model_runtime.acompletion(pid, messages=messages, stream=True)
                 async for chunk in resp:
                     usage = model_runtime.provider_usage_from_chunk(chunk)
                     if usage:
-                        yield StreamEvent("status", source=pid, data={"phase": "provider_usage", "usage": usage})
+                        await queue.put(StreamEvent("status", source=pid, data={"phase": "provider_usage", "usage": usage}))
                     if not getattr(chunk, "choices", None):
                         continue
                     piece = getattr(chunk.choices[0].delta, "content", None)
                     if piece:
-                        reply += piece
-                        yield StreamEvent("token", source=pid, text=piece)
-                yield StreamEvent("done", source=pid)
+                        await queue.put(StreamEvent("token", source=pid, text=piece))
+                await queue.put(StreamEvent("done", source=pid))
             except Exception as exc:
-                yield StreamEvent("error", source=pid, text=model_runtime.provider_error_text(pid, exc))
+                await queue.put(StreamEvent("error", source=pid, text=model_runtime.provider_error_text(pid, exc)))
 
-            round_replies.append((me, reply))
+        tasks = [asyncio.create_task(run_participant(pid)) for pid in participants]
+        finished = 0
+        while finished < len(participants):
+            ev = await queue.get()
+            if ev.type == "token":
+                answers[ev.source] += ev.text
+            elif ev.type in ("done", "error"):
+                finished += 1
+            yield ev
+        await asyncio.gather(*tasks, return_exceptions=True)
