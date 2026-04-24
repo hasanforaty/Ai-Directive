@@ -131,9 +131,9 @@ export default function App() {
     let body: Parameters<typeof api.streamChat>[0]
 
     if (pattern === 'group_chat') {
-      // One message per AI, all shown as "thinking…" up front (the round runs
-      // sequentially and the first reply can take a while to warm up), filled
-      // in as each speaks.
+      // One message per AI, all shown as "thinking…" up front. The backend runs
+      // participants in parallel from the same transcript snapshot, then the
+      // next user turn includes the full room transcript.
       const aiMsgs: Record<string, Message> = {}
       const order: string[] = [...participants]
       participants.forEach((p) => { aiMsgs[p] = { role: 'assistant', content: '', model_id: p, pending: true } })
@@ -160,6 +160,13 @@ export default function App() {
             }
           })
           render()
+          return
+        }
+        if (ev.type === 'done') {
+          if (aiMsgs[ev.source]) {
+            aiMsgs[ev.source].pending = false
+            render()
+          }
           return
         }
         if (ev.type !== 'token' && ev.type !== 'error') return

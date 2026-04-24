@@ -51,9 +51,10 @@ GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
 - **council.py** — N members answer in parallel (streamed through an
   `asyncio.Queue`, tagged by model id), then a judge model synthesizes the best
   answer. Anti-hallucination via agreement. `options={members, judge}`.
-- **group_chat.py** — AIs take turns in one thread; each sees what others said
-  *this round* and is told to address them by name. `options={participants,
-  transcript}`.
+- **group_chat.py** — selected AIs answer each user turn in parallel from the
+  same room transcript snapshot. Same-round replies are not visible to other
+  participants until the round is persisted and included as memory on the next
+  user turn. `options={participants, transcript}`.
 - **agent.py** — the ReAct loop (reason → act → observe). Big enough to have its
   own doc: [agent.md](agent.md).
 - **team.py** — multi-agent Phase B: a role pipeline (planner → coder ↔ reviewer

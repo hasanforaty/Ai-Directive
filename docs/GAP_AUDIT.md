@@ -60,34 +60,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   forwarding, checks persist latency/model count, Settings shows serving
   warnings and recent safe audit events, and both controller/node completion
   paths write audit rows without prompt bodies or tokens.
+- **Group room semantics**: Group chat now runs same-round participant replies
+  in parallel from the same transcript snapshot, persists replies for later
+  room memory, and renders the round as a room transcript by default instead of
+  a council-style branch picker. Regression coverage verifies participants do
+  not see same-round replies.
 
 ## Open Gaps
 
-### 1. Group chat behaves like sequential critique, not a parallel room
-
-Severity: high.
-
-The current `group_chat` pattern runs participants one after another inside the
-same user turn. Later participants see earlier same-round replies and are
-prompted to agree/disagree with them, which makes the room behave like a
-sequential critique chain. The UI then renders the consecutive participant
-messages with Branch/Compare controls, which fits alternate answers or council
-inspection better than an ongoing group conversation.
-
-Expected product behavior: for a new user message, all group participants should
-answer in parallel from the prior transcript plus the user's latest message.
-Those replies become shared room memory only after the round completes, so the
-next user turn can include what every AI said in previous rounds.
-
-Relevant files: `backend/app/patterns/group_chat.py`, `backend/app/main.py`,
-`frontend/src/components/ChatView.tsx`, `docs/ROADMAP.md`.
-
-Recommended fix: redesign Group as a room transcript: parallel same-round model
-calls, persisted per-participant replies, next-turn shared memory, and a
-conversation-first UI with speaker bubbles/round grouping rather than default
-Branch/Compare.
-
-### 2. Docs/Web grounding controls are not shared across chat modes
+### 1. Docs/Web grounding controls are not shared across chat modes
 
 Severity: medium.
 
@@ -105,7 +86,7 @@ Chat, Council, and Group. Wire Council to the existing backend flags and define
 Group grounding as one retrieved context block shared by every parallel
 participant in the round.
 
-### 3. Agent/workflow usage telemetry is not aggregated
+### 2. Agent/workflow usage telemetry is not aggregated
 
 Severity: medium.
 
@@ -121,7 +102,7 @@ Relevant files: `backend/app/patterns/agent.py`, `backend/app/workflow.py`,
 Recommended fix: propagate usage telemetry through agent/team/workflow model
 calls and summarize it on run detail views.
 
-### 4. API docs are human-readable but hard to mechanically verify
+### 3. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

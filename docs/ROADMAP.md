@@ -46,6 +46,10 @@ Already merged:
   OpenRouter, AgentRouter, local Ollama, and remote nodes: backend rows expose
   `route_tags`, the model picker has route filters, and Models → Cloud shows
   route decision badges without auto-rerouting or merging ids.
+- Group Room V2: same-round participants answer in parallel from the same room
+  transcript snapshot, prior round replies become shared room memory on the next
+  user turn, and the UI shows all speakers in a room-style round by default with
+  Compare as an optional inspection view.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -121,28 +125,7 @@ Scope:
 
 Owner/worktree: frontend picker polish worktree.
 
-### 4. Group Room V2
-
-Goal: make Group behave like a real multi-model room instead of a sequential
-critique chain or council-style answer picker.
-
-Scope:
-
-- Run same-round participant replies in parallel from the prior transcript plus
-  the latest user message; do not let participant B see participant A's answer
-  until the next user turn.
-- Persist each participant reply as room memory so later turns include the full
-  prior room transcript.
-- Replace the default Branch/Compare presentation with a conversation-first room
-  UI: speaker bubbles, round separators, clear streaming state per participant,
-  and compare only as an optional inspection affordance if still useful.
-- Keep usage chips per participant and preserve export/reload behavior.
-- Add regression tests proving participant prompts for the same round do not
-  include other same-round replies.
-
-Owner/worktree: group-room-v2 full-stack worktree.
-
-### 5. Chat Controls Drawer And Memory UI
+### 4. Chat Controls Drawer And Memory UI
 
 Goal: consolidate chat-time options into a single composer control similar to
 OpenRouter's chat tools panel.
@@ -162,7 +145,7 @@ Scope:
 
 Owner/worktree: chat UX worktree after picker polish.
 
-### 6. Grounding Citation And Document Title Polish
+### 5. Grounding Citation And Document Title Polish
 
 Goal: make grounded answers and source chips less confusing.
 
@@ -180,7 +163,7 @@ Scope:
 
 Owner/worktree: grounding UX/backend prompt worktree.
 
-### 7. Automatic Bundled Web Search
+### 6. Automatic Bundled Web Search
 
 Goal: make Web grounding work out of the box for normal installs whenever the
 runtime can start the bundled local search service.
@@ -198,7 +181,7 @@ Scope:
 
 Owner/worktree: web bootstrap + diagnostics worktree.
 
-### 8. Dev Service Health Dashboard
+### 7. Dev Service Health Dashboard
 
 Goal: make the Dev page the single place to see whether every optional or
 required local service is healthy, and how to reach it.
@@ -218,7 +201,7 @@ Scope:
 
 Owner/worktree: dev diagnostics worktree, likely paired with bundled web search.
 
-### 9. Knowledge File Ingestion
+### 8. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -237,7 +220,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 10. API Docs Mechanical Verification
+### 9. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -249,7 +232,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 11. Curated Role/Skill Source Expansion
+### 10. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -278,7 +261,7 @@ Owner/worktree: role/skill catalog worktree.
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
 the next independent implementation phases in this order: **Shared Picker
-Provider Filters**, **Group Room V2**, **Chat Controls Drawer And Memory UI**,
-then **Grounding Citation And Document Title Polish**. Start **Automatic Bundled
-Web Search** and the **Dev Service Health Dashboard** together if web grounding
-remains a high-friction setup step during testing.
+Provider Filters**, **Chat Controls Drawer And Memory UI**, then **Grounding
+Citation And Document Title Polish**. Start **Automatic Bundled Web Search** and
+the **Dev Service Health Dashboard** together if web grounding remains a
+high-friction setup step during testing.
