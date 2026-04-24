@@ -33,9 +33,11 @@ in `index.css`.
   (`chat→single_chat`, `council→council`, `group→group_chat`); each page keeps
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
-  The chat header has **Docs/Web grounding toggles** (`useDocs`/`useWeb`) passed
-  to `streamChat` as `use_docs`/`use_web`; the `status {phase:"sources"}` event is
-  captured onto the assistant message's `sources` for the `SourcesStrip`.
+  Chat/Council/Group share a compact **Tools** popover for Docs/Web grounding
+  (`useDocs`/`useWeb`) passed to `streamChat` as `use_docs`/`use_web`; the
+  `status {phase:"sources"}` event is captured onto the assistant message's
+  `sources` for the `SourcesStrip` (or onto every Group participant reply for
+  that room round).
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),
   MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,

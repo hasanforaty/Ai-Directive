@@ -58,7 +58,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
 | DELETE | `/api/rag/documents/{id}` | remove a doc + its chunks |
 
-`POST /api/chat` also accepts `use_web` / `use_docs` (single + council): the backend
+`POST /api/chat` also accepts `use_web` / `use_docs` (single + council + group):
+the backend
 retrieves context for the question, prepends a cited block to the model's input,
 emits a `status {phase:"sources", sources:[…]}` SSE event before tokens, and stores
 the sources in the assistant message `meta` (so they reload).
@@ -95,12 +96,12 @@ the sources in the assistant message `meta` (so they reload).
 | POST | `/api/complete` | stateless completion for the CLI: `{messages, model_id, pattern_id, members?, judge?, participants?}` (council uses members+judge; group_chat uses participants) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?, attachments?}` where `attachments` is a list of uploaded
-attachment ids from `/api/chat/attachments`. Text-like attachments, PDFs, DOCX,
-and XLSX files are extracted into the current user turn; image attachments are
-sent as multimodal image parts to models/providers that support them. The event
-stream carries `{type, source, text, data}` per `StreamEvent`; after a completed
-turn it emits `status {phase:"usage", usage:{input_tokens_est,
+judge?, participants?, attachments?, use_web?, use_docs?}` where `attachments`
+is a list of uploaded attachment ids from `/api/chat/attachments`. Text-like
+attachments, PDFs, DOCX, and XLSX files are extracted into the current user
+turn; image attachments are sent as multimodal image parts to models/providers
+that support them. The event stream carries `{type, source, text, data}` per
+`StreamEvent`; after a completed turn it emits `status {phase:"usage", usage:{input_tokens_est,
 output_tokens_est,total_tokens_est,input_tokens?,output_tokens?,total_tokens?,
 duration_ms,sources,estimated,usage_source}}`. Exact token fields are present
 when LiteLLM/provider stream usage is available; estimate fields remain the

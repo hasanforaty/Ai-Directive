@@ -220,6 +220,7 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
         <div className={cn('leading-relaxed', compact && 'text-sm')}>
           {renderBody(m.role, m.model_id, m.content, active, Boolean(m.pending))}
         </div>
+        <SourcesStrip sources={m.sources} />
         <UsageStrip usage={m.usage} />
       </div>
     )

@@ -8,8 +8,10 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Globe } from 'lucide-react'
+import { BookOpen, Globe, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
@@ -22,6 +24,59 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
+
+function ChatToolsPopover({
+  useDocs,
+  setUseDocs,
+  useWeb,
+  setUseWeb,
+}: {
+  useDocs: boolean
+  setUseDocs: (value: boolean) => void
+  useWeb: boolean
+  setUseWeb: (value: boolean) => void
+}) {
+  const activeCount = Number(useDocs) + Number(useWeb)
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant={activeCount ? 'default' : 'outline'} className="gap-1.5">
+          <SlidersHorizontal className="size-3.5" />
+          Tools
+          {activeCount > 0 && (
+            <span className="rounded-full bg-background/20 px-1.5 py-0 text-[10px] leading-4">
+              {activeCount}
+            </span>
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-2">
+        <div className="space-y-1">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
+            <span className="flex min-w-0 items-center gap-2">
+              <BookOpen className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Documents</span>
+                <span className="block truncate text-xs text-muted-foreground">Ground the turn in Knowledge</span>
+              </span>
+            </span>
+            <Switch checked={useDocs} onCheckedChange={setUseDocs} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
+            <span className="flex min-w-0 items-center gap-2">
+              <Globe className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Web search</span>
+                <span className="block truncate text-xs text-muted-foreground">Use the configured search service</span>
+              </span>
+            </span>
+            <Switch checked={useWeb} onCheckedChange={setUseWeb} />
+          </label>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 export default function App() {
   const [models, setModels] = useState<Model[]>([])
@@ -135,12 +190,19 @@ export default function App() {
       // participants in parallel from the same transcript snapshot, then the
       // next user turn includes the full room transcript.
       const aiMsgs: Record<string, Message> = {}
+      let roundSources: Message['sources']
       const order: string[] = [...participants]
       participants.forEach((p) => { aiMsgs[p] = { role: 'assistant', content: '', model_id: p, pending: true } })
       const render = () =>
         setActive({ ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] })
       render()
       onEvent = (ev) => {
+        if (ev.type === 'status' && ev.data?.phase === 'sources') {
+          roundSources = ev.data.sources as Message['sources']
+          Object.values(aiMsgs).forEach((msg) => { msg.sources = roundSources })
+          render()
+          return
+        }
         if (ev.type === 'status' && ev.data?.phase === 'usage') {
           const usage = ev.data.usage as Message['usage']
           Object.entries(aiMsgs).forEach(([source, msg]) => {
@@ -170,13 +232,20 @@ export default function App() {
           return
         }
         if (ev.type !== 'token' && ev.type !== 'error') return
-        if (!aiMsgs[ev.source]) { aiMsgs[ev.source] = { role: 'assistant', content: '', model_id: ev.source }; order.push(ev.source) }
+        if (!aiMsgs[ev.source]) {
+          aiMsgs[ev.source] = { role: 'assistant', content: '', model_id: ev.source, sources: roundSources }
+          order.push(ev.source)
+        }
         aiMsgs[ev.source].pending = false
         if (ev.type === 'token') aiMsgs[ev.source].content += ev.text
         else { aiMsgs[ev.source].content += `⚠ ${ev.text}`; aiMsgs[ev.source].model_id = '__error__' }
         render()
       }
-      body = { conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants }
+      body = {
+        conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants,
+        use_web: useWeb || undefined,
+        use_docs: useDocs || undefined,
+      }
     } else {
       const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
       if (pattern === 'council') assistant.council = blankCouncil(members, judge)
@@ -264,25 +333,8 @@ export default function App() {
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
-                  <div className="ml-auto flex gap-1">
-                    <Button
-                      size="sm"
-                      variant={useDocs ? 'default' : 'outline'}
-                      onClick={() => setUseDocs((v) => !v)}
-                      className="gap-1.5"
-                      title="Ground answers in your ingested documents"
-                    >
-                      <BookOpen className="size-3.5" /> Docs
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={useWeb ? 'default' : 'outline'}
-                      onClick={() => setUseWeb((v) => !v)}
-                      className="gap-1.5"
-                      title="Ground answers in web search results"
-                    >
-                      <Globe className="size-3.5" /> Web
-                    </Button>
+                  <div className="ml-auto">
+                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
                   </div>
                 </>
               ) : view === 'group' ? (
@@ -295,6 +347,9 @@ export default function App() {
                     title="Group room" models={chatModels}
                     selected={participants} onToggle={toggleParticipant}
                   />
+                  <div className="ml-auto">
+                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
+                  </div>
                 </>
               ) : (
                 <>
@@ -307,6 +362,9 @@ export default function App() {
                     selected={members} onToggle={toggleMember}
                     judge={judge} onJudge={setJudge}
                   />
+                  <div className="ml-auto">
+                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
+                  </div>
                 </>
               )}
             </header>

@@ -264,7 +264,7 @@ class ChatBody(BaseModel):
     judge: str | None = None
     # group-chat only: the AIs in the room.
     participants: list[str] | None = None
-    # grounding: retrieve from your docs / the web before answering (single+council).
+    # grounding: retrieve from your docs / the web before answering (single+council+group).
     use_web: bool = False
     use_docs: bool = False
 
@@ -2080,12 +2080,12 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     if not conv["messages"]:
         db.rename_conversation(body.conversation_id, body.content[:60])
 
-    # Grounding (single + council): retrieve from docs/web on the question and
+    # Grounding (single + council + group): retrieve from docs/web on the question and
     # prepend a cited context block to the MODEL's copy of the latest user turn.
     # The persisted user message stays clean; only this turn's input is augmented.
     grounded_content = model_content
     ground_sources: list[dict] = []
-    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council"):
+    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
         block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs)
         if block:
             grounded_content = f"{block}\n\n---\n\nQuestion: {model_content}"
@@ -2098,7 +2098,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             {
                 "speaker": "User" if m["role"] == "user"
                 else (m.get("model_id") or "assistant").split("/")[-1].split(":")[0],
-                "content": model_content if m["role"] == "user" and i == len(convo["messages"]) - 1 else m["content"],
+                "content": grounded_content if m["role"] == "user" and i == len(convo["messages"]) - 1 else m["content"],
             }
             for i, m in enumerate(convo["messages"])
         ]
@@ -2165,7 +2165,10 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                     for key in ("input_tokens", "output_tokens", "total_tokens"):
                         if key in source_usage:
                             per_source_usage[key] = source_usage[key]
-                    db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps({"usage": per_source_usage}))
+                    meta_obj = {"usage": per_source_usage}
+                    if ground_sources:
+                        meta_obj["sources"] = ground_sources
+                    db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps(meta_obj))
             return
 
         # Persist the canonical answer: the judge's for council, else the lone source.
