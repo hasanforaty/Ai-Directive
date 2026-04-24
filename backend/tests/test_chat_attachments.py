@@ -5,7 +5,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from app import config, db, main
+from app import config, db, grounding, main
 from app.patterns.base import StreamEvent
 
 
@@ -155,6 +155,37 @@ def test_group_chat_transcript_receives_attachment_text(tmp_path: Path, monkeypa
     assert capture.request is not None
     transcript = capture.request.options["transcript"]
     assert "GROUP_ATTACHMENT_VALUE: willow" in transcript[-1]["content"]
+
+
+def test_group_chat_transcript_receives_shared_grounding(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+    monkeypatch.setattr(
+        grounding,
+        "gather",
+        lambda query, use_web, use_docs: (
+            "From your documents:\n[1] Team Notes: GROUP_GROUNDING_VALUE",
+            [{"kind": "doc", "n": 1, "title": "Team Notes", "text": "GROUP_GROUNDING_VALUE"}],
+        ),
+    )
+
+    conv = db.create_conversation(kind="group")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "member-a",
+        "content": "Use docs.",
+        "pattern_id": "group_chat",
+        "participants": ["member-a", "member-b"],
+        "use_docs": True,
+    })
+
+    assert res.status_code == 200
+    assert capture.request is not None
+    transcript = capture.request.options["transcript"]
+    assert "GROUP_GROUNDING_VALUE" in transcript[-1]["content"]
+    assert "Question: Use docs." in transcript[-1]["content"]
+    assert '"phase": "sources"' in res.text
 
 
 def test_delete_conversation_removes_unreferenced_attachments(tmp_path: Path, monkeypatch):

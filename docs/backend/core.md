@@ -313,11 +313,13 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `gather(query, use_web, use_docs) -> (context_block, sources)` runs `rag.retrieve`
 and/or `web.search` on the question, folds the hits into a context block the model
 is told to cite by `[n]`, and returns the `sources` for the UI. A provider failure
-degrades to an `error` source (no crash). Used by `/api/chat` (single + council):
-when `use_web`/`use_docs` is set, the block is prepended to the **model's** copy of
-the latest user turn (the persisted message stays clean), a `status` event
-`{phase:"sources"}` is emitted before tokens, and the sources are stored in the
-assistant message `meta` so they reload (see `db._hydrate_message`).
+degrades to an `error` source (no crash). Used by `/api/chat` for single chat,
+council, and group rounds: when `use_web`/`use_docs` is set, the block is
+prepended to the **model's** copy of the latest user turn (the persisted message
+stays clean), a `status` event `{phase:"sources"}` is emitted before tokens, and
+the sources are stored in assistant message `meta` so they reload (see
+`db._hydrate_message`). Group rounds share one retrieved context block across
+all same-round participants.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None)` returns the message list to send,

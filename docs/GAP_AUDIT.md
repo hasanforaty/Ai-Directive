@@ -65,28 +65,14 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   room memory, and renders the round as a room transcript by default instead of
   a council-style branch picker. Regression coverage verifies participants do
   not see same-round replies.
+- **Docs/Web controls across chat modes**: Chat, Council, and Group now share a
+  compact Tools popover for Docs/Web grounding. Council uses the existing
+  backend grounding flags; Group shares one retrieved context block across every
+  parallel participant in the round and persists source chips per reply.
 
 ## Open Gaps
 
-### 1. Docs/Web grounding controls are not shared across chat modes
-
-Severity: medium.
-
-The Chat header exposes Docs/Web toggles, but Council and Group do not. The
-backend already supports grounding for `single_chat` and `council`, so Council
-has a hidden capability gap. Group has both a UI and backend design gap: it
-needs a clear policy for whether retrieved docs/web context is shared equally
-with every participant in a round.
-
-Relevant files: `frontend/src/App.tsx`, `backend/app/main.py`,
-`backend/app/grounding.py`, `docs/ROADMAP.md`.
-
-Recommended fix: move chat-time tools into a shared controls drawer available in
-Chat, Council, and Group. Wire Council to the existing backend flags and define
-Group grounding as one retrieved context block shared by every parallel
-participant in the round.
-
-### 2. Agent/workflow usage telemetry is not aggregated
+### 1. Agent/workflow usage telemetry is not aggregated
 
 Severity: medium.
 
@@ -102,7 +88,7 @@ Relevant files: `backend/app/patterns/agent.py`, `backend/app/workflow.py`,
 Recommended fix: propagate usage telemetry through agent/team/workflow model
 calls and summarize it on run detail views.
 
-### 3. API docs are human-readable but hard to mechanically verify
+### 2. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

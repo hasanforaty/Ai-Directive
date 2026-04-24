@@ -50,6 +50,9 @@ Already merged:
   transcript snapshot, prior round replies become shared room memory on the next
   user turn, and the UI shows all speakers in a room-style round by default with
   Compare as an optional inspection view.
+- Shared chat tools popover: Chat, Council, and Group expose Docs/Web grounding
+  from one compact header control, and Group receives one shared retrieved
+  context block across all parallel participants with persisted source chips.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -125,25 +128,20 @@ Scope:
 
 Owner/worktree: frontend picker polish worktree.
 
-### 4. Chat Controls Drawer And Memory UI
+### 4. Chat Memory And Advanced Tools UI
 
-Goal: consolidate chat-time options into a single composer control similar to
-OpenRouter's chat tools panel.
+Goal: expand the compact chat tools control beyond Docs/Web with explicit memory
+and advanced orchestration options.
 
 Scope:
 
-- Move Docs/Web toggles and future chat options into a compact tools drawer
-  shared by Chat, Council, and Group.
-- Show Web Search, Web Fetch, Documents, Council/Fusion-style compare,
-  Subagent/Agent delegation, and response/profile controls when available.
-- Wire Council to the existing backend grounding flags; define Group grounding as
-  one shared retrieved context block given to every participant in the parallel
-  round.
 - Add user-facing chat memory controls on top of the existing backend context
   builder: e.g. automatic, last N messages, summary on/off, or per-chat budget.
+- Add future Web Fetch, Council/Fusion-style compare, Subagent/Agent delegation,
+  and response/profile controls when their backend contracts are ready.
 - Make defaults obvious and keep advanced controls out of the main composer row.
 
-Owner/worktree: chat UX worktree after picker polish.
+Owner/worktree: chat memory/tools worktree after picker polish.
 
 ### 5. Grounding Citation And Document Title Polish
 
@@ -261,7 +259,7 @@ Owner/worktree: role/skill catalog worktree.
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
 the next independent implementation phases in this order: **Shared Picker
-Provider Filters**, **Chat Controls Drawer And Memory UI**, then **Grounding
+Provider Filters**, **Chat Memory And Advanced Tools UI**, then **Grounding
 Citation And Document Title Polish**. Start **Automatic Bundled Web Search** and
 the **Dev Service Health Dashboard** together if web grounding remains a
 high-friction setup step during testing.
