@@ -107,7 +107,137 @@ Scope:
 
 Owner/worktree: agent/workflow telemetry worktree after remote-node hardening.
 
-### 4. API Docs Mechanical Verification
+### 3. Shared Picker Provider Filters
+
+Goal: make the chat/council/group/agent model picker easier to use when cloud
+catalogs contain hundreds of gateway models.
+
+Scope:
+
+- Add provider filter chips/search facets inside the shared `ModelSelector`.
+- Keep the existing route filters (`Free/local`, `Gateway`, `Tools`, etc.).
+- Reuse provider counts/labels from Models -> Cloud where practical.
+- Avoid hiding selected models when filters change; make active selection clear.
+
+Owner/worktree: frontend picker polish worktree.
+
+### 4. Group Room V2
+
+Goal: make Group behave like a real multi-model room instead of a sequential
+critique chain or council-style answer picker.
+
+Scope:
+
+- Run same-round participant replies in parallel from the prior transcript plus
+  the latest user message; do not let participant B see participant A's answer
+  until the next user turn.
+- Persist each participant reply as room memory so later turns include the full
+  prior room transcript.
+- Replace the default Branch/Compare presentation with a conversation-first room
+  UI: speaker bubbles, round separators, clear streaming state per participant,
+  and compare only as an optional inspection affordance if still useful.
+- Keep usage chips per participant and preserve export/reload behavior.
+- Add regression tests proving participant prompts for the same round do not
+  include other same-round replies.
+
+Owner/worktree: group-room-v2 full-stack worktree.
+
+### 5. Chat Controls Drawer And Memory UI
+
+Goal: consolidate chat-time options into a single composer control similar to
+OpenRouter's chat tools panel.
+
+Scope:
+
+- Move Docs/Web toggles and future chat options into a compact tools drawer
+  shared by Chat, Council, and Group.
+- Show Web Search, Web Fetch, Documents, Council/Fusion-style compare,
+  Subagent/Agent delegation, and response/profile controls when available.
+- Wire Council to the existing backend grounding flags; define Group grounding as
+  one shared retrieved context block given to every participant in the parallel
+  round.
+- Add user-facing chat memory controls on top of the existing backend context
+  builder: e.g. automatic, last N messages, summary on/off, or per-chat budget.
+- Make defaults obvious and keep advanced controls out of the main composer row.
+
+Owner/worktree: chat UX worktree after picker polish.
+
+### 6. Grounding Citation And Document Title Polish
+
+Goal: make grounded answers and source chips less confusing.
+
+Scope:
+
+- Let pasted Knowledge documents have an explicit title; avoid repeated
+  `untitled` chips where possible.
+- Decide whether grounded answers should include textual `References: [n]` or
+  rely on source chips, then make the prompt/UI consistent.
+- Improve local-model grounding behavior when citations are requested but the
+  model omits bracket references.
+- Tighten web-grounded answer prompts so title/quote-style questions prefer the
+  exact retrieved source title instead of paraphrasing it.
+- Keep source chips visible for docs/web/error states.
+
+Owner/worktree: grounding UX/backend prompt worktree.
+
+### 7. Automatic Bundled Web Search
+
+Goal: make Web grounding work out of the box for normal installs whenever the
+runtime can start the bundled local search service.
+
+Scope:
+
+- Start/configure bundled SearXNG automatically for Docker/full-app installs.
+- For local `./dev.sh`, either start the search profile when Docker is available
+  or show a one-click/one-command Dev action.
+- Set the correct backend `AIDIR_SEARXNG_URL` automatically for in-compose vs
+  host-dev modes.
+- Surface clear Settings/Dev diagnostics only when auto-start is unavailable or
+  the service is unhealthy.
+- Keep web access local-first and self-hosted by default.
+
+Owner/worktree: web bootstrap + diagnostics worktree.
+
+### 8. Dev Service Health Dashboard
+
+Goal: make the Dev page the single place to see whether every optional or
+required local service is healthy, and how to reach it.
+
+Scope:
+
+- Add explicit health cards/checks for backend, frontend proxy, Ollama, bundled
+  SearXNG, SQLite, embeddings/RAG readiness, Docker sandbox, MCP servers, remote
+  node serving, configured remote nodes, and cloud-provider preflight status.
+- Include the service URL and a "go to page" link when the service has a useful
+  local UI or endpoint, for example SearXNG's search page, Ollama host,
+  Settings sections, Knowledge, Models, or Remote Nodes.
+- Distinguish required, optional, disabled, unhealthy, and not-configured states
+  so users do not treat intentionally disabled services as failures.
+- Let health checks be lightweight by default; keep live paid-provider/model
+  calls behind the existing explicit smoke-test action.
+
+Owner/worktree: dev diagnostics worktree, likely paired with bundled web search.
+
+### 9. Knowledge File Ingestion
+
+Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
+not only attach them to one chat turn.
+
+Scope:
+
+- Add Knowledge-page file upload for PDF, DOCX, XLSX, Markdown, plain text, and
+  other safe text-like files.
+- Reuse or centralize the existing chat-attachment extractors so extraction
+  behavior is consistent across Chat and Knowledge.
+- Store useful titles/source metadata for uploaded files, show ingestion
+  progress/errors, and make citations use human-readable document names.
+- Add backend and UI coverage for unsupported files, empty extraction, oversized
+  files, and successful retrieval from uploaded PDFs/files.
+
+Owner/worktree: RAG ingestion worktree after citation polish, unless manual
+testing shows file-based Knowledge is blocking.
+
+### 10. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -119,7 +249,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 6. Curated Role/Skill Source Expansion
+### 11. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -146,5 +276,9 @@ Owner/worktree: role/skill catalog worktree.
 ## Recommended Immediate Start
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, continue with **Provider Routing Policy**,
-then **Usage Telemetry Upgrade**, then **Remote Nodes V2 Hardening**.
+ready. If the report is not ready, continue manual product testing and prioritize
+the next independent implementation phases in this order: **Shared Picker
+Provider Filters**, **Group Room V2**, **Chat Controls Drawer And Memory UI**,
+then **Grounding Citation And Document Title Polish**. Start **Automatic Bundled
+Web Search** and the **Dev Service Health Dashboard** together if web grounding
+remains a high-friction setup step during testing.
