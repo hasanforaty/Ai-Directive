@@ -213,18 +213,26 @@ async def loaded() -> list[dict]:
     return out
 
 
-async def load(name: str, keep_alive: str | int = "-1") -> None:
+def _normalize_keep_alive(keep_alive: str | int) -> str | int:
+    if isinstance(keep_alive, str) and keep_alive.strip() == "-1":
+        return -1
+    return keep_alive
+
+
+async def load(name: str, keep_alive: str | int = -1) -> None:
     """Warm a model into memory without generating (empty prompt).
 
-    keep_alive: -1 holds it resident until explicitly unloaded; a duration like
-    "30m" keeps it for that long. Routed through ollama_host so it works against
-    a remote daemon too.
+    keep_alive: numeric -1 holds it resident until explicitly unloaded; a
+    duration like "30m" keeps it for that long. Legacy UI/API callers may pass
+    "-1" as a string; normalize it before calling Ollama because string "-1" can
+    behave like an immediate unload on some Ollama builds. Routed through
+    ollama_host so it works against a remote daemon too.
     """
     host = ollama_host()
     async with httpx.AsyncClient(timeout=None) as client:
         resp = await client.post(
             f"{host}/api/generate",
-            json={"model": name, "prompt": "", "keep_alive": keep_alive, "stream": False},
+            json={"model": name, "prompt": "", "keep_alive": _normalize_keep_alive(keep_alive), "stream": False},
         )
         resp.raise_for_status()
 

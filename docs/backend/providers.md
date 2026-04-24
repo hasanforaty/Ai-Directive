@@ -28,8 +28,9 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
   params/family after install).
 - `loaded()` — models resident in memory via `/api/ps`: name, `size_gb`,
   `size_vram_gb`, computed `placement` (gpu/cpu/partial), `expires_at`. `[]` if down.
-- `load(name, keep_alive="-1")` — warm a model with an empty-prompt
-  `/api/generate` (no output); `keep_alive` `-1`=resident, or e.g. `"30m"`.
+- `load(name, keep_alive=-1)` — warm a model with an empty-prompt
+  `/api/generate` (no output); numeric `keep_alive` `-1`=resident, or e.g.
+  `"30m"`. Legacy string `"-1"` is normalized before calling Ollama.
 - `unload(name)` — evict now via `/api/generate` `keep_alive: 0`. (Warming removes
   load time, not weight — an over-budget model still offloads/swaps.)
 - `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into a
