@@ -32,11 +32,15 @@ log, schema validation, tools, code execution, and cancellation state.
 
 ## Running (`run_workflow`)
 Runs steps in order, stops at the first error. Each log entry is
-`{label, type, input, output?, error?, status, started_at, duration}`; the
-running step is logged (status `running`) before it executes so the UI shows a
-live counter, then updated on completion. `on_progress(log)` is called after each
-change — `main.run_workflow_now` uses it to write `db.update_run_log` for the
-polling UI, and supports cancel via the `_run_tasks` task dict.
+`{label, type, input, output?, error?, status, started_at, duration, usage?}`;
+the running step is logged (status `running`) before it executes so the UI shows
+a live counter, then updated on completion. Model-bearing steps (`ai`, `council`,
+`loop`, and maps over those sub-step types) receive estimated token usage based
+on the instruction/config/input/output payloads; code/tool steps do not. The DB
+accessors roll those per-step entries into a run-level `usage` summary for
+history and detail views. `on_progress(log)` is called after each change —
+`main.run_workflow_now` uses it to write `db.update_run_log` for the polling UI,
+and supports cancel via the `_run_tasks` task dict.
 
 Workflow code posture is exposed through `code_safety_status()` and
 `GET /api/workflows/safety`. If the sandbox is inactive, user-authored `code`

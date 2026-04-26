@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app import structured
-from app.patterns.agent import AgentPattern
+from app.patterns.agent import AgentPattern, run_and_collect
 from app.patterns.base import ChatRequest
 
 
@@ -43,6 +43,21 @@ async def test_agent_runs_tool_then_finishes(monkeypatch):
     assert events[-1].type == "done"
     answer = next(e.text for e in events if e.type == "token")
     assert answer == "found 1 file"
+
+
+async def test_agent_collects_estimated_step_usage(monkeypatch, tmp_path):
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "list files", "action": "list_dir", "action_input": {"path": "."}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    (tmp_path / "a.txt").write_text("hi")
+    req = ChatRequest(messages=[], model_id="ollama/dummy",
+                      options={"goal": "list", "tools": ["list_dir"], "workspace": tmp_path})
+
+    result = await run_and_collect(req)
+
+    assert result["steps"][0]["usage"]["total_tokens_est"] > 0
+    assert result["steps"][0]["usage"]["usage_source"] == "estimate"
 
 
 async def test_agent_rejects_unknown_tool_and_continues(monkeypatch):

@@ -63,6 +63,9 @@ Already merged:
 - Dev service health dashboard: `/api/dev/status` and Dev page now list
   backend, Ollama, SearXNG, SQLite, sandbox, MCP, remote-node, and cloud-key
   status with service links where available.
+- Agent/workflow usage rollups: agent steps, delegated/team sub-steps, and
+  model-bearing workflow steps persist estimated usage in existing JSON logs;
+  API responses and UI detail/history views expose run-level summaries.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -112,19 +115,7 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Agent/Workflow Usage Rollup
-
-Goal: extend usage summaries beyond chat conversations.
-
-Scope:
-
-- Propagate usage through agent/team/workflow model-call loops.
-- Summarize token usage on agent and workflow run detail views.
-- Keep chat/CLI exact-token support as the reference contract.
-
-Owner/worktree: agent/workflow telemetry worktree after remote-node hardening.
-
-### 3. Chat Memory And Advanced Tools UI
+### 2. Chat Memory And Advanced Tools UI
 
 Goal: expand the compact chat tools control beyond Docs/Web with explicit memory
 and advanced orchestration options.
@@ -139,7 +130,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 4. Automatic Bundled Web Search
+### 3. Automatic Bundled Web Search
 
 Goal: make Web grounding work out of the box for normal installs whenever the
 runtime can start the bundled local search service.
@@ -157,7 +148,7 @@ Scope:
 
 Owner/worktree: web bootstrap + diagnostics worktree.
 
-### 5. Knowledge File Ingestion
+### 4. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -176,7 +167,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 6. API Docs Mechanical Verification
+### 5. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -188,7 +179,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 7. Curated Role/Skill Source Expansion
+### 6. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.

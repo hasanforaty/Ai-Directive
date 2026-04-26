@@ -69,26 +69,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   compact Tools popover for Docs/Web grounding. Council uses the existing
   backend grounding flags; Group shares one retrieved context block across every
   parallel participant in the round and persists source chips per reply.
+- **Agent/workflow usage telemetry**: Agent decision steps, delegated/team
+  sub-agent steps, and model-bearing workflow steps now persist estimated usage
+  in their existing JSON logs. Agent/workflow run detail and history payloads
+  expose rollups, and the UI renders compact usage chips. Provider-exact tokens
+  remain chat-only until non-stream structured calls expose provider usage.
 
 ## Open Gaps
 
-### 1. Agent/workflow usage telemetry is not aggregated
-
-Severity: medium.
-
-Chat now has provider-reported token capture where available plus a
-conversation aggregate. Agent runs and workflow runs still expose step durations
-but do not aggregate model-token usage across the run, so longer autonomous jobs
-still lack a cost summary.
-
-Relevant files: `backend/app/patterns/agent.py`, `backend/app/workflow.py`,
-`frontend/src/components/AgentPage.tsx`, `frontend/src/components/WorkflowsPage.tsx`,
-`docs/ROADMAP.md`.
-
-Recommended fix: propagate usage telemetry through agent/team/workflow model
-calls and summarize it on run detail views.
-
-### 2. API docs are human-readable but hard to mechanically verify
+### 1. API docs are human-readable but hard to mechanically verify
 
 Severity: low.
 

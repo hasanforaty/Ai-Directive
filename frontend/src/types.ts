@@ -516,6 +516,7 @@ export interface RunStep {
   status?: 'running' | 'done' | 'error'
   started_at?: number
   duration?: number
+  usage?: UsageTelemetry
 }
 
 export interface WorkflowRun {
@@ -525,6 +526,7 @@ export interface WorkflowRun {
   started_at?: number
   finished_at?: number | null
   log?: RunStep[]
+  usage?: UsageTelemetry
 }
 
 export interface AgentStep {
@@ -534,6 +536,7 @@ export interface AgentStep {
   action_input: Record<string, unknown>
   observation?: unknown
   status: 'running' | 'done' | 'error'
+  usage?: UsageTelemetry
 }
 
 export interface AgentSession {
@@ -548,4 +551,5 @@ export interface AgentSession {
   started_at?: number
   finished_at?: number | null
   steps?: AgentStep[]
+  usage?: UsageTelemetry
 }

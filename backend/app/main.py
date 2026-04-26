@@ -37,7 +37,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -83,15 +83,11 @@ def _apply_response_profile(messages: list[dict]) -> list[dict]:
 
 
 def _text_len(value) -> int:
-    if isinstance(value, str):
-        return len(value)
-    if isinstance(value, list):
-        return sum(_text_len(item.get("text") or item.get("content") or "") for item in value if isinstance(item, dict))
-    return len(str(value or ""))
+    return usage.text_len(value)
 
 
 def _estimate_tokens_from_chars(chars: int) -> int:
-    return max(1, chars // 4 + (1 if chars % 4 else 0))
+    return usage.estimate_tokens_from_chars(chars)
 
 
 def _estimate_messages_tokens(messages: list[dict]) -> int:
@@ -1352,18 +1348,34 @@ async def agent_run(body: AgentRunBody) -> dict:
     async def _go() -> None:
         steps: list[dict] = []
         cur: dict | None = None
+        model_started_at: float | None = None
+        model_usage_input: dict | None = None
         answer_parts: list[str] = []
         try:
             async for ev in pattern.stream(req):
                 d = ev.data or {}
                 phase = d.get("phase")
-                if ev.type == "status" and phase == "action":
+                if ev.type == "status" and phase == "thinking":
+                    model_started_at = time.perf_counter()
+                    model_usage_input = {
+                        "goal": effective_goal,
+                        "model_id": body.model_id,
+                        "previous_steps": steps,
+                        "step": d.get("step"),
+                    }
+                elif ev.type == "status" and phase == "action":
                     # 'finish' carries the answer (handled via token/done), not a tool step.
                     if d.get("action") == "finish":
                         cur = None
                         continue
                     cur = {"step": d.get("step"), "thought": ev.text, "action": d.get("action"),
                            "action_input": d.get("action_input"), "status": "running"}
+                    if model_usage_input is not None:
+                        cur["usage"] = usage.estimated_usage(
+                            model_usage_input,
+                            {"thought": ev.text, "action": d.get("action"), "action_input": d.get("action_input")},
+                            started_at=model_started_at,
+                        )
                     steps.append(cur)
                     db.update_agent_session(sid, status="running", steps=steps)
                 elif ev.type == "status" and phase == "await_approval":
@@ -1375,6 +1387,13 @@ async def agent_run(body: AgentRunBody) -> dict:
                         result = d.get("result") or {}
                         cur["observation"] = result
                         cur["status"] = "error" if isinstance(result, dict) and result.get("error") else "done"
+                        if isinstance(result, dict) and isinstance(result.get("steps"), list):
+                            nested_usage = usage.rollup([
+                                s.get("usage") for s in result["steps"]
+                                if isinstance(s, dict) and s.get("usage")
+                            ])
+                            if nested_usage:
+                                cur["usage"] = nested_usage
                     db.update_agent_session(sid, status="running", steps=steps)
                 elif ev.type == "token":
                     answer_parts.append(ev.text)

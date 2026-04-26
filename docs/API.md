@@ -115,9 +115,9 @@ persists the same usage object in assistant message metadata.
 | POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run) |
 | GET | `/api/workflows/safety` | workflow code execution posture: `{sandbox_code_step_enabled, sandbox_available, code_steps_sandboxed, generated_code_requires_approval}` |
 | GET/PUT/DELETE | `/api/workflows/{id}` | fetch / save / delete |
-| POST | `/api/workflows/{id}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active |
-| GET | `/api/workflows/{id}/runs` | run history |
-| GET/DELETE | `/api/runs/{run_id}` | poll a run / delete it |
+| POST | `/api/workflows/{id}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
+| GET | `/api/workflows/{id}/runs` | run history, including run-level `usage` when available |
+| GET/DELETE | `/api/runs/{run_id}` | poll a run / delete it; poll response includes `log[].usage` for model-bearing steps and a run-level `usage` rollup |
 | POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run |
 | GET/POST | `/api/schemas` · DELETE `/{id}` | reusable schema library |
 
@@ -125,8 +125,8 @@ persists the same usage object in assistant message metadata.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/agent/run` | start a background agent session, returns the record |
-| GET | `/api/agent/sessions` | session history |
-| GET | `/api/agent/{id}` | poll one session (status + steps + answer) |
+| GET | `/api/agent/sessions` | session history, including estimated run-level `usage` when available |
+| GET | `/api/agent/{id}` | poll one session (status + steps + answer); steps include estimated decision-call `usage`, and the session includes a rollup |
 | GET | `/api/agent/{id}/files` | files the agent produced in its workspace |
 | GET | `/api/agent/{id}/file?path=` | serve one workspace file (e.g. a chart PNG), path-confined |
 | POST | `/api/agent/{id}/approve` | `{approved}` — resume an approve-mode pause |
