@@ -12,6 +12,7 @@ import { capabilityLabels, providerLabel, routeDecisionLabels, routeDetail, rout
 
 type TypeFilter = 'all' | 'local' | 'cloud'
 type RouteFilter = 'any' | 'free-local' | 'direct' | 'gateway' | 'tools' | 'vision' | 'high-context'
+type ProviderFilter = 'all' | string
 
 function selectableModels(models: Model[]) {
   return models.filter((m) => m.chat !== false)
@@ -24,14 +25,25 @@ function modelMatchesRouteFilter(model: Model, routeFilter: RouteFilter) {
   return tags.has(routeFilter)
 }
 
-function filteredModels(models: Model[], query: string, typeFilter: TypeFilter, routeFilter: RouteFilter) {
+function filteredModels(models: Model[], query: string, typeFilter: TypeFilter, routeFilter: RouteFilter, providerFilter: ProviderFilter = 'all') {
   const q = query.trim().toLowerCase()
   return selectableModels(models).filter((m) => {
     if (typeFilter !== 'all' && m.type !== typeFilter) return false
     if (!modelMatchesRouteFilter(m, routeFilter)) return false
+    if (providerFilter !== 'all' && m.provider !== providerFilter) return false
     if (!q) return true
     return `${m.label} ${m.id} ${m.provider} ${m.type} ${routeDetail(m)} ${(m.route_tags ?? []).join(' ')} ${m.upstream_provider ?? ''} ${m.node_name ?? ''}`.toLowerCase().includes(q)
   })
+}
+
+function providerOptions(models: Model[], query: string, typeFilter: TypeFilter, routeFilter: RouteFilter) {
+  const base = filteredModels(models, query, typeFilter, routeFilter, 'all')
+  const counts = base.reduce((map, model) => {
+    map.set(model.provider, (map.get(model.provider) ?? 0) + 1)
+    return map
+  }, new Map<string, number>())
+  return Array.from(counts.entries())
+    .sort(([aProvider, aCount], [bProvider, bCount]) => bCount - aCount || providerLabel(aProvider).localeCompare(providerLabel(bProvider)))
 }
 
 function groupedModels(models: Model[]) {
@@ -153,11 +165,17 @@ function ModelList({
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [routeFilter, setRouteFilter] = useState<RouteFilter>('any')
+  const [providerFilter, setProviderFilter] = useState<ProviderFilter>('all')
   const inputRef = useRef<HTMLInputElement>(null)
-  const visible = useMemo(() => filteredModels(models, query, typeFilter, routeFilter), [models, query, typeFilter, routeFilter])
+  const visible = useMemo(() => filteredModels(models, query, typeFilter, routeFilter, providerFilter), [models, query, typeFilter, routeFilter, providerFilter])
+  const providers = useMemo(() => providerOptions(models, query, typeFilter, routeFilter), [models, query, typeFilter, routeFilter])
   const enabled = visible.filter((m) => m.available)
   const [activeId, setActiveId] = useState('')
   const groups = groupedModels(visible)
+  const selectedOutsideFilters = useMemo(
+    () => selectableModels(models).filter((m) => selected.includes(m.id) && !visible.some((v) => v.id === m.id)),
+    [models, selected, visible],
+  )
 
   useEffect(() => {
     if (autoFocus) queueMicrotask(() => inputRef.current?.focus())
@@ -188,6 +206,13 @@ function ModelList({
       e.preventDefault()
       onSelect(activeId)
     }
+  }
+
+  function clearFilters() {
+    setQuery('')
+    setTypeFilter('all')
+    setRouteFilter('any')
+    setProviderFilter('all')
   }
 
   const renderSection = (key: string, label: string, Icon: LucideIcon, items: Model[]) => {
@@ -241,6 +266,26 @@ function ModelList({
         <FilterChip active={routeFilter === 'vision'} onClick={() => setRouteFilter('vision')}>Vision</FilterChip>
         <FilterChip active={routeFilter === 'high-context'} onClick={() => setRouteFilter('high-context')}>High ctx</FilterChip>
       </div>
+      {providers.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          <FilterChip active={providerFilter === 'all'} onClick={() => setProviderFilter('all')}>All providers</FilterChip>
+          {providers.map(([provider, count]) => (
+            <FilterChip key={provider} active={providerFilter === provider} onClick={() => setProviderFilter(provider)}>
+              {providerLabel(provider)} <span className="opacity-70">{count}</span>
+            </FilterChip>
+          ))}
+        </div>
+      )}
+      {selectedOutsideFilters.length > 0 && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-amber-900/50 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200">
+          <span className="min-w-0 truncate">
+            Selected outside filters: {selectedOutsideFilters.map((m) => m.label).join(', ')}
+          </span>
+          <button type="button" className="shrink-0 font-medium text-amber-100 hover:text-white" onClick={clearFilters}>
+            Clear
+          </button>
+        </div>
+      )}
       <div className="max-h-[min(420px,calc(100vh-180px))] overflow-y-auto overscroll-contain pr-1">
         <div className="space-y-3 p-1">
           {models.length === 0 && (

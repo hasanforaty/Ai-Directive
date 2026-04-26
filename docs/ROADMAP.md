@@ -53,6 +53,9 @@ Already merged:
 - Shared chat tools popover: Chat, Council, and Group expose Docs/Web grounding
   from one compact header control, and Group receives one shared retrieved
   context block across all parallel participants with persisted source chips.
+- Shared model picker provider filters: Chat, Council, Group, and Agent pickers
+  keep the existing type/route filters and add provider chips with counts plus a
+  notice when selected models are hidden by active filters.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -114,21 +117,7 @@ Scope:
 
 Owner/worktree: agent/workflow telemetry worktree after remote-node hardening.
 
-### 3. Shared Picker Provider Filters
-
-Goal: make the chat/council/group/agent model picker easier to use when cloud
-catalogs contain hundreds of gateway models.
-
-Scope:
-
-- Add provider filter chips/search facets inside the shared `ModelSelector`.
-- Keep the existing route filters (`Free/local`, `Gateway`, `Tools`, etc.).
-- Reuse provider counts/labels from Models -> Cloud where practical.
-- Avoid hiding selected models when filters change; make active selection clear.
-
-Owner/worktree: frontend picker polish worktree.
-
-### 4. Chat Memory And Advanced Tools UI
+### 3. Chat Memory And Advanced Tools UI
 
 Goal: expand the compact chat tools control beyond Docs/Web with explicit memory
 and advanced orchestration options.
@@ -143,7 +132,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 5. Grounding Citation And Document Title Polish
+### 4. Grounding Citation And Document Title Polish
 
 Goal: make grounded answers and source chips less confusing.
 
@@ -161,7 +150,7 @@ Scope:
 
 Owner/worktree: grounding UX/backend prompt worktree.
 
-### 6. Automatic Bundled Web Search
+### 5. Automatic Bundled Web Search
 
 Goal: make Web grounding work out of the box for normal installs whenever the
 runtime can start the bundled local search service.
@@ -179,7 +168,7 @@ Scope:
 
 Owner/worktree: web bootstrap + diagnostics worktree.
 
-### 7. Dev Service Health Dashboard
+### 6. Dev Service Health Dashboard
 
 Goal: make the Dev page the single place to see whether every optional or
 required local service is healthy, and how to reach it.
@@ -199,7 +188,7 @@ Scope:
 
 Owner/worktree: dev diagnostics worktree, likely paired with bundled web search.
 
-### 8. Knowledge File Ingestion
+### 7. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -218,7 +207,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 9. API Docs Mechanical Verification
+### 8. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -230,7 +219,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 10. Curated Role/Skill Source Expansion
+### 9. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -258,8 +247,7 @@ Owner/worktree: role/skill catalog worktree.
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
-the next independent implementation phases in this order: **Shared Picker
-Provider Filters**, **Chat Memory And Advanced Tools UI**, then **Grounding
-Citation And Document Title Polish**. Start **Automatic Bundled Web Search** and
-the **Dev Service Health Dashboard** together if web grounding remains a
-high-friction setup step during testing.
+the next independent implementation phases in this order: **Chat Memory And
+Advanced Tools UI**, **Grounding Citation And Document Title Polish**, then
+**Automatic Bundled Web Search** plus the **Dev Service Health Dashboard** if web
+grounding remains a high-friction setup step during testing.
