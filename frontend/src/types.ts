@@ -209,6 +209,15 @@ export interface DevStatus {
     available_chat: number
     by_provider: Record<string, number>
   }
+  services: {
+    id: string
+    name: string
+    level: 'ok' | 'warn' | 'error' | 'disabled'
+    status: string
+    detail: string
+    url?: string | null
+    page?: string | null
+  }[]
   smoke_results: ProviderSmokeResult[]
   test_commands: { id: string; label: string; command: string }[]
 }

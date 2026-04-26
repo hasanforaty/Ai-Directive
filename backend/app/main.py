@@ -380,8 +380,120 @@ def _test_commands() -> list[dict]:
     ]
 
 
+def _service_row(
+    service_id: str,
+    name: str,
+    level: str,
+    status: str,
+    detail: str,
+    *,
+    url: str | None = None,
+    page: str | None = None,
+) -> dict:
+    return {
+        "id": service_id,
+        "name": name,
+        "level": level,
+        "status": status,
+        "detail": detail,
+        "url": url,
+        "page": page,
+    }
+
+
+async def _searxng_service_row() -> dict:
+    if not config.WEB_ENABLED:
+        return _service_row("searxng", "SearXNG", "disabled", "disabled", "Web access is disabled by AIDIR_WEB_ENABLED.")
+    if not config.SEARXNG_URL:
+        return _service_row(
+            "searxng",
+            "SearXNG",
+            "warn",
+            "not configured",
+            "Set AIDIR_SEARXNG_URL or run docker compose --profile search up.",
+        )
+    try:
+        async with httpx.AsyncClient(timeout=min(config.WEB_TIMEOUT, 3.0)) as client:
+            resp = await client.get(f"{config.SEARXNG_URL}/search", params={"q": "ai directive health", "format": "json"})
+            resp.raise_for_status()
+            result_count = len((resp.json().get("results") or []))
+    except Exception as exc:
+        return _service_row("searxng", "SearXNG", "error", "unhealthy", f"Search endpoint failed: {exc}", url=config.SEARXNG_URL)
+    return _service_row("searxng", "SearXNG", "ok", "reachable", f"Search JSON endpoint returned {result_count} result rows.", url=config.SEARXNG_URL)
+
+
+async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
+    node_info = _node_serving_info(request)
+    mcp_rows = mcp_client.list_server_rows()
+    enabled_mcp = [row for row in mcp_rows if row.get("enabled")]
+    connected_mcp = [row for row in enabled_mcp if row.get("connected")]
+    remote_nodes = db.list_remote_nodes()
+    enabled_remote_nodes = [row for row in remote_nodes if row.get("enabled")]
+    configured_keys = [name for name, row in config.provider_key_status().items() if row.get("present")]
+
+    services = [
+        _service_row("backend", "Backend API", "ok", "ok", "FastAPI is responding.", url=str(request.url_for("health"))),
+        _service_row(
+            "ollama",
+            "Ollama",
+            "ok" if diag["ollama"]["reachable"] else "error",
+            "reachable" if diag["ollama"]["reachable"] else "offline",
+            f"{diag['ollama']['model_count']} local model rows at {diag['ollama']['host']}.",
+            url=diag["ollama"]["host"],
+        ),
+        await _searxng_service_row(),
+        _service_row(
+            "sqlite",
+            "SQLite",
+            "ok" if db.DB_PATH.exists() else "warn",
+            "ready" if db.DB_PATH.exists() else "not created",
+            str(db.DB_PATH),
+        ),
+        _service_row(
+            "sandbox",
+            "Docker sandbox",
+            "ok" if config.SANDBOX_CODE_STEP else "disabled",
+            "enabled" if config.SANDBOX_CODE_STEP else "disabled",
+            f"Workflow code sandbox image: {config.SANDBOX_IMAGE}.",
+        ),
+        _service_row(
+            "mcp",
+            "MCP servers",
+            "ok" if enabled_mcp and len(connected_mcp) == len(enabled_mcp) else ("warn" if enabled_mcp else "disabled"),
+            f"{len(connected_mcp)}/{len(enabled_mcp)} connected",
+            f"{len(mcp_rows)} configured server rows.",
+            page="Settings -> MCP servers",
+        ),
+        _service_row(
+            "remote-serving",
+            "Remote node serving",
+            "ok" if node_info["configured"] else "warn",
+            "configured" if node_info["configured"] else "not configured",
+            "; ".join(node_info["serving_warnings"]) or "Ready to serve trusted controllers.",
+            page="Settings -> Remote nodes",
+        ),
+        _service_row(
+            "remote-nodes",
+            "Configured remote nodes",
+            "ok" if enabled_remote_nodes else ("warn" if remote_nodes else "disabled"),
+            f"{len(enabled_remote_nodes)} enabled",
+            f"{len(remote_nodes)} configured remote node rows.",
+            page="Settings -> Remote nodes",
+        ),
+        _service_row(
+            "cloud-keys",
+            "Cloud provider keys",
+            "ok" if configured_keys else "disabled",
+            f"{len(configured_keys)} configured",
+            ", ".join(configured_keys) if configured_keys else "No cloud provider keys configured.",
+            page="Settings -> Models & keys",
+        ),
+    ]
+    return services
+
+
 @app.get("/api/dev/status")
-async def dev_status() -> dict:
+async def dev_status(request: Request) -> dict:
     """Developer status dashboard data. No external provider calls here."""
     diag = await diagnostics.collect()
     all_models = await registry.list_models()
@@ -399,6 +511,7 @@ async def dev_status() -> dict:
             "available_chat": len(available_chat),
             "by_provider": by_provider,
         },
+        "services": await _dev_service_status(diag, request),
         "smoke_results": provider_smoke.recent_results(),
         "test_commands": _test_commands(),
     }

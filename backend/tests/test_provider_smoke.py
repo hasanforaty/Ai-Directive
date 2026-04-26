@@ -101,10 +101,16 @@ def test_dev_status_shape(monkeypatch):
             {"id": "embed", "available": True, "chat": False, "provider": "ollama"},
         ]
 
+    async def fake_services(diag, request):
+        return [
+            {"id": "backend", "name": "Backend API", "level": "ok", "status": "ok", "detail": "ready", "url": "/api/health", "page": None},
+        ]
+
     monkeypatch.setattr(main.diagnostics, "collect", fake_collect)
     monkeypatch.setattr(main.registry, "list_models", fake_models)
     monkeypatch.setattr(main.config, "provider_key_status", lambda: {"openrouter": {"present": True}})
     monkeypatch.setattr(main.provider_smoke, "recent_results", lambda: [])
+    monkeypatch.setattr(main, "_dev_service_status", fake_services)
 
     with TestClient(main.app) as client:
         res = client.get("/api/dev/status")
@@ -114,4 +120,5 @@ def test_dev_status_shape(monkeypatch):
     assert body["health"]["ollama_reachable"] is True
     assert body["models"]["available_chat"] == 2
     assert body["models"]["by_provider"] == {"ollama": 1, "openrouter": 1}
+    assert body["services"][0]["id"] == "backend"
     assert {cmd["id"] for cmd in body["test_commands"]} >= {"backend", "frontend", "cli"}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle2, FlaskConical, Loader2, RefreshCw, Server } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle2, ExternalLink, FlaskConical, Loader2, RefreshCw, Server } from 'lucide-react'
 import { api } from '../api'
 import type { DevStatus, Model, ProviderSmokeResult } from '../types'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,7 @@ function tone(ok: boolean) {
 function checkTone(level: string) {
   if (level === 'ok') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
   if (level === 'error') return 'border-red-900/60 bg-red-500/10 text-red-300'
+  if (level === 'disabled') return 'border-border bg-secondary text-muted-foreground'
   return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
 }
 
@@ -90,6 +91,33 @@ export function DevPage() {
           {error}
         </div>
       )}
+
+      <section className="mb-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <Activity className="size-4 text-primary" />
+          <h2 className="text-sm font-semibold">Service health</h2>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {(status?.services ?? []).map((service) => (
+            <div key={service.id} className="rounded-lg border border-border bg-secondary/20 p-3">
+              <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className={checkTone(service.level)}>{service.status}</Badge>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{service.name}</span>
+                {service.url && (
+                  <a href={service.url} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground" title={service.url}>
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+              </div>
+              <p className="line-clamp-3 text-xs text-muted-foreground">{service.detail}</p>
+              {service.page && <p className="mt-1 text-[11px] text-muted-foreground">{service.page}</p>}
+            </div>
+          ))}
+          {status && status.services.length === 0 && (
+            <p className="text-sm text-muted-foreground">No service checks returned.</p>
+          )}
+        </div>
+      </section>
 
       <div className="grid gap-3 lg:grid-cols-3">
         <section className="rounded-xl border border-border bg-card p-4">
