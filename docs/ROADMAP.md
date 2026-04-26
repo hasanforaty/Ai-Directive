@@ -60,6 +60,9 @@ Already merged:
   back to `untitled` when the first line can name them, and grounded prompts now
   discourage standalone References sections while asking for exact retrieved
   titles/names on exact-field questions.
+- Dev service health dashboard: `/api/dev/status` and Dev page now list
+  backend, Ollama, SearXNG, SQLite, sandbox, MCP, remote-node, and cloud-key
+  status with service links where available.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -148,33 +151,13 @@ Scope:
   or show a one-click/one-command Dev action.
 - Set the correct backend `AIDIR_SEARXNG_URL` automatically for in-compose vs
   host-dev modes.
-- Surface clear Settings/Dev diagnostics only when auto-start is unavailable or
-  the service is unhealthy.
+- Build on Dev service-health diagnostics when auto-start is unavailable or the
+  service is unhealthy.
 - Keep web access local-first and self-hosted by default.
 
 Owner/worktree: web bootstrap + diagnostics worktree.
 
-### 5. Dev Service Health Dashboard
-
-Goal: make the Dev page the single place to see whether every optional or
-required local service is healthy, and how to reach it.
-
-Scope:
-
-- Add explicit health cards/checks for backend, frontend proxy, Ollama, bundled
-  SearXNG, SQLite, embeddings/RAG readiness, Docker sandbox, MCP servers, remote
-  node serving, configured remote nodes, and cloud-provider preflight status.
-- Include the service URL and a "go to page" link when the service has a useful
-  local UI or endpoint, for example SearXNG's search page, Ollama host,
-  Settings sections, Knowledge, Models, or Remote Nodes.
-- Distinguish required, optional, disabled, unhealthy, and not-configured states
-  so users do not treat intentionally disabled services as failures.
-- Let health checks be lightweight by default; keep live paid-provider/model
-  calls behind the existing explicit smoke-test action.
-
-Owner/worktree: dev diagnostics worktree, likely paired with bundled web search.
-
-### 6. Knowledge File Ingestion
+### 5. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -193,7 +176,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 7. API Docs Mechanical Verification
+### 6. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -205,7 +188,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 8. Curated Role/Skill Source Expansion
+### 7. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -234,5 +217,5 @@ Owner/worktree: role/skill catalog worktree.
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
 the next independent implementation phases in this order: **Chat Memory And
-Advanced Tools UI**, **Automatic Bundled Web Search** plus the **Dev Service
-Health Dashboard**, then **Knowledge File Ingestion**.
+Advanced Tools UI**, **Automatic Bundled Web Search**, then **Knowledge File
+Ingestion**.
