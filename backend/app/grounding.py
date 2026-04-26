@@ -50,6 +50,12 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None) -> t
 
     if not blocks:
         return "", sources
-    context = ("Use the retrieved context below to answer the question. Cite the "
-               "sources you use by their [n] number.\n\n" + "\n\n".join(blocks))
+    context = (
+        "Use the retrieved context below to answer the question. Cite source-backed "
+        "claims inline with their [n] number when useful, but do not append a "
+        "standalone References or Bibliography section because the UI shows source "
+        "chips separately. If the user asks for an exact title, name, URL, or other "
+        "verbatim field, copy it exactly from the retrieved source.\n\n"
+        + "\n\n".join(blocks)
+    )
     return context, sources

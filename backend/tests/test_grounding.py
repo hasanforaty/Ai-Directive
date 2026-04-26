@@ -12,6 +12,7 @@ def test_docs_only_builds_block_and_sources(monkeypatch):
     assert "From your documents" in block and "[1] Doc A: alpha" in block
     assert [s["kind"] for s in sources] == ["doc", "doc"]
     assert sources[0]["n"] == 1 and sources[1]["n"] == 2
+    assert "do not append a standalone References" in block
 
 
 def test_web_and_docs_numbering_continues(monkeypatch):
@@ -23,6 +24,7 @@ def test_web_and_docs_numbering_continues(monkeypatch):
     assert [s["kind"] for s in sources] == ["doc", "web"]
     assert sources[1]["n"] == 2                         # web continues after the doc
     assert "[2] Web X (https://x.test)" in block
+    assert "copy it exactly from the retrieved source" in block
 
 
 def test_web_failure_degrades_to_error_source(monkeypatch):

@@ -54,7 +54,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/remote-nodes/{id}` | delete a configured remote node |
 | POST | `/api/remote-nodes/{id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error` / latency / model count, add an audit event, and return `{ok,node,check?}` or `{ok:false,node,error}` |
 | GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
-| POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; 503 if the embed model isn't installed |
+| POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; blank pasted-text titles fall back to the first non-empty line; 503 if the embed model isn't installed |
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
 | DELETE | `/api/rag/documents/{id}` | remove a doc + its chunks |
 

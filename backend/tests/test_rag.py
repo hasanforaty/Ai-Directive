@@ -3,9 +3,10 @@
 Hermetic: a deterministic fake embedder replaces the Ollama call, so these run
 without a model or network. (Live end-to-end is verified separately.)"""
 
+from fastapi.testclient import TestClient
 import pytest
 
-from app import config, db, embeddings, rag, tools
+from app import config, db, embeddings, main, rag, tools
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +63,16 @@ def test_ingest_returns_observability_counts(monkeypatch):
     assert res["dims"] == 3
     docs = db.list_rag_documents()
     assert docs[0]["chunks"] == res["chunks"]      # listing reflects ingest
+
+
+def test_rag_endpoint_uses_first_line_as_default_title(monkeypatch):
+    _fake_embedder(monkeypatch)
+    resp = TestClient(main.app).post("/api/rag/documents", json={
+        "text": "\n\nSecret Project Brief\nThe color is cobalt green.",
+    })
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "Secret Project Brief"
+    assert db.list_rag_documents()[0]["title"] == "Secret Project Brief"
 
 
 def test_retrieve_ranks_relevant_chunk_first(monkeypatch):

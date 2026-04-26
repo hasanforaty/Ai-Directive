@@ -93,7 +93,7 @@ export function RagPage() {
           </div>
           <Input
             className="mb-2"
-            placeholder="Title (optional)"
+            placeholder="Title (optional; first line is used if blank)"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />

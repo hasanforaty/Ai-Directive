@@ -56,6 +56,10 @@ Already merged:
 - Shared model picker provider filters: Chat, Council, Group, and Agent pickers
   keep the existing type/route filters and add provider chips with counts plus a
   notice when selected models are hidden by active filters.
+- Grounding citation/title polish: pasted Knowledge documents no longer fall
+  back to `untitled` when the first line can name them, and grounded prompts now
+  discourage standalone References sections while asking for exact retrieved
+  titles/names on exact-field questions.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -132,25 +136,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 4. Grounding Citation And Document Title Polish
-
-Goal: make grounded answers and source chips less confusing.
-
-Scope:
-
-- Let pasted Knowledge documents have an explicit title; avoid repeated
-  `untitled` chips where possible.
-- Decide whether grounded answers should include textual `References: [n]` or
-  rely on source chips, then make the prompt/UI consistent.
-- Improve local-model grounding behavior when citations are requested but the
-  model omits bracket references.
-- Tighten web-grounded answer prompts so title/quote-style questions prefer the
-  exact retrieved source title instead of paraphrasing it.
-- Keep source chips visible for docs/web/error states.
-
-Owner/worktree: grounding UX/backend prompt worktree.
-
-### 5. Automatic Bundled Web Search
+### 4. Automatic Bundled Web Search
 
 Goal: make Web grounding work out of the box for normal installs whenever the
 runtime can start the bundled local search service.
@@ -168,7 +154,7 @@ Scope:
 
 Owner/worktree: web bootstrap + diagnostics worktree.
 
-### 6. Dev Service Health Dashboard
+### 5. Dev Service Health Dashboard
 
 Goal: make the Dev page the single place to see whether every optional or
 required local service is healthy, and how to reach it.
@@ -188,7 +174,7 @@ Scope:
 
 Owner/worktree: dev diagnostics worktree, likely paired with bundled web search.
 
-### 7. Knowledge File Ingestion
+### 6. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -207,7 +193,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 8. API Docs Mechanical Verification
+### 7. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -219,7 +205,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 9. Curated Role/Skill Source Expansion
+### 8. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
@@ -248,6 +234,5 @@ Owner/worktree: role/skill catalog worktree.
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
 the next independent implementation phases in this order: **Chat Memory And
-Advanced Tools UI**, **Grounding Citation And Document Title Polish**, then
-**Automatic Bundled Web Search** plus the **Dev Service Health Dashboard** if web
-grounding remains a high-friction setup step during testing.
+Advanced Tools UI**, **Automatic Bundled Web Search** plus the **Dev Service
+Health Dashboard**, then **Knowledge File Ingestion**.

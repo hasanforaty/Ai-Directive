@@ -311,8 +311,10 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 
 ## grounding.py — grounded chat (retrieve-then-answer)
 `gather(query, use_web, use_docs) -> (context_block, sources)` runs `rag.retrieve`
-and/or `web.search` on the question, folds the hits into a context block the model
-is told to cite by `[n]`, and returns the `sources` for the UI. A provider failure
+and/or `web.search` on the question, folds the hits into a context block the
+model is told to cite inline by `[n]` without appending a separate References
+section, and returns the `sources` for the UI. For exact title/name questions,
+the prompt tells the model to copy the retrieved source field exactly. A provider failure
 degrades to an `error` source (no crash). Used by `/api/chat` for single chat,
 council, and group rounds: when `use_web`/`use_docs` is set, the block is
 prepended to the **model's** copy of the latest user turn (the persisted message
