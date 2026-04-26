@@ -341,6 +341,14 @@ class RagSearchBody(BaseModel):
     k: int | None = None
 
 
+def _default_rag_title(text: str) -> str:
+    for line in text.splitlines():
+        clean = " ".join(line.strip().split())
+        if clean:
+            return clean[:80]
+    return "Pasted document"
+
+
 class ProviderSmokeBody(BaseModel):
     model_id: str
     allow_paid: bool = False
@@ -744,7 +752,7 @@ async def rag_ingest(body: RagIngestBody) -> dict:
     if not text or not text.strip():
         raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
     try:
-        return rag.ingest(title or "untitled", text, source)
+        return rag.ingest(title or _default_rag_title(text), text, source)
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
