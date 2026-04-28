@@ -43,6 +43,12 @@ mutating tools.
 `workspace` (a `Path` or `None`), `approver` (async fn, set by the API),
 `max_steps`, `max_seconds`.
 
+Persisted agent steps include estimated usage for each decision call
+(`usage:{input_tokens_est,output_tokens_est,total_tokens_est,duration_ms,...}`).
+The shared `run_and_collect` helper used by delegation/team mode carries the
+same per-step usage so a parent role step can expose a rolled-up session total.
+These are estimates because the agent loop uses non-stream structured decisions.
+
 ## Skills (`skills.py` + `backend/skills/*/SKILL.md`)
 Agent skills are reviewed, file-backed instruction packs loaded progressively by
 the synthetic `use_skill` action. Built-ins live under `backend/skills/<name>/SKILL.md`;

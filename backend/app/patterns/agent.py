@@ -27,7 +27,7 @@ from jsonschema import ValidationError, validate
 
 from . import base
 from .base import ChatRequest, StreamEvent
-from .. import skills, structured, tools
+from .. import skills, structured, tools, usage
 from ..agents import roles as agent_roles
 
 MAX_STEPS = 12       # hard cap so a confused agent can't loop forever
@@ -45,12 +45,28 @@ async def run_and_collect(req: ChatRequest) -> dict:
     steps: list[dict] = []
     answer_parts: list[str] = []
     cur: dict | None = None
+    model_started_at: float | None = None
+    model_usage_input: dict | None = None
     async for ev in AgentPattern().stream(req):
         d = ev.data or {}
         phase = d.get("phase")
-        if ev.type == "status" and phase == "action" and d.get("action") != "finish":
+        if ev.type == "status" and phase == "thinking":
+            model_started_at = time.perf_counter()
+            model_usage_input = {
+                "goal": req.options.get("goal") if req.options else "",
+                "model_id": req.model_id,
+                "previous_steps": steps,
+                "step": d.get("step"),
+            }
+        elif ev.type == "status" and phase == "action" and d.get("action") != "finish":
             cur = {"action": d.get("action"), "action_input": d.get("action_input"),
                    "thought": ev.text, "status": "running"}
+            if model_usage_input is not None:
+                cur["usage"] = usage.estimated_usage(
+                    model_usage_input,
+                    {"thought": ev.text, "action": d.get("action"), "action_input": d.get("action_input")},
+                    started_at=model_started_at,
+                )
             steps.append(cur)
         elif ev.type == "status" and phase == "observation" and cur is not None:
             res = d.get("result") or {}

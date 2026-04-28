@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, web.py, embeddings.py, rag.py, grounding.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, web.py, embeddings.py, rag.py, grounding.py, usage.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -31,6 +31,10 @@ the payload includes provider-reported `input_tokens`, `output_tokens`, and
 `*_tokens_est` estimate fallback. Chat turns persist the same `usage` object in
 message metadata so history reloads with cost visibility and conversation
 aggregates.
+`usage.py` holds the shared character-to-token estimate and rollup helpers used
+by chat, agent, and workflow surfaces. Agent/workflow rollups are estimates
+because those paths use non-stream structured calls that do not currently expose
+provider token chunks.
 
 Untrusted input on two routes is validated before use: `_validate_ollama_host`
 (on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs

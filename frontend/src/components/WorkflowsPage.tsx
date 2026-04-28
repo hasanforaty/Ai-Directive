@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { cn } from '@/lib/utils'
-import type { Model, RunStep, SavedSchema, ToolSpec, Workflow, WorkflowRun, WorkflowSafety } from '../types'
+import type { Model, RunStep, SavedSchema, ToolSpec, UsageTelemetry, Workflow, WorkflowRun, WorkflowSafety } from '../types'
 import { ScheduleBuilder, describeCron } from './ScheduleBuilder'
 import { SubStepEditor } from './SubStepEditor'
 import { ModelChip } from './ParticipantPicker'
@@ -43,6 +43,21 @@ function runOutputText(entry: RunStep) {
   if (entry.error) return entry.error
   if (entry.output === undefined) return ''
   return typeof entry.output === 'string' ? entry.output : JSON.stringify(entry.output, null, 2)
+}
+
+function UsageBadge({ usage }: { usage?: UsageTelemetry }) {
+  if (!usage) return null
+  const total = usage.total_tokens ?? usage.total_tokens_est
+  const input = usage.input_tokens ?? usage.input_tokens_est
+  const output = usage.output_tokens ?? usage.output_tokens_est
+  return (
+    <span
+      className="rounded-full border border-border bg-secondary/70 px-2 py-0.5 text-[11px] text-muted-foreground"
+      title={usage.estimated ? 'Estimated model-token usage.' : 'Provider-reported token usage.'}
+    >
+      {usage.estimated ? '~' : ''}{total} tokens · in {input} / out {output}
+    </span>
+  )
 }
 
 type BuilderField = { name: string; type: string; required: boolean }
@@ -622,6 +637,7 @@ export function WorkflowsPage() {
                     <RunStatusIcon status={lastRun?.status ?? 'running'} />
                     {lastRun?.status ?? 'starting'}
                   </span>
+                  <UsageBadge usage={lastRun?.usage} />
                 </div>
                 {lastRun?.error && lastRun.status !== 'cancelled' && (
                   <div className="mb-3 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
@@ -648,6 +664,7 @@ export function WorkflowsPage() {
                           <span className={cn('rounded-full border px-2 py-0.5 text-[11px] capitalize', runStatusTone(state))}>
                             {state === 'running' ? `running · ${timing}` : state === 'pending' ? 'pending' : `${state}${timing ? ` · ${timing}` : ''}`}
                           </span>
+                          <UsageBadge usage={entry?.usage} />
                         </div>
                         {entry && output && (
                           <details open={Boolean(entry.error)} className="mt-3 rounded-md border border-border bg-secondary/40">
@@ -682,6 +699,7 @@ export function WorkflowsPage() {
                         {r.finished_at && r.started_at ? ` · ${Math.round(r.finished_at - r.started_at)}s` : ''}
                         {r.error ? ` · ${r.error}` : ''}
                       </span>
+                      <UsageBadge usage={r.usage} />
                     </button>
                     <button aria-label="Delete run" className="shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 group-hover:opacity-100" onClick={() => deleteRunRow(r.id)}>
                       <X className="size-3.5" />

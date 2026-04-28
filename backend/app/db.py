@@ -15,6 +15,7 @@ import time
 from contextlib import contextmanager
 from typing import Iterator
 
+from . import usage
 from .config import DB_PATH
 
 
@@ -681,13 +682,25 @@ def finish_run(run_id: int, status: str, log: list[dict], error: str | None = No
         )
 
 
+def _usage_from_log(log: list[dict]) -> dict | None:
+    return usage.rollup([entry.get("usage") for entry in log if isinstance(entry, dict) and entry.get("usage")])
+
+
 def list_runs(wid: int, limit: int = 20) -> list[dict]:
     with _cursor() as cur:
         rows = cur.execute(
-            "SELECT id, status, error, started_at, finished_at FROM workflow_runs "
+            "SELECT id, status, error, started_at, finished_at, log FROM workflow_runs "
             "WHERE workflow_id = ? ORDER BY id DESC LIMIT ?", (wid, limit),
         ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        log = json.loads(d.pop("log")) if d.get("log") else []
+        run_usage = _usage_from_log(log)
+        if run_usage:
+            d["usage"] = run_usage
+        out.append(d)
+    return out
 
 
 def delete_run(run_id: int) -> None:
@@ -702,6 +715,9 @@ def get_run(run_id: int) -> dict | None:
         return None
     d = dict(row)
     d["log"] = json.loads(d["log"]) if d.get("log") else []
+    run_usage = _usage_from_log(d["log"])
+    if run_usage:
+        d["usage"] = run_usage
     return d
 
 
@@ -749,10 +765,18 @@ def finish_agent_session(sid: int, status: str, steps: list[dict],
 def list_agent_sessions(limit: int = 30) -> list[dict]:
     with _cursor() as cur:
         rows = cur.execute(
-            "SELECT id, goal, model_id, mode, status, error, started_at, finished_at "
+            "SELECT id, goal, model_id, mode, status, error, started_at, finished_at, steps "
             "FROM agent_sessions ORDER BY id DESC LIMIT ?", (limit,),
         ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        steps = json.loads(d.pop("steps")) if d.get("steps") else []
+        session_usage = _usage_from_log(steps)
+        if session_usage:
+            d["usage"] = session_usage
+        out.append(d)
+    return out
 
 
 def get_agent_session(sid: int) -> dict | None:
@@ -762,6 +786,9 @@ def get_agent_session(sid: int) -> dict | None:
         return None
     d = dict(row)
     d["steps"] = json.loads(d["steps"]) if d.get("steps") else []
+    session_usage = _usage_from_log(d["steps"])
+    if session_usage:
+        d["usage"] = session_usage
     return d
 
 

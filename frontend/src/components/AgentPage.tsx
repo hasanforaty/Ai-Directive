@@ -15,7 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '../api'
-import type { AgentSession, AgentStep, Model, ToolSpec } from '../types'
+import type { AgentSession, AgentStep, Model, ToolSpec, UsageTelemetry } from '../types'
 import { ModelSelector } from './ModelSelector'
 import { PathPicker } from './PathPicker'
 
@@ -61,6 +61,22 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+function UsageBadge({ usage }: { usage?: UsageTelemetry }) {
+  if (!usage) return null
+  const total = usage.total_tokens ?? usage.total_tokens_est
+  const input = usage.input_tokens ?? usage.input_tokens_est
+  const output = usage.output_tokens ?? usage.output_tokens_est
+  return (
+    <Badge
+      variant="outline"
+      className="border-border bg-secondary/70 text-muted-foreground"
+      title={usage.estimated ? 'Estimated token usage.' : 'Provider-reported token usage.'}
+    >
+      {usage.estimated ? '~' : ''}{total} tokens · in {input} / out {output}
+    </Badge>
+  )
+}
+
 function StepRow({ s, isLast }: { s: AgentStep; isLast: boolean }) {
   const obs = s.observation as Record<string, unknown> | undefined
   const isErr = s.status === 'error'
@@ -85,7 +101,10 @@ function StepRow({ s, isLast }: { s: AgentStep; isLast: boolean }) {
               {formatJson(s.action_input)}
             </pre>
           </div>
-          <StatusBadge status={s.status} />
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <StatusBadge status={s.status} />
+            <UsageBadge usage={s.usage} />
+          </div>
         </div>
 
         {s.thought && (
@@ -419,6 +438,7 @@ export function AgentPage() {
                   <h2 className="text-base font-semibold">{short(current.model_id)}</h2>
                   <Badge variant="secondary">{current.mode}</Badge>
                   <StatusBadge status={current.status} />
+                  <UsageBadge usage={current.usage} />
                 </div>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{current.goal}</p>
               </div>

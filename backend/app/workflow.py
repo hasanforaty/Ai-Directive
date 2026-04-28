@@ -20,7 +20,7 @@ from pathlib import Path
 
 from jsonschema import validate
 
-from . import config, model_runtime, sandbox, structured, tools
+from . import config, model_runtime, sandbox, structured, tools, usage
 
 CODE_TIMEOUT = 30  # seconds a code step may run
 
@@ -237,6 +237,24 @@ def _is_ai_generated_code_step(step: dict, cfg: dict) -> bool:
     return step.get("type") == "code" and cfg.get("generated_by") == "ai_planner"
 
 
+def _model_usage_input(step: dict, data) -> dict | None:
+    stype = step.get("type")
+    cfg = step.get("config") or {}
+    if stype in {"ai", "council", "loop"}:
+        return {
+            "type": stype,
+            "config": {k: v for k, v in cfg.items() if k != "source"},
+            "schema": step.get("output_schema"),
+            "input": data,
+        }
+    if stype == "map":
+        sub = cfg.get("step") or {}
+        sub_input = _model_usage_input(sub, data)
+        if sub_input is not None:
+            return {"type": "map", "over": cfg.get("over"), "sub_step": sub_input, "input": data}
+    return None
+
+
 async def run_step(step: dict, data, *, allow_host_generated_code: bool = False) -> dict:
     cfg = step.get("config") or {}
     schema = step.get("output_schema")
@@ -304,6 +322,7 @@ async def run_workflow(workflow: dict, on_progress=None, *, allow_host_generated
         }
         log.append(entry)
         await emit()
+        usage_input = _model_usage_input(step, data)
         try:
             data = await run_step(step, data, allow_host_generated_code=allow_host_generated_code)
             entry["output"] = data
@@ -312,6 +331,12 @@ async def run_workflow(workflow: dict, on_progress=None, *, allow_host_generated
             entry["error"] = str(exc)
             entry["status"] = "error"
         entry["duration"] = round(time.time() - entry["started_at"], 2)
+        if entry["status"] == "done" and usage_input is not None:
+            entry["usage"] = usage.estimated_usage(
+                usage_input,
+                {"output": entry.get("output")},
+                duration_ms=round(entry["duration"] * 1000),
+            )
         await emit()
         if entry["status"] == "error":
             return "error", log

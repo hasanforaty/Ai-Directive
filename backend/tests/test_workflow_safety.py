@@ -12,6 +12,30 @@ def _disable_code_sandbox(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_workflow_rolls_up_estimated_model_usage(monkeypatch):
+    async def fake_complete_json(*_args, **_kwargs):
+        return {"ok": True}
+
+    monkeypatch.setattr(workflow.structured, "complete_json", fake_complete_json)
+    wf = {
+        "steps": [
+            {
+                "type": "ai",
+                "label": "decide",
+                "config": {"model_id": "ollama/dummy", "instruction": "Return ok."},
+                "output_schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+            },
+        ],
+    }
+
+    status, log = await workflow.run_workflow(wf)
+
+    assert status == "ok"
+    assert log[0]["usage"]["total_tokens_est"] > 0
+    assert log[0]["usage"]["usage_source"] == "estimate"
+
+
+@pytest.mark.asyncio
 async def test_ai_generated_code_blocks_host_fallback(monkeypatch):
     _disable_code_sandbox(monkeypatch)
 

@@ -55,7 +55,9 @@ GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
   same room transcript snapshot. Same-round replies are not visible to other
   participants until the round is persisted and included as memory on the next
   user turn. `options={participants, transcript}`.
-- **agent.py** — the ReAct loop (reason → act → observe). Big enough to have its
+- **agent.py** — the ReAct loop (reason → act → observe). `run_and_collect`
+  attaches estimated usage to collected sub-agent steps so delegation/team runs
+  can roll token summaries up into the parent session. Big enough to have its
   own doc: [agent.md](agent.md).
 - **team.py** — multi-agent Phase B: a role pipeline (planner → coder ↔ reviewer
   → tester) over one shared workspace. Each member is an `AgentPattern` sub-loop
