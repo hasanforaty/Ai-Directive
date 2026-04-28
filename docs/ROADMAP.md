@@ -66,6 +66,10 @@ Already merged:
 - Agent/workflow usage rollups: agent steps, delegated/team sub-steps, and
   model-bearing workflow steps persist estimated usage in existing JSON logs;
   API responses and UI detail/history views expose run-level summaries.
+- Automatic bundled web search: Docker compose starts SearXNG with the app and
+  uses the internal service URL by default; `./dev.sh` starts the same service
+  for local hot-reload dev when Docker is available and exports the localhost
+  URL for the backend process.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -130,25 +134,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 3. Automatic Bundled Web Search
-
-Goal: make Web grounding work out of the box for normal installs whenever the
-runtime can start the bundled local search service.
-
-Scope:
-
-- Start/configure bundled SearXNG automatically for Docker/full-app installs.
-- For local `./dev.sh`, either start the search profile when Docker is available
-  or show a one-click/one-command Dev action.
-- Set the correct backend `AIDIR_SEARXNG_URL` automatically for in-compose vs
-  host-dev modes.
-- Build on Dev service-health diagnostics when auto-start is unavailable or the
-  service is unhealthy.
-- Keep web access local-first and self-hosted by default.
-
-Owner/worktree: web bootstrap + diagnostics worktree.
-
-### 4. Knowledge File Ingestion
+### 3. Knowledge File Ingestion
 
 Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
 not only attach them to one chat turn.
@@ -167,7 +153,7 @@ Scope:
 Owner/worktree: RAG ingestion worktree after citation polish, unless manual
 testing shows file-based Knowledge is blocking.
 
-### 5. API Docs Mechanical Verification
+### 4. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -179,7 +165,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 6. Curated Role/Skill Source Expansion
+### 5. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.

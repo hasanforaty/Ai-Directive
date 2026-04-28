@@ -2,6 +2,7 @@
 #
 #   app    -> FastAPI serving the API + the built React UI (http://localhost:8080)
 #   ollama -> the local model runtime (bundled; data persisted in a volume)
+#   searxng -> local web search for grounded answers
 #
 # Cloud keys (optional): put them in a .env file next to this one, e.g.
 #   OPENAI_API_KEY=sk-...   ANTHROPIC_API_KEY=...   GEMINI_API_KEY=...
@@ -35,13 +36,14 @@ services:
       - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
       - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
       - LANGFUSE_HOST=${LANGFUSE_HOST:-http://langfuse:3000}
-      # Web search (optional). Empty → the web_search tool reports "not
-      # configured". With the `search` profile (below), SearXNG is reachable here.
-      - AIDIR_SEARXNG_URL=${AIDIR_SEARXNG_URL:-}
+      # Web search is bundled through the local SearXNG service below. Override
+      # this only if you want to point at another self-hosted instance.
+      - AIDIR_SEARXNG_URL=${AIDIR_SEARXNG_URL:-http://searxng:8080}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # lets app reach a host Ollama
     depends_on:
       - ollama
+      - searxng
     volumes:
       - app_data:/app/backend/data            # persist conversations + library
       - ./imports:/imports:ro                 # drop .gguf files here to import them
@@ -106,15 +108,13 @@ services:
       - langfuse_db:/var/lib/postgresql/data
     restart: unless-stopped
 
-  # --- Optional: web search (SearXNG) ---------------------------------------
-  # OFF unless requested:  docker compose --profile search up
+  # --- Local web search (SearXNG) ------------------------------------------
   # A self-hosted metasearch engine — no third-party API key, the query is all
   # that leaves your machine. The mounted settings.yml enables the JSON format
-  # the app needs. Then set AIDIR_SEARXNG_URL=http://searxng:8080 (in-compose)
-  # or http://localhost:8888 (local dev) so web_search can reach it.
+  # the app needs. The app reaches it at http://searxng:8080 in compose; local
+  # dev reaches it through the published http://localhost:8888 port.
   searxng:
     image: searxng/searxng:latest
-    profiles: ["search"]
     ports:
       - "8888:8080"
     volumes:

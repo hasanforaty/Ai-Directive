@@ -60,7 +60,8 @@ SQLite (conversations, messages, workflows, runs, agent sessions, model library)
 - Python 3.11+ with [uv](https://docs.astral.sh/uv/)
 - Node 20+
 - (Optional) [Ollama](https://ollama.com) for free local models
-- (Optional) Docker — required only for the agent's build/run sandbox
+- (Optional) Docker — used for bundled SearXNG web search and required for the
+  agent's build/run sandbox
 - (Optional) API keys for OpenAI / Anthropic / Gemini
 
 ## Quick start
@@ -70,6 +71,9 @@ SQLite (conversations, messages, workflows, runs, agent sessions, model library)
 ```bash
 docker compose up            # then open http://localhost:8080
 ```
+
+Starts the app, Ollama, and bundled SearXNG web search. Override
+`AIDIR_SEARXNG_URL` only if you want a different self-hosted search instance.
 
 - Cloud keys (optional): create a `.env` next to `docker-compose.yml` with
   `OPENAI_API_KEY=…`, `ANTHROPIC_API_KEY=…`, `GEMINI_API_KEY=…`.
@@ -95,7 +99,7 @@ docker compose up            # then open http://localhost:8080
 cp backend/.env.example backend/.env   # then add cloud keys / Ollama host
 
 # 3. run both servers
-./dev.sh                                # backend :8000 + frontend :5173
+./dev.sh                                # SearXNG if Docker is available, backend :8000 + frontend :5173
 ```
 
 Dependencies are lockfile-managed, so there's nothing to install by hand. For
@@ -104,6 +108,8 @@ updating deps and optional services, see [docs/MAINTENANCE.md](docs/MAINTENANCE.
 Or run them separately:
 
 ```bash
+docker compose up -d searxng            # optional, enables Web grounding at http://localhost:8888
+export AIDIR_SEARXNG_URL=http://localhost:8888
 cd backend  && uv run uvicorn app.main:app --port 8000 --reload
 cd frontend && npm run dev
 ```
