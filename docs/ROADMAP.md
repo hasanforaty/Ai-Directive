@@ -70,6 +70,10 @@ Already merged:
   uses the internal service URL by default; `./dev.sh` starts the same service
   for local hot-reload dev when Docker is available and exports the localhost
   URL for the backend process.
+- Knowledge file ingestion: the Knowledge page accepts persistent uploaded
+  files in text-like formats plus PDF/DOCX/XLSX, reusing the chat attachment
+  extraction path, preserving filename/source metadata, and covering unsupported
+  files with backend tests.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -134,26 +138,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 3. Knowledge File Ingestion
-
-Goal: let users add PDFs and local files to the persistent Knowledge/RAG corpus,
-not only attach them to one chat turn.
-
-Scope:
-
-- Add Knowledge-page file upload for PDF, DOCX, XLSX, Markdown, plain text, and
-  other safe text-like files.
-- Reuse or centralize the existing chat-attachment extractors so extraction
-  behavior is consistent across Chat and Knowledge.
-- Store useful titles/source metadata for uploaded files, show ingestion
-  progress/errors, and make citations use human-readable document names.
-- Add backend and UI coverage for unsupported files, empty extraction, oversized
-  files, and successful retrieval from uploaded PDFs/files.
-
-Owner/worktree: RAG ingestion worktree after citation polish, unless manual
-testing shows file-based Knowledge is blocking.
-
-### 4. API Docs Mechanical Verification
+### 3. API Docs Mechanical Verification
 
 Goal: make endpoint docs mechanically checkable.
 
@@ -165,7 +150,7 @@ Scope:
 
 Owner/worktree: docs/backend test worktree.
 
-### 5. Curated Role/Skill Source Expansion
+### 4. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.

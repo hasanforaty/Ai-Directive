@@ -86,6 +86,13 @@ export const api = {
     }))
   },
 
+  async ragIngestFile(file: File, title?: string): Promise<RagIngestResult> {
+    const body = new FormData()
+    body.append('file', file)
+    if (title?.trim()) body.append('title', title.trim())
+    return json<RagIngestResult>(await fetch('/api/rag/files', { method: 'POST', body }))
+  },
+
   async ragSearch(query: string, k?: number): Promise<RagHit[]> {
     return (await json<{ results: RagHit[] }>(await fetch('/api/rag/search', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, k }),

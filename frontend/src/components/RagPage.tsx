@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, FileText, Link2, Loader2, Plus, Search, Trash2 } from 'lucide-react'
+import { BookOpen, FileText, Link2, Loader2, Paperclip, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
 import type { RagDocument, RagHit } from '../types'
@@ -16,10 +16,11 @@ import { Textarea } from '@/components/ui/textarea'
  */
 export function RagPage() {
   const [docs, setDocs] = useState<RagDocument[]>([])
-  const [mode, setMode] = useState<'text' | 'url'>('text')
+  const [mode, setMode] = useState<'text' | 'url' | 'file'>('text')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
   const [url, setUrl] = useState('')
+  const [file, setFile] = useState<File | null>(null)
   const [ingesting, setIngesting] = useState(false)
 
   const [query, setQuery] = useState('')
@@ -32,14 +33,17 @@ export function RagPage() {
   useEffect(() => { void refresh() }, [])
 
   async function ingest() {
+    if (mode === 'file' && !file) return
     const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined }
                                 : { text: text.trim(), title: title.trim() || undefined }
     if ((mode === 'url' && !body.url) || (mode === 'text' && !body.text)) return
     setIngesting(true)
     try {
-      const r = await api.ragIngest(body)
+      const r = mode === 'file'
+        ? await api.ragIngestFile(file as File, title.trim() || undefined)
+        : await api.ragIngest(body)
       toast.success(`Ingested “${r.title}” — ${r.chunks} chunk${r.chunks === 1 ? '' : 's'}`)
-      setText(''); setUrl(''); setTitle('')
+      setText(''); setUrl(''); setTitle(''); setFile(null)
       await refresh()
     } catch (e) {
       toast.error((e as Error).message)
@@ -78,7 +82,7 @@ export function RagPage() {
             <h2 className="text-base font-semibold">Add a document</h2>
           </div>
           <div className="mb-3 flex gap-1">
-            {(['text', 'url'] as const).map((m) => (
+            {(['text', 'file', 'url'] as const).map((m) => (
               <Button
                 key={m}
                 size="sm"
@@ -86,8 +90,8 @@ export function RagPage() {
                 onClick={() => setMode(m)}
                 className="gap-1.5"
               >
-                {m === 'text' ? <FileText className="size-3.5" /> : <Link2 className="size-3.5" />}
-                {m === 'text' ? 'Paste text' : 'From URL'}
+                {m === 'text' ? <FileText className="size-3.5" /> : m === 'file' ? <Paperclip className="size-3.5" /> : <Link2 className="size-3.5" />}
+                {m === 'text' ? 'Paste text' : m === 'file' ? 'Upload file' : 'From URL'}
               </Button>
             ))}
           </div>
@@ -104,6 +108,18 @@ export function RagPage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
+          ) : mode === 'file' ? (
+            <label className="mb-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/30 p-5 text-center text-sm text-muted-foreground hover:bg-secondary/50">
+              <Paperclip className="size-5 text-primary" />
+              <span className="font-medium text-foreground">{file ? file.name : 'Choose a PDF, DOCX, XLSX, Markdown, CSV, or text file'}</span>
+              {file && <span>{Math.ceil(file.size / 1024)} KB</span>}
+              <input
+                type="file"
+                className="sr-only"
+                accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.sh,.sql,.log,.ini,.toml,text/*"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
           ) : (
             <Input
               className="mb-3"
@@ -112,7 +128,7 @@ export function RagPage() {
               onChange={(e) => setUrl(e.target.value)}
             />
           )}
-          <Button onClick={() => void ingest()} disabled={ingesting} className="gap-1.5">
+          <Button onClick={() => void ingest()} disabled={ingesting || (mode === 'file' && !file)} className="gap-1.5">
             {ingesting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             {ingesting ? 'Ingesting…' : 'Ingest'}
           </Button>

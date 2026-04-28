@@ -68,8 +68,10 @@ requests before sending prompts to the node, and can probe a node with
 latency / model count plus a safe audit event.
 Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
-message parts. Deleting a conversation removes its now-unreferenced attachment
-files, and startup removes old orphaned uploads after
+message parts. The Knowledge file-upload endpoint reuses the same local-file
+text extraction helper so persistent RAG ingestion and one-turn chat attachments
+behave consistently. Deleting a conversation removes its now-unreferenced
+attachment files, and startup removes old orphaned uploads after
 `CHAT_ATTACHMENT_RETENTION_DAYS`.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
@@ -309,7 +311,9 @@ datastore — fine for local single-user scale), returning
 `[{doc_id, title, source, ordinal, text, score}]` so answers can cite the source.
 Scale path (documented, isolated to this module): swap cosine for `sqlite-vec`
 KNN and add lexical/BM25 for hybrid search. Exposed as the read-only `rag_search`
-tool and the `/api/rag/*` endpoints; URL ingest reuses `web.fetch` (SSRF-safe).
+tool and the `/api/rag/*` endpoints; URL ingest reuses `web.fetch` (SSRF-safe),
+and file ingest accepts multipart uploads for text-like files, PDF, DOCX, and
+XLSX using the shared extraction helper.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
