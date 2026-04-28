@@ -75,6 +75,31 @@ def test_rag_endpoint_uses_first_line_as_default_title(monkeypatch):
     assert db.list_rag_documents()[0]["title"] == "Secret Project Brief"
 
 
+def test_rag_file_upload_ingests_text_file_with_filename_title(monkeypatch):
+    _fake_embedder(monkeypatch)
+    resp = TestClient(main.app).post(
+        "/api/rag/files",
+        files={"file": ("project-notes.md", b"The cat project uses cobalt green.", "text/markdown")},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "project-notes"
+    docs = db.list_rag_documents()
+    assert docs[0]["source"] == "project-notes.md"
+    hits = TestClient(main.app).post("/api/rag/search", json={"query": "cat", "k": 1})
+    assert hits.status_code == 200
+    assert hits.json()["results"][0]["title"] == "project-notes"
+
+
+def test_rag_file_upload_rejects_unsupported_binary(monkeypatch):
+    _fake_embedder(monkeypatch)
+    resp = TestClient(main.app).post(
+        "/api/rag/files",
+        files={"file": ("blob.bin", b"\x00\x01\x02\x03" * 100, "application/octet-stream")},
+    )
+    assert resp.status_code == 400
+    assert "not extractable" in resp.json()["detail"]
+
+
 def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     _fake_embedder(monkeypatch)
     rag.ingest("Cats", "The cat sat on the mat.", source="a")

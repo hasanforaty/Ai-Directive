@@ -23,6 +23,7 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -31,7 +32,7 @@ from urllib.parse import urlparse
 
 import httpx
 import psutil
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -864,6 +865,36 @@ async def rag_ingest(body: RagIngestBody) -> dict:
         return rag.ingest(title or _default_rag_title(text), text, source)
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/api/rag/files")
+async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form(None)) -> dict:
+    """Ingest an uploaded local file into the persistent Knowledge/RAG corpus."""
+    from . import rag, embeddings
+
+    name = Path(file.filename or "document").name
+    data = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(413, "file too large")
+
+    suffix = Path(name).suffix[:16]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(data)
+        tmp_path = Path(tmp.name)
+    try:
+        text = _text_from_local_file(tmp_path, content_type=file.content_type or "", size=len(data))
+        if text is None:
+            raise HTTPException(400, "file type is not extractable as text")
+        if not text.strip():
+            raise HTTPException(400, "nothing to ingest (empty extracted text)")
+        doc_title = (title or "").strip() or Path(name).stem or _default_rag_title(text)
+        return rag.ingest(doc_title, text, source=name)
+    except embeddings.EmbeddingError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 @app.post("/api/rag/search")
@@ -2054,12 +2085,20 @@ def _cleanup_orphaned_chat_attachments(now: float | None = None) -> None:
 
 
 def _text_from_attachment(meta: dict) -> str | None:
-    p = Path(meta["path"])
-    ctype = (meta.get("type") or "").lower()
+    return _text_from_local_file(
+        Path(meta["path"]),
+        content_type=meta.get("type") or "",
+        size=int(meta.get("size") or 0),
+    )
+
+
+def _text_from_local_file(path: Path, *, content_type: str = "", size: int = 0) -> str | None:
+    p = Path(path)
+    ctype = content_type.lower()
     extracted = _extract_rich_attachment(p)
     if extracted:
         return _truncate_attachment_text(extracted)
-    if not (ctype.startswith("text/") or p.suffix.lower() in TEXT_EXTS or meta.get("size", 0) <= 256 * 1024):
+    if not (ctype.startswith("text/") or p.suffix.lower() in TEXT_EXTS or size <= 256 * 1024):
         return None
     raw = p.read_bytes()[: MAX_TEXT_ATTACHMENT_CHARS * 4]
     try:
