@@ -117,6 +117,7 @@ def test_skill_catalog_lists_reviewed_entries():
     entries = skill_catalog.list_entries()
     keys = {e["key"] for e in entries}
     assert {"security_review", "frontend_ui_review", "test_writer"} <= keys
+    assert {"api_contract_review", "provider_route_audit", "rag_ingestion_review", "bug_repro"} <= keys
     assert all(e["source_url"].startswith("https://github.com/") for e in entries)
 
 
