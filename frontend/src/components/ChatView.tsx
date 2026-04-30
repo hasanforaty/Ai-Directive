@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DragEvent, KeyboardEvent } from 'react'
+import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   AlertTriangle, BookOpen, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
   MessagesSquare, Paperclip, SendHorizontal, Users, X,
@@ -18,6 +18,10 @@ interface Props {
   streaming: boolean
   canSend: boolean
   onSend: (text: string, attachments?: ChatAttachment[]) => void
+  toolsControl?: ReactNode
+  queuedMessage?: { content: string; attachments: ChatAttachment[] } | null
+  onUpdateQueuedMessage?: (content: string) => void
+  onCancelQueuedMessage?: () => void
 }
 
 type AttachmentDraft = ChatAttachment & { file: File }
@@ -261,7 +265,16 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
   )
 }
 
-export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
+export function ChatView({
+  conversation,
+  streaming,
+  canSend,
+  onSend,
+  toolsControl,
+  queuedMessage,
+  onUpdateQueuedMessage,
+  onCancelQueuedMessage,
+}: Props) {
   const [input, setInput] = useState('')
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([])
   const [dragDepth, setDragDepth] = useState(0)
@@ -333,7 +346,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
 
   function submit() {
     const text = input.trim()
-    if (!text || !canSend || streaming) return
+    if (!text || !canSend) return
     if (waitingOnAttachments) return
     const sentAttachments = attachments.map(({ file: _file, ...attachment }) => attachment)
     onSend(text, sentAttachments)
@@ -483,12 +496,40 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
             {attachmentError}
           </div>
         )}
+        {queuedMessage && (
+          <div className="mb-3 rounded-lg border border-primary/40 bg-primary/10 p-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="text-xs font-medium text-primary">Queued next</div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onCancelQueuedMessage}
+                aria-label="Cancel queued message"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+            <Textarea
+              value={queuedMessage.content}
+              onChange={(e) => onUpdateQueuedMessage?.(e.target.value)}
+              rows={2}
+              aria-label="Queued message"
+              className="max-h-36 min-h-10 resize-none bg-background/70"
+            />
+            {queuedMessage.attachments.length > 0 && (
+              <div className="mt-2 text-xs text-muted-foreground">
+                {queuedMessage.attachments.length} attachment{queuedMessage.attachments.length === 1 ? '' : 's'} queued
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex items-end gap-2.5">
           <Button
             type="button"
             variant="outline"
             onClick={() => fileInputRef.current?.click()}
-            disabled={streaming}
+            disabled={!canSend}
             aria-label="Attach files"
             title="Attach files"
             size="lg"
@@ -506,6 +547,7 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
             rows={2}
             className="max-h-48 min-h-11 flex-1 resize-none"
           />
+          {toolsControl}
           <Button
             type="button"
             variant="outline"
@@ -520,13 +562,13 @@ export function ChatView({ conversation, streaming, canSend, onSend }: Props) {
           </Button>
           <Button
             onClick={submit}
-            disabled={!canSend || streaming || !input.trim() || waitingOnAttachments}
+            disabled={!canSend || !input.trim() || waitingOnAttachments}
             aria-busy={streaming}
             size="lg"
             className="gap-2"
           >
             <SendHorizontal className="size-4" />
-            {streaming ? 'Sending…' : 'Send'}
+            {streaming ? 'Queue' : 'Send'}
           </Button>
         </div>
       </div>

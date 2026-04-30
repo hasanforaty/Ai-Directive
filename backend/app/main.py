@@ -264,6 +264,11 @@ class ChatBody(BaseModel):
     # grounding: retrieve from your docs / the web before answering (single+council+group).
     use_web: bool = False
     use_docs: bool = False
+    # context sent to the model: "auto" keeps the rolling summary behavior,
+    # "last_n" sends only the last memory_turns messages, and "off" sends only
+    # the current user turn.
+    memory_mode: str = "auto"
+    memory_turns: int = context.DEFAULT_MEMORY_TURNS
 
 
 class CompleteBody(BaseModel):
@@ -2273,13 +2278,18 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     if body.pattern_id == "group_chat" and body.participants:
         # A speaker-labeled transcript (incl. the new user message) for the room.
         convo = db.get_conversation(body.conversation_id)
+        transcript_rows = context.select_rows_for_memory(
+            convo["messages"],
+            body.memory_mode,
+            body.memory_turns,
+        )
         transcript = [
             {
                 "speaker": "User" if m["role"] == "user"
                 else (m.get("model_id") or "assistant").split("/")[-1].split(":")[0],
-                "content": grounded_content if m["role"] == "user" and i == len(convo["messages"]) - 1 else m["content"],
+                "content": grounded_content if m["role"] == "user" and m["id"] == convo["messages"][-1]["id"] else m["content"],
             }
-            for i, m in enumerate(convo["messages"])
+            for m in transcript_rows
         ]
         req = ChatRequest(
             messages=[],
@@ -2289,14 +2299,25 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     elif body.pattern_id == "council" and body.members:
         # Council budgets to its most-constrained member so it fits every model.
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
-        history = await context.build(body.conversation_id, body.judge or body.model_id, window=win)
+        history = await context.build(
+            body.conversation_id,
+            body.judge or body.model_id,
+            window=win,
+            memory_mode=body.memory_mode,
+            memory_turns=body.memory_turns,
+        )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         history = _apply_response_profile(history)
         req = ChatRequest(messages=history, model_id=body.model_id,
                           options={"members": body.members, "judge": body.judge})
     else:
-        history = await context.build(body.conversation_id, body.model_id)
+        history = await context.build(
+            body.conversation_id,
+            body.model_id,
+            memory_mode=body.memory_mode,
+            memory_turns=body.memory_turns,
+        )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         history = _apply_response_profile(history)

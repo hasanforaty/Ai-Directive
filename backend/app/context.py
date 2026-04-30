@@ -22,6 +22,33 @@ SUMMARY_SYSTEM = (
     "conversation coherent. Be terse, omit pleasantries, output only the summary."
 )
 SUMMARY_RESERVE = 400  # tokens kept for the summary block when trimming
+MEMORY_MODES = {"auto", "last_n", "off"}
+DEFAULT_MEMORY_TURNS = 24
+MIN_MEMORY_TURNS = 1
+MAX_MEMORY_TURNS = 200
+
+
+def normalize_memory_mode(mode: str | None) -> str:
+    mode = (mode or "auto").strip().lower()
+    return mode if mode in MEMORY_MODES else "auto"
+
+
+def clamp_memory_turns(turns: int | None) -> int:
+    try:
+        value = int(turns if turns is not None else DEFAULT_MEMORY_TURNS)
+    except Exception:
+        value = DEFAULT_MEMORY_TURNS
+    return min(MAX_MEMORY_TURNS, max(MIN_MEMORY_TURNS, value))
+
+
+def select_rows_for_memory(rows: list[dict], memory_mode: str | None, memory_turns: int | None) -> list[dict]:
+    """Apply user-facing memory controls to raw stored message rows."""
+    mode = normalize_memory_mode(memory_mode)
+    if mode == "off":
+        return rows[-1:] if rows else []
+    if mode == "last_n":
+        return rows[-clamp_memory_turns(memory_turns):]
+    return rows
 
 
 def _lite_model(model_id: str) -> str:
@@ -70,13 +97,22 @@ async def _summarize(model_id: str, prev_summary: str | None, new_msgs: list[dic
         return prev_summary or ""  # keep the old summary rather than lose context
 
 
-async def build(cid: int, model_id: str, window: int | None = None) -> list[dict]:
+async def build(
+    cid: int,
+    model_id: str,
+    window: int | None = None,
+    memory_mode: str | None = "auto",
+    memory_turns: int | None = DEFAULT_MEMORY_TURNS,
+) -> list[dict]:
     """The message list to send for this conversation, fit to the model's window.
 
     `model_id` drives token counting + summarization; pass `window` to override
     (e.g. council budgets to its most-constrained member).
     """
     rows = db.get_messages_with_ids(cid)
+    mode = normalize_memory_mode(memory_mode)
+    if mode != "auto":
+        rows = select_rows_for_memory(rows, mode, memory_turns)
     plain = [{"role": r["role"], "content": r["content"]} for r in rows]
     if not plain:
         return plain
@@ -86,6 +122,17 @@ async def build(cid: int, model_id: str, window: int | None = None) -> list[dict
 
     if _count(model_id, plain) <= budget:
         return plain  # whole history fits
+
+    if mode != "auto":
+        keep: list[dict] = []
+        used = 0
+        for msg in reversed(plain):
+            t = _count(model_id, [msg])
+            if keep and used + t > budget:
+                break
+            keep.insert(0, msg)
+            used += t
+        return keep
 
     # Keep the newest messages that fit (leaving room for a summary block).
     keep: list[dict] = []

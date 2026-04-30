@@ -507,6 +507,8 @@ export const api = {
       attachments?: string[]
       use_web?: boolean
       use_docs?: boolean
+      memory_mode?: 'auto' | 'last_n' | 'off'
+      memory_turns?: number
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

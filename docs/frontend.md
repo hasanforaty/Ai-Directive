@@ -33,11 +33,14 @@ in `index.css`.
   (`chat→single_chat`, `council→council`, `group→group_chat`); each page keeps
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
-  Chat/Council/Group share a compact **Tools** popover for Docs/Web grounding
-  (`useDocs`/`useWeb`) passed to `streamChat` as `use_docs`/`use_web`; the
-  `status {phase:"sources"}` event is captured onto the assistant message's
+  Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
+  grounding (`useDocs`/`useWeb`) and chat memory controls (`memoryMode` /
+  `memoryTurns`) passed to `streamChat` as `use_docs`/`use_web` and
+  `memory_mode`/`memory_turns`; memory preferences are stored in `localStorage`.
+  The `status {phase:"sources"}` event is captured onto the assistant message's
   `sources` for the `SourcesStrip` (or onto every Group participant reply for
-  that room round).
+  that room round). While a turn is streaming, a new composer submission becomes
+  a single editable queued message that auto-sends after the current turn.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),
   MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
@@ -69,7 +72,7 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/dev/settings) |
-| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into Group room rounds with every speaker visible by default plus an optional Compare view, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, exports the conversation to Markdown, and renders source chips plus usage chips (provider exact when available, estimate otherwise) under assistant answers plus a compact conversation usage aggregate |
+| `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into Group room rounds with every speaker visible by default plus an optional Compare view, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, renders the composer Tools control, lets users queue/edit/cancel the next message while a response streams, exports the conversation to Markdown, and renders source chips plus usage chips (provider exact when available, estimate otherwise) under assistant answers plus a compact conversation usage aggregate |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ModelSelector` | reusable searchable grouped model picker for chat contexts: clipped popover trigger, Local/Cloud filter chips, route filters (Any route, Free/local, Direct, Gateway, Tools, Vision, High ctx), provider chips with counts, selected-outside-filters notice, compact provider sections with an internal scroll area, keyboard navigation, disabled unavailable cloud rows, route detail labels, decision badges, and capability badges. Gateway duplicates stay separate rows, e.g. direct Anthropic vs OpenRouter vs AgentRouter for the same Claude family, because billing/routing differ |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and reuses `ModelSelector`'s searchable grouped multi-list; Council also picks the judge with the same searchable single-model selector. Replaces the old inline CouncilControls/GroupControls |

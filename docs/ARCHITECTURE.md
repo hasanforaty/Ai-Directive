@@ -83,9 +83,10 @@ agent's current tool set.
 ## Request flow — a chat turn (SSE)
 
 1. Frontend `api.streamChat` POSTs to `/api/chat` with `conversation_id`,
-   `model_id`, `content`, `pattern_id`.
+   `model_id`, `content`, `pattern_id`, grounding flags, and memory controls.
 2. `main.chat` persists the user message, builds history via `context.build`
-   (budgeted to the model's window), and picks the pattern.
+   (budgeted to the model's window and the selected memory mode), and picks the
+   pattern.
 3. The pattern streams `StreamEvent`s; `main.event_stream` serializes each as an
    SSE `data:` frame and accumulates text per `source`.
 4. On completion it persists the assistant message(s) (the judge's answer for

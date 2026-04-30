@@ -62,10 +62,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
 
 `POST /api/chat` also accepts `use_web` / `use_docs` (single + council + group):
-the backend
-retrieves context for the question, prepends a cited block to the model's input,
-emits a `status {phase:"sources", sources:[…]}` SSE event before tokens, and stores
-the sources in the assistant message `meta` (so they reload).
+the backend retrieves context for the question, prepends a cited block to the
+model's input, emits a `status {phase:"sources", sources:[…]}` SSE event before
+tokens, and stores the sources in the assistant message `meta` (so they reload).
 
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
@@ -104,8 +103,11 @@ the sources in the assistant message `meta` (so they reload).
 | POST | `/api/complete` | stateless completion for the CLI: `{messages, model_id, pattern_id, members?, judge?, participants?}` (council uses members+judge; group_chat uses participants) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?, attachments?, use_web?, use_docs?}` where `attachments`
-is a list of uploaded attachment ids from `/api/chat/attachments`. Text-like
+judge?, participants?, attachments?, use_web?, use_docs?, memory_mode?,
+memory_turns?}` where `attachments` is a list of uploaded attachment ids from
+`/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
+`last_n` (only the last `memory_turns` stored messages), or `off` (current turn
+only); `memory_turns` is clamped from 1-200 and defaults to 24. Text-like
 attachments, PDFs, DOCX, and XLSX files are extracted into the current user
 turn; image attachments are sent as multimodal image parts to models/providers
 that support them. The event stream carries `{type, source, text, data}` per
