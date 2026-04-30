@@ -188,6 +188,56 @@ def test_group_chat_transcript_receives_shared_grounding(tmp_path: Path, monkeyp
     assert '"phase": "sources"' in res.text
 
 
+def test_chat_memory_off_sends_only_current_turn(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation()
+    db.add_message(conv["id"], "user", "old user", "model-a")
+    db.add_message(conv["id"], "assistant", "old assistant", "model-a")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "model-a",
+        "content": "current turn",
+        "memory_mode": "off",
+    })
+
+    assert res.status_code == 200
+    assert capture.request is not None
+    assert capture.request.messages == [{"role": "user", "content": "current turn"}]
+
+
+def test_group_chat_last_n_memory_trims_transcript(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation(kind="group")
+    db.add_message(conv["id"], "user", "old user", "model-a")
+    db.add_message(conv["id"], "assistant", "old assistant", "model-a")
+    db.add_message(conv["id"], "user", "recent user", "model-a")
+    db.add_message(conv["id"], "assistant", "recent assistant", "model-a")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "member-a",
+        "content": "current room turn",
+        "pattern_id": "group_chat",
+        "participants": ["member-a"],
+        "memory_mode": "last_n",
+        "memory_turns": 3,
+    })
+
+    assert res.status_code == 200
+    assert capture.request is not None
+    transcript = capture.request.options["transcript"]
+    assert [m["content"] for m in transcript] == [
+        "recent user",
+        "recent assistant",
+        "current room turn",
+    ]
+
+
 def test_delete_conversation_removes_unreferenced_attachments(tmp_path: Path, monkeypatch):
     _prepare_chat_db(tmp_path, monkeypatch)
     conv = db.create_conversation()

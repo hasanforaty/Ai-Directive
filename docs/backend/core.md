@@ -332,10 +332,14 @@ the sources are stored in assistant message `meta` so they reload (see
 all same-round participants.
 
 ## context.py — per-model history budgeting
-`build(conversation_id, model_id, window=None)` returns the message list to send,
-fit to the model's token window: if everything fits, send it all; otherwise keep
+`build(conversation_id, model_id, window=None, memory_mode="auto",
+memory_turns=24)` returns the message list to send, fit to the model's token
+window. `auto` is the default: if everything fits, send it all; otherwise keep
 the newest turns verbatim and fold older ones into an incremental rolling summary
 (only newly-rolled-out turns are summarized, stored via `db.set_summary`).
+`last_n` sends only the last `memory_turns` stored messages, still trimmed to the
+model budget; `off` sends only the current user turn. `select_rows_for_memory`
+applies the same `last_n`/`off` controls to Group's speaker-labeled transcript.
 `context_window(model_id)` gives the effective input window (Ollama → num_ctx;
 cloud → LiteLLM model info). Council budgets to its most-constrained member.
 

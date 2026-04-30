@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { useDownloads } from './downloadStore'
 import type { ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
@@ -8,9 +8,11 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Globe, SlidersHorizontal } from 'lucide-react'
+import { BookOpen, Brain, Globe, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
@@ -24,23 +26,35 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
 
 const LAST_MODEL_KEY = 'ai-directive:last-model'
+const CHAT_MEMORY_MODE_KEY = 'ai-directive:chat-memory-mode'
+const CHAT_MEMORY_TURNS_KEY = 'ai-directive:chat-memory-turns'
+type ChatMemoryMode = 'auto' | 'last_n' | 'off'
+type QueuedChatMessage = { content: string; attachments: ChatAttachment[] }
 
 function ChatToolsPopover({
   useDocs,
   setUseDocs,
   useWeb,
   setUseWeb,
+  memoryMode,
+  setMemoryMode,
+  memoryTurns,
+  setMemoryTurns,
 }: {
   useDocs: boolean
   setUseDocs: (value: boolean) => void
   useWeb: boolean
   setUseWeb: (value: boolean) => void
+  memoryMode: ChatMemoryMode
+  setMemoryMode: (value: ChatMemoryMode) => void
+  memoryTurns: number
+  setMemoryTurns: (value: number) => void
 }) {
-  const activeCount = Number(useDocs) + Number(useWeb)
+  const activeCount = Number(useDocs) + Number(useWeb) + Number(memoryMode !== 'auto')
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant={activeCount ? 'default' : 'outline'} className="gap-1.5">
+        <Button size="lg" variant={activeCount ? 'default' : 'outline'} className="gap-1.5">
           <SlidersHorizontal className="size-3.5" />
           Tools
           {activeCount > 0 && (
@@ -72,6 +86,39 @@ function ChatToolsPopover({
             </span>
             <Switch checked={useWeb} onCheckedChange={setUseWeb} />
           </label>
+          <div className="rounded-md px-2 py-2">
+            <div className="mb-2 flex min-w-0 items-center gap-2">
+              <Brain className="size-4 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <div className="text-sm font-medium">Chat memory</div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'}
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-[1fr_86px] gap-2">
+              <Select value={memoryMode} onValueChange={(value) => setMemoryMode(value as ChatMemoryMode)}>
+                <SelectTrigger size="sm" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto</SelectItem>
+                  <SelectItem value="last_n">Last messages</SelectItem>
+                  <SelectItem value="off">Off</SelectItem>
+                </SelectContent>
+              </Select>
+              <Input
+                type="number"
+                min={1}
+                max={200}
+                value={memoryTurns}
+                disabled={memoryMode !== 'last_n'}
+                onChange={(e) => setMemoryTurns(Number(e.target.value))}
+                aria-label="Memory message count"
+                className="h-8"
+              />
+            </div>
+          </div>
         </div>
       </PopoverContent>
     </Popover>
@@ -90,7 +137,18 @@ export default function App() {
   const [showParticipants, setShowParticipants] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
   const [useDocs, setUseDocs] = useState(false)
+  const [memoryMode, setMemoryModeState] = useState<ChatMemoryMode>(() => {
+    const saved = localStorage.getItem(CHAT_MEMORY_MODE_KEY)
+    return saved === 'last_n' || saved === 'off' ? saved : 'auto'
+  })
+  const [memoryTurns, setMemoryTurnsState] = useState(() => {
+    const saved = Number(localStorage.getItem(CHAT_MEMORY_TURNS_KEY))
+    return Number.isFinite(saved) && saved >= 1 ? Math.min(200, Math.max(1, Math.round(saved))) : 24
+  })
+  const [queuedMessage, setQueuedMessage] = useState<QueuedChatMessage | null>(null)
   const [view, setView] = useState<View>('chat')
+  const activeRef = useRef<Conversation | null>(null)
+  const queuedRef = useRef<QueuedChatMessage | null>(null)
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
@@ -102,6 +160,7 @@ export default function App() {
     void refreshModels()
     void refreshConversations()
   }, [])
+  useEffect(() => { activeRef.current = active }, [active])
 
   // A finished download (from any page) may add a usable model — refresh pickers.
   useEffect(() => { if (dl.completedCount) void refreshModels() }, [dl.completedCount])
@@ -136,11 +195,14 @@ export default function App() {
   async function openConversation(id: number) {
     const conv = await api.conversation(id)
     setActive(conv)
+    activeRef.current = conv
     if (conv.model_id) setModelId(conv.model_id)
   }
 
   function newChat() {
-    setActive({ id: -1, title: 'New conversation', model_id: modelId || null, created_at: 0, messages: [] })
+    const conv = { id: -1, title: 'New conversation', model_id: modelId || null, created_at: 0, messages: [] }
+    setActive(conv)
+    activeRef.current = conv
   }
 
   async function deleteChat(id: number) {
@@ -153,6 +215,28 @@ export default function App() {
   function pickModel(id: string) {
     setModelId(id)
     localStorage.setItem(LAST_MODEL_KEY, id)
+  }
+
+  function setMemoryMode(value: ChatMemoryMode) {
+    setMemoryModeState(value)
+    localStorage.setItem(CHAT_MEMORY_MODE_KEY, value)
+  }
+
+  function setMemoryTurns(value: number) {
+    const next = Math.min(200, Math.max(1, Math.round(Number.isFinite(value) ? value : 24)))
+    setMemoryTurnsState(next)
+    localStorage.setItem(CHAT_MEMORY_TURNS_KEY, String(next))
+  }
+
+  function updateQueuedMessage(content: string) {
+    const next = queuedRef.current ? { ...queuedRef.current, content } : null
+    queuedRef.current = next
+    setQueuedMessage(next)
+  }
+
+  function cancelQueuedMessage() {
+    queuedRef.current = null
+    setQueuedMessage(null)
   }
 
   function toggleMember(id: string) {
@@ -171,12 +255,19 @@ export default function App() {
     : pattern === 'group_chat' ? (participants[0] ?? modelId) : modelId
 
   async function send(text: string, attachments: ChatAttachment[] = []) {
-    if (!canSend || streaming) return
+    if (!canSend) return
+    if (streaming) {
+      const next = { content: text, attachments }
+      queuedRef.current = next
+      setQueuedMessage(next)
+      return
+    }
 
-    let conv = active
+    let conv = activeRef.current
     if (!conv || conv.id < 0) {
       conv = await api.createConversation(primaryModel, convKind)
       conv.messages = []
+      activeRef.current = conv
     }
     const history = conv.messages ?? []
     const userMsg: Message = { role: 'user', content: text, attachments: attachments.length ? attachments : undefined }
@@ -194,7 +285,11 @@ export default function App() {
       const order: string[] = [...participants]
       participants.forEach((p) => { aiMsgs[p] = { role: 'assistant', content: '', model_id: p, pending: true } })
       const render = () =>
-        setActive({ ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] })
+        {
+          const next = { ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] }
+          activeRef.current = next
+          setActive(next)
+        }
       render()
       onEvent = (ev) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
@@ -245,11 +340,17 @@ export default function App() {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
+        memory_mode: memoryMode,
+        memory_turns: memoryTurns,
       }
     } else {
       const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
       if (pattern === 'council') assistant.council = blankCouncil(members, judge)
-      const render = () => setActive({ ...conv, messages: [...history, userMsg, structuredClone(assistant)] })
+      const render = () => {
+        const next = { ...conv, messages: [...history, userMsg, structuredClone(assistant)] }
+        activeRef.current = next
+        setActive(next)
+      }
       render()
       onEvent = (ev) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
@@ -267,6 +368,8 @@ export default function App() {
         judge: pattern === 'council' ? judge : undefined,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
+        memory_mode: memoryMode,
+        memory_turns: memoryTurns,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -275,14 +378,37 @@ export default function App() {
     try {
       await api.streamChat(body, onEvent)
     } catch (e) {
-      setActive((prev) => prev
-        ? { ...prev, messages: [...(prev.messages ?? []), { role: 'assistant', content: `⚠ ${(e as Error).message}`, model_id: '__error__' }] }
-        : prev)
+      setActive((prev) => {
+        if (!prev) return prev
+        const errorMessage: Message = { role: 'assistant', content: `⚠ ${(e as Error).message}`, model_id: '__error__' }
+        const next = { ...prev, messages: [...(prev.messages ?? []), errorMessage] }
+        activeRef.current = next
+        return next
+      })
     } finally {
       setStreaming(false)
       await refreshConversations()
+      const nextQueued = queuedRef.current
+      if (nextQueued?.content.trim()) {
+        queuedRef.current = null
+        setQueuedMessage(null)
+        window.setTimeout(() => { void send(nextQueued.content, nextQueued.attachments) }, 0)
+      }
     }
   }
+
+  const toolsControl = (
+    <ChatToolsPopover
+      useDocs={useDocs}
+      setUseDocs={setUseDocs}
+      useWeb={useWeb}
+      setUseWeb={setUseWeb}
+      memoryMode={memoryMode}
+      setMemoryMode={setMemoryMode}
+      memoryTurns={memoryTurns}
+      setMemoryTurns={setMemoryTurns}
+    />
+  )
 
   const selectedModel = models.find((m) => m.id === modelId)
 
@@ -333,9 +459,6 @@ export default function App() {
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
-                  <div className="ml-auto">
-                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
-                  </div>
                 </>
               ) : view === 'group' ? (
                 <>
@@ -347,9 +470,6 @@ export default function App() {
                     title="Group room" models={chatModels}
                     selected={participants} onToggle={toggleParticipant}
                   />
-                  <div className="ml-auto">
-                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
-                  </div>
                 </>
               ) : (
                 <>
@@ -362,14 +482,20 @@ export default function App() {
                     selected={members} onToggle={toggleMember}
                     judge={judge} onJudge={setJudge}
                   />
-                  <div className="ml-auto">
-                    <ChatToolsPopover useDocs={useDocs} setUseDocs={setUseDocs} useWeb={useWeb} setUseWeb={setUseWeb} />
-                  </div>
                 </>
               )}
             </header>
 
-            <ChatView conversation={active} streaming={streaming} canSend={canSend} onSend={send} />
+            <ChatView
+              conversation={active}
+              streaming={streaming}
+              canSend={canSend}
+              onSend={send}
+              toolsControl={toolsControl}
+              queuedMessage={queuedMessage}
+              onUpdateQueuedMessage={updateQueuedMessage}
+              onCancelQueuedMessage={cancelQueuedMessage}
+            />
           </main>
         </div>
       )}

@@ -130,20 +130,26 @@ Scope:
 
 Owner/worktree: multiple small fix worktrees after triage.
 
-### 2. Chat Memory And Advanced Tools UI
+### 2. Chat Memory, Composer Tools, And Queued Steering
 
-Goal: expand the compact chat tools control beyond Docs/Web with explicit memory
-and advanced orchestration options.
+Status: implemented in `codex/chat-composer-tools`.
+
+Goal: keep chat options near the input, expose memory controls, and allow a user
+to prepare the next message while the current answer is still streaming.
 
 Scope:
 
+- Move the shared Tools popover from the header into the composer so Chat,
+  Council, and Group all expose Docs/Web/memory next to the message input.
 - Add user-facing chat memory controls on top of the existing backend context
-  builder: e.g. automatic, last N messages, summary on/off, or per-chat budget.
+  builder: automatic rolling summary, last N messages, or current-turn-only.
+- Add one editable queued message while a response streams; it auto-sends after
+  the active turn completes and can be edited/cancelled before then.
 - Add future Web Fetch, Council/Fusion-style compare, Subagent/Agent delegation,
   and response/profile controls when their backend contracts are ready.
 - Make defaults obvious and keep advanced controls out of the main composer row.
 
-Owner/worktree: chat memory/tools worktree after picker polish.
+Owner/worktree: `codex/chat-composer-tools`.
 
 ## Parallel Work Rules For Upcoming Phases
 
