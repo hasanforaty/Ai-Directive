@@ -42,22 +42,24 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/mcp/catalog` | curated "recommended" MCP servers for one-click add, each with `installed` state |
 | POST | `/api/mcp/install` | `{key, env?, trust_confirmed:true}` adds a catalog server to the config as disabled (400 without explicit trust confirmation or required env value, 409 if already configured), resyncs without starting the disabled server → `{servers,total_tools}` |
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
-| GET | `/api/settings` · PUT | view settings / set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
-| PUT/DELETE | `/api/settings/provider-keys/{provider}` | save / remove an encrypted cloud-provider API key |
+| GET | `/api/settings` | view settings, provider key status, and response profile |
+| PUT | `/api/settings` | set the Ollama host and `response_profile` (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
+| PUT | `/api/settings/provider-keys/{provider}` | save an encrypted cloud-provider API key |
+| DELETE | `/api/settings/provider-keys/{provider}` | remove an encrypted cloud-provider API key |
 | GET | `/api/settings/node-serving` | safe serving-node share status for Settings: configured flag, token source, node identity, current base URL, LAN URL candidates, and serving warnings; never returns the token |
 | POST | `/api/settings/node-serving/token` | generate/rotate a Settings-managed serving token, encrypted in SQLite; returns the plaintext token only once for copying |
 | DELETE | `/api/settings/node-serving/token` | remove the Settings-managed serving token; rejected when `AIDIR_NODE_TOKEN` env override is active |
 | GET | `/api/remote-nodes` | list configured trusted AI Directive nodes with timeout/request-limit policy and last check metadata; token ciphertext is never returned |
 | GET | `/api/remote-nodes/events` | recent safe remote-node audit events (`check`, controller `completion`, node-side `serve_complete`) without prompt bodies or tokens |
 | POST | `/api/remote-nodes` | `{name, base_url, token, slug?, enabled?, timeout_seconds?, max_request_bytes?}` validates URL/slug/policy, encrypts token, and stores a controller-side node definition |
-| PUT | `/api/remote-nodes/{id}` | update name, slug, base URL, token, enabled flag, timeout, or request-size limit; token updates are encrypted |
-| DELETE | `/api/remote-nodes/{id}` | delete a configured remote node |
-| POST | `/api/remote-nodes/{id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error` / latency / model count, add an audit event, and return `{ok,node,check?}` or `{ok:false,node,error}` |
+| PUT | `/api/remote-nodes/{node_id}` | update name, slug, base URL, token, enabled flag, timeout, or request-size limit; token updates are encrypted |
+| DELETE | `/api/remote-nodes/{node_id}` | delete a configured remote node |
+| POST | `/api/remote-nodes/{node_id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error` / latency / model count, add an audit event, and return `{ok,node,check?}` or `{ok:false,node,error}` |
 | GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
 | POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; blank pasted-text titles fall back to the first non-empty line; 503 if the embed model isn't installed |
 | POST | `/api/rag/files` | multipart `{file,title?}` upload into persistent Knowledge; supports the same text-like/PDF/DOCX/XLSX extraction path as chat attachments, titles default to the filename stem, and unsupported/empty/oversized files fail before embedding |
 | POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
-| DELETE | `/api/rag/documents/{id}` | remove a doc + its chunks |
+| DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
 
 `POST /api/chat` also accepts `use_web` / `use_docs` (single + council + group):
 the backend
@@ -69,9 +71,12 @@ the sources in the assistant message `meta` (so they reload).
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/library` | the editable list + install state + fit verdict |
-| POST | `/api/library/add` · `/api/library/forget` | add (no download) / remove from list |
-| GET | `/api/library/search?q=` · `/api/library/popular` | scrape ollama.com/library |
-| GET | `/api/models/hf/search` · `/api/models/hf/files` | Hugging Face GGUF discovery |
+| POST | `/api/library/add` | add a model to the editable list without downloading |
+| POST | `/api/library/forget` | remove a model from the editable list |
+| GET | `/api/library/search` | scrape ollama.com/library by `q` query |
+| GET | `/api/library/popular` | scrape popular ollama.com/library entries |
+| GET | `/api/models/hf/search` | Hugging Face GGUF repository discovery |
+| GET | `/api/models/hf/files` | list GGUF files for one Hugging Face repo |
 | POST | `/api/models/pull` | **SSE** Ollama pull progress |
 | POST | `/api/models/remove` | uninstall weights |
 | POST | `/api/models/import` | **SSE** import a local `.gguf` (+ optional mmproj) |
@@ -84,15 +89,17 @@ the sources in the assistant message `meta` (so they reload).
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/fs/roots` | browsable roots (`config.browse_roots`) |
-| GET | `/api/fs/list?path=&dirs_only=&ext=` | list a dir (confined to roots) |
+| GET | `/api/fs/list` | list a dir by query params `path`, `dirs_only`, and optional `ext` (confined to roots) |
 
 ## Chat
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/conversations?kind=` · POST | list / create |
-| GET | `/api/conversations/{id}` · DELETE | fetch (with messages) / delete |
+| GET | `/api/conversations` | list conversations, optionally filtered by `kind` query |
+| POST | `/api/conversations` | create a conversation |
+| GET | `/api/conversations/{cid}` | fetch a conversation with messages |
+| DELETE | `/api/conversations/{cid}` | delete a conversation |
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
-| GET | `/api/chat/attachments/{id}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
+| GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
 | POST | `/api/complete` | stateless completion for the CLI: `{messages, model_id, pattern_id, members?, judge?, participants?}` (council uses members+judge; group_chat uses participants) |
 
@@ -112,26 +119,33 @@ persists the same usage object in assistant message metadata.
 ## Workflows
 | Method | Path | Purpose |
 |---|---|---|
-| GET/POST | `/api/workflows` | list / create |
+| GET | `/api/workflows` | list workflows |
+| POST | `/api/workflows` | create a workflow |
 | POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run) |
 | GET | `/api/workflows/safety` | workflow code execution posture: `{sandbox_code_step_enabled, sandbox_available, code_steps_sandboxed, generated_code_requires_approval}` |
-| GET/PUT/DELETE | `/api/workflows/{id}` | fetch / save / delete |
-| POST | `/api/workflows/{id}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
-| GET | `/api/workflows/{id}/runs` | run history, including run-level `usage` when available |
-| GET/DELETE | `/api/runs/{run_id}` | poll a run / delete it; poll response includes `log[].usage` for model-bearing steps and a run-level `usage` rollup |
+| GET | `/api/workflows/{wid}` | fetch one workflow |
+| PUT | `/api/workflows/{wid}` | save one workflow |
+| DELETE | `/api/workflows/{wid}` | delete one workflow |
+| POST | `/api/workflows/{wid}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
+| GET | `/api/workflows/{wid}/runs` | run history, including run-level `usage` when available |
+| GET | `/api/runs/{run_id}` | poll a run; response includes `log[].usage` for model-bearing steps and a run-level `usage` rollup |
+| DELETE | `/api/runs/{run_id}` | delete a run |
 | POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run |
-| GET/POST | `/api/schemas` · DELETE `/{id}` | reusable schema library |
+| GET | `/api/schemas` | list reusable schemas |
+| POST | `/api/schemas` | create a reusable schema |
+| DELETE | `/api/schemas/{sid}` | delete a reusable schema |
 
 ## Agent (Phase 4)
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/agent/run` | start a background agent session, returns the record |
 | GET | `/api/agent/sessions` | session history, including estimated run-level `usage` when available |
-| GET | `/api/agent/{id}` | poll one session (status + steps + answer); steps include estimated decision-call `usage`, and the session includes a rollup |
-| GET | `/api/agent/{id}/files` | files the agent produced in its workspace |
-| GET | `/api/agent/{id}/file?path=` | serve one workspace file (e.g. a chart PNG), path-confined |
-| POST | `/api/agent/{id}/approve` | `{approved}` — resume an approve-mode pause |
-| POST | `/api/agent/{id}/cancel` · DELETE | cancel / delete |
+| GET | `/api/agent/{sid}` | poll one session (status + steps + answer); steps include estimated decision-call `usage`, and the session includes a rollup |
+| DELETE | `/api/agent/{sid}` | delete an agent session |
+| GET | `/api/agent/{sid}/files` | files the agent produced in its workspace |
+| GET | `/api/agent/{sid}/file` | serve one workspace file (e.g. a chart PNG) by `path` query, path-confined |
+| POST | `/api/agent/{sid}/approve` | `{approved}` — resume an approve-mode pause |
+| POST | `/api/agent/{sid}/cancel` | cancel an agent session |
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
 workspace=false, team=false, data_files?}`. With `workspace:true` the agent gets

@@ -74,6 +74,9 @@ Already merged:
   files in text-like formats plus PDF/DOCX/XLSX, reusing the chat attachment
   extraction path, preserving filename/source metadata, and covering unsupported
   files with backend tests.
+- API docs mechanical verification: `docs/API.md` now uses exact method/path
+  rows for FastAPI routes, and `backend/tests/test_api_docs.py` fails if a
+  concrete `/api` route is missing from the docs.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -138,19 +141,7 @@ Scope:
 
 Owner/worktree: chat memory/tools worktree after picker polish.
 
-### 3. API Docs Mechanical Verification
-
-Goal: make endpoint docs mechanically checkable.
-
-Scope:
-
-- Split compressed method/path rows into exact route rows where needed.
-- Add a small route-vs-doc check for `@app.*("/api/...")`.
-- Keep API docs useful for humans, not only machines.
-
-Owner/worktree: docs/backend test worktree.
-
-### 4. Curated Role/Skill Source Expansion
+### 3. Curated Role/Skill Source Expansion
 
 Goal: build on the already-merged GitHub role/skill import review pipeline with
 reviewed remote source lists.
