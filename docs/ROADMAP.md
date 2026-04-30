@@ -159,6 +159,4 @@ Owner/worktree: chat memory/tools worktree after picker polish.
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
 ready. If the report is not ready, continue manual product testing and prioritize
-the next independent implementation phases in this order: **Chat Memory And
-Advanced Tools UI**, **Automatic Bundled Web Search**, then **Knowledge File
-Ingestion**.
+the next independent implementation phase: **Chat Memory And Advanced Tools UI**.
