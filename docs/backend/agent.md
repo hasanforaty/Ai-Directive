@@ -73,7 +73,9 @@ without a backend restart. The reviewed skill catalog (`skill_catalog.py` +
 `backend/skill_catalog/*/SKILL.md`) is a project-authored seed library exposed
 through `/api/agent/skills/catalog`; installing one copies its SKILL.md into
 `AIDIR_SKILLS_DIR` and reloads the normal skills registry. Catalog entries are
-reviewed seeds with source/license metadata for provenance. External GitHub
+reviewed seeds with source/license metadata for provenance, covering security,
+frontend, testing, research, eval design, API contracts, provider routing, RAG
+ingestion, and bug reproduction. External GitHub
 skills go through `import_review.py`: `POST /api/agent/imports/preview` fetches
 one markdown file from `github.com` or `raw.githubusercontent.com` into
 `AIDIR_IMPORT_QUARANTINE_DIR`, parses it with the same loader, and returns
@@ -177,7 +179,9 @@ file is frontmatter plus a body system prompt:
 in-memory public registry (`name → Role`) used by the agent and team code. The
 curated role catalog (`agents/role_catalog.py` + `agents/role_catalog/*.md`)
 is a reviewed seed library exposed through `/api/agent/roles/catalog`; installing
-one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`.
+one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`. The
+starter set covers security, frontend, QA/debug, docs, prompts, product, API
+contracts, provider routing, RAG curation, and release readiness.
 External GitHub roles use the same quarantined `import_review.py` preview/install
 flow described in the Skills section, with warnings for unknown or mutating tool
 requests before the user approves install. The

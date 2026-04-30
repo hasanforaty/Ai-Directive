@@ -77,6 +77,10 @@ Already merged:
 - API docs mechanical verification: `docs/API.md` now uses exact method/path
   rows for FastAPI routes, and `backend/tests/test_api_docs.py` fails if a
   concrete `/api` route is missing from the docs.
+- Curated role/skill source expansion: reviewed starter catalogs now include
+  API-contract, provider-routing, RAG-ingestion/curation, release-readiness, and
+  bug-reproduction entries with GitHub provenance metadata. External GitHub
+  markdown still goes through quarantine/preview/install and is never executed.
 - Workflow generated-code safety: AI-planned Python steps are tagged, sandbox
   status is visible in the Workflows UI, and generated code is blocked from host
   fallback unless explicitly allowed for that run.
@@ -140,20 +144,6 @@ Scope:
 - Make defaults obvious and keep advanced controls out of the main composer row.
 
 Owner/worktree: chat memory/tools worktree after picker polish.
-
-### 3. Curated Role/Skill Source Expansion
-
-Goal: build on the already-merged GitHub role/skill import review pipeline with
-reviewed remote source lists.
-
-Scope:
-
-- Add curated source lists for useful GitHub role/skill repositories.
-- Review entries before they become one-click suggestions.
-- Keep quarantine/preview/install approval in the existing pipeline.
-- Never execute repo code as part of discovery/import.
-
-Owner/worktree: role/skill catalog worktree.
 
 ## Parallel Work Rules For Upcoming Phases
 

@@ -112,6 +112,7 @@ def test_role_catalog_lists_reviewed_entries():
     entries = role_catalog.list_entries()
     keys = {e["key"] for e in entries}
     assert {"security_reviewer", "frontend_reviewer", "qa_debugger"} <= keys
+    assert {"api_contract_reviewer", "provider_routing_reviewer", "rag_curator", "release_checker"} <= keys
     assert all(e["source_url"].startswith("https://github.com/") for e in entries)
 
 
