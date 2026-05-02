@@ -20,7 +20,7 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
   Model resolution is intentionally provider-agnostic: exact id, label, and id
   suffix matching works for local ids, curated cloud ids, OpenRouter ids,
-  AgentRouter ids, and remote-node ids such as
+  imported custom-provider ids such as `custom/agentrouter/...`, and remote-node ids such as
   `remote/studio-mac/ollama/qwen2.5-coder:7b`.
 - **`render.py`** — `render_stream(events, pattern)` drives a `rich.Live`: single
   chat is one streaming `Markdown`; **council** and **group** render each speaker's

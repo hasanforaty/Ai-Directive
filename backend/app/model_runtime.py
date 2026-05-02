@@ -103,10 +103,4 @@ def provider_error_text(model_id: str, exc: Exception) -> str:
     """
     raw = str(exc)
     lowered = raw.lower()
-    if model_id.startswith("agentrouter/") and "unauthorized_client" in lowered:
-        return (
-            "AgentRouter rejected this app/client before the model call. "
-            "The token is present, but AgentRouter returned unauthorized_client_error; "
-            "use OpenRouter or a direct provider route for now, or contact AgentRouter support to allow this client."
-        )
     return raw

@@ -101,11 +101,11 @@ encrypted serving token), `NODE_ID`
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted
 SQLite secret → OS keychain fallback → None**. Built-in key providers live in
 `_PROVIDER_ENV` (`openai`, `anthropic`, `gemini`, **`ollama`** =
-`OLLAMA_API_KEY`, **`openrouter`** = `OPENROUTER_API_KEY`, **`agentrouter`** =
-`AGENT_ROUTER_TOKEN`); installed custom provider profiles add their own
-validated env names. Local Ollama still uses the host setting;
-`OLLAMA_CLOUD_BASE`, `OPENROUTER_BASE`, and `AGENTROUTER_BASE` are the built-in
-OpenAI-compatible cloud endpoints.
+`OLLAMA_API_KEY`, **`openrouter`** = `OPENROUTER_API_KEY`); installed custom
+provider profiles add their own validated env names (for example
+`provider-profiles/agentrouter.json` uses `AGENT_ROUTER_TOKEN`). Local Ollama
+still uses the host setting; `OLLAMA_CLOUD_BASE` and `OPENROUTER_BASE` are the
+built-in OpenAI-compatible cloud endpoints.
 Encrypted SQLite secrets require `AI_DIRECTIVE_SECRETS_KEY`; without it, saved keys
 are reported as locked. `provider_key_status()` returns only safe metadata for the
 UI (`present`, `source`, `stored`, `env_name`, `editable`, plus custom provider
@@ -125,8 +125,9 @@ payloads without leaking plaintext.
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.
 - `list_models()` — local (from Ollama) + **Ollama Cloud** (when the `ollama` key
-  is set) + **OpenRouter** (when the `openrouter` key is set) + **AgentRouter**
-  (when the `agentrouter` key is set) + **reachable remote AI Directive nodes**
+  is set) + **OpenRouter** (when the `openrouter` key is set) + installed
+  **custom provider profiles** (for example AgentRouter after importing
+  `provider-profiles/agentrouter.json`) + **reachable remote AI Directive nodes**
   from `remote_nodes` + cloud catalog, each
   `{id,label,provider,type,available,chat}` plus optional cloud metadata such as
   `free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`,
@@ -138,10 +139,8 @@ The single source of truth for "what can I chat with" and how to call it.
   pull. **OpenRouter** models (provider `openrouter`, id
   `openrouter/<provider>/<model>`) are live-listed from OpenRouter's model
   catalog, briefly cached, and normalized with pricing/modality/tool metadata.
-  **AgentRouter** models (provider `agentrouter`, id `agentrouter/<model>`) are a
-  reviewed curated catalog because its docs expose OpenAI/Anthropic-compatible
-  routes but not a public catalog suitable for live listing. **Custom provider
-  profiles** (provider id from JSON, model id `custom/<provider>/<model>`) are
+  **Custom provider profiles** (provider id from JSON, model id
+  `custom/<provider>/<model>`) are
   declarative OpenAI-compatible routes imported from Settings; static profile
   models and optional basic `/models` rows are normalized into the same
   cloud-model shape with `provider_label`. `chat` is `False` for embedding-only
@@ -152,9 +151,8 @@ The single source of truth for "what can I chat with" and how to call it.
   **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +
   `config.OLLAMA_CLOUD_BASE` (ollama.com `/v1`, OpenAI-compatible) + the resolved
   `ollama` key; **OpenRouter** ids (`openrouter/<name>`) → `openai/<name>` +
-  `config.OPENROUTER_BASE` + the resolved `openrouter` key; **AgentRouter** ids
-  (`agentrouter/<name>`) → `openai/<name>` + `config.AGENTROUTER_BASE` + the
-  resolved `agentrouter` key; custom profile ids (`custom/<provider>/<model>`) →
+  `config.OPENROUTER_BASE` + the resolved `openrouter` key; custom profile ids
+  (`custom/<provider>/<model>`) →
   `openai/<model>` + the profile `base_url` + the resolved custom-provider key;
   other cloud ids are already valid LiteLLM strings + the resolved `api_key`.
   **Everything that calls a model goes through
@@ -162,19 +160,20 @@ The single source of truth for "what can I chat with" and how to call it.
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
 - **Cloud-model activation (all providers)** — cloud lists can get large, so the
   user can deactivate any cloud model they don't want cluttering the pickers —
-  Ollama Cloud, OpenRouter, AgentRouter, and the curated catalog models of any
-  keyed provider (OpenAI/Anthropic/Gemini). `set_cloud_model_enabled` persists
+  Ollama Cloud, OpenRouter, custom provider profiles, and the curated catalog
+  models of any keyed provider (OpenAI/Anthropic/Gemini).
+  `set_cloud_model_enabled` persists
   explicit enabled and disabled JSON sets in `settings` (`cloud_models_enabled`,
   `cloud_models_disabled`). `cloud_model_enabled` reads both, so providers can
   choose safe defaults: existing curated cloud models default on, free text
-  OpenRouter models default on, and paid or specialized gateway models
-  (including AgentRouter) default off until the user activates them. Duplicate
+  OpenRouter models default on, and paid or specialized gateway models default
+  off until the user activates them. Duplicate
   upstream models from different gateways remain separate stable ids because
   billing, availability, and routing differ by provider. `list_models` filters
   disabled/default-off cloud entries out of the combined cloud list.
   `list_cloud_catalog()` returns **every available** cloud model (Ollama Cloud +
-  OpenRouter + AgentRouter + keyed-provider catalog) with an `enabled` flag for
-  the Models-page management view (`GET/PUT /api/models/cloud`).
+  OpenRouter + custom provider profiles + keyed-provider catalog) with an
+  `enabled` flag for the Models-page management view (`GET/PUT /api/models/cloud`).
 - **Route metadata** — `route_tags` are stable chooser hints added at the
   registry boundary (and provider modules set them where known): `local`,
   `remote-node`, `cloud`, `direct`, `gateway`, `hosted`, `private`,
@@ -187,9 +186,10 @@ Validates and stores user-imported provider JSON. Profiles are configuration,
 not executable plugins: v1 only supports `kind:"openai_compatible"` with bearer
 auth, a safe http(s) `base_url`, a generated or explicit env var name, and static
 model rows or a basic OpenAI-style `models_endpoint`. Built-in provider ids are
-rejected so profiles cannot silently override shipped providers. Runtime model
-ids are namespaced as `custom/<provider>/<model>` and resolve through LiteLLM's
-OpenAI adapter.
+rejected so profiles cannot silently override shipped providers. AgentRouter is
+shipped as an example profile at `provider-profiles/agentrouter.json`, not as
+backend provider code. Runtime model ids are namespaced as
+`custom/<provider>/<model>` and resolve through LiteLLM's OpenAI adapter.
 
 ## model_runtime.py / remote_nodes.py — model execution
 `model_runtime.acompletion(model_id, messages, stream, **kwargs)` is the unified
@@ -198,10 +198,9 @@ and LiteLLM. Remote ids (`remote/<node_slug>/<node_model_id>`) are routed by
 `remote_nodes.py` to the configured node's `/api/node/complete` SSE endpoint.
 The helper returns the small subset of LiteLLM's response/chunk shape that the
 patterns, structured-output layer, workflow engine, and context summarizer use.
-`provider_error_text(model_id, exc)` translates known provider failures into
-user-actionable stream errors; currently AgentRouter's
-`unauthorized_client_error` is rewritten to explain that the saved token exists
-but AgentRouter rejected this app/client before the model call.
+`provider_error_text(model_id, exc)` preserves provider failure text for stream
+errors; `provider_smoke.py` classifies common auth, quota, rate-limit, network,
+and client-rejected failures when the user runs an explicit live smoke check.
 
 `remote_nodes.list_models()` discovers enabled configured nodes, decrypts their
 stored token with `AI_DIRECTIVE_SECRETS_KEY`, calls `/api/node/models`, and
@@ -209,13 +208,10 @@ rewrites returned node-local ids into `remote/<node>/<model>` rows. Offline or
 locked nodes are skipped from `/api/models`; the Settings registry still keeps
 their saved definitions.
 
-## diagnostics.py — first-run and provider readiness
-`collect()` gathers Ollama reachability, local/cloud model availability, and
-targeted provider preflights into ordered checks for `FirstRunBanner`.
-AgentRouter keys are probed with `agentrouter.check_auth()` against the
-OpenAI-compatible `/models` endpoint so a stored-but-client-rejected token
-surfaces as `agentrouter_auth_rejected` instead of only failing later inside a
-chat stream.
+## diagnostics.py — first-run readiness
+`collect()` gathers Ollama reachability and local/cloud model availability into
+ordered checks for `FirstRunBanner`. Live provider checks stay opt-in through
+`provider_smoke.py`.
 
 ## provider_smoke.py — opt-in live provider checks
 `smoke_model(model_id, timeout_seconds=20)` runs one tiny non-streaming

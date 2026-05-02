@@ -25,9 +25,10 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   role/skill/MCP catalogs stay collapsed, Models → Cloud has provider chips, and
   inactive cloud-model toggles remain visible. This is no longer a standalone
   remaining phase; future UI work should be scoped to specific feature gaps.
-- **AgentRouter raw auth failure**: AgentRouter token preflight failures are now
-  surfaced through diagnostics, and chat/council/group rewrite
-  `unauthorized_client_error` into an actionable provider message.
+- **AgentRouter built-in provider path**: AgentRouter is no longer a Python
+  provider integration. It is supplied as `provider-profiles/agentrouter.json`
+  and uses the generic provider-smoke classifier for auth/client rejection
+  diagnostics after import.
 - **AI-planned workflow code host execution**: Planner-created top-level and
   nested `map` Python steps are tagged with `generated_by: "ai_planner"`.
   Workflow runs block those steps from host subprocess fallback unless the
