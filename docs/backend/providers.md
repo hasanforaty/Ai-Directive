@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Providers
@@ -61,24 +61,21 @@ even the official one — the `publisher` flag is what marks it.)
 Cloud gateways can expose the same upstream model family through different
 routes with different billing, latency, and availability. Provider rows should
 preserve both:
-- `provider` — the route the app will call (`openrouter`, `agentrouter`,
-  `anthropic`, etc.).
+- `provider` — the route the app will call (`openrouter`, a custom profile id
+  such as `agentrouter`, `anthropic`, etc.).
 - `upstream_provider` — the model owner/family when known (`anthropic`,
   `openai`, `meta-llama`, etc.).
 
 The frontend uses this to label rows such as "Anthropic via OpenRouter" versus
-"Anthropic via AgentRouter" without merging the ids. Keep duplicate upstream
-models as separate stable ids unless the routing/cost semantics are identical.
-
-`agentrouter.py` also exposes `check_auth(api_key)`, a no-cost `/models`
-preflight used by diagnostics. AgentRouter can return
-`unauthorized_client_error` before a model call even when a token is saved; the
-preflight lets the app report that as "provider rejected this client/token"
-instead of a generic LiteLLM chat failure. The request sends only transparent app
-identity headers and does not masquerade as another supported client.
+"Anthropic via AgentRouter" without merging the ids. AgentRouter is supplied as
+`provider-profiles/agentrouter.json`; once imported, its model ids are
+`custom/agentrouter/<model>`. Keep duplicate upstream models as separate stable
+ids unless the routing/cost semantics are identical.
 
 ## Adding a provider
-Keep the same shape: an async module that returns plain dicts/lists; expose it
-through a `main.py` endpoint; never leak provider-specific kwargs outside
-`registry.resolve` (for chat) or the provider module (for management). Update
-this doc.
+Prefer a declarative provider profile JSON for OpenAI-compatible gateways. Add a
+Python provider module only when the provider needs custom discovery or model
+management code that cannot be described as a static/basic OpenAI-compatible
+profile. Python provider modules should keep the same shape: async functions
+returning plain dicts/lists, no provider-specific kwargs leaking outside
+`registry.resolve` or the provider module. Update this doc.

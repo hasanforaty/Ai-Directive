@@ -48,12 +48,12 @@ async def test_smoke_model_records_classified_failure(monkeypatch):
 
 def test_dev_provider_smoke_blocks_paid_without_opt_in(monkeypatch):
     async def fake_models():
-        return [{"id": "agentrouter/gpt-5", "available": True, "chat": True, "paid": True, "provider": "agentrouter"}]
+        return [{"id": "custom/agentrouter/gpt-5", "available": True, "chat": True, "paid": True, "provider": "agentrouter"}]
 
     monkeypatch.setattr(main.registry, "list_models", fake_models)
 
     with TestClient(main.app) as client:
-        res = client.post("/api/dev/provider-smoke", json={"model_id": "agentrouter/gpt-5"})
+        res = client.post("/api/dev/provider-smoke", json={"model_id": "custom/agentrouter/gpt-5"})
 
     assert res.status_code == 400
     assert "allow_paid" in res.json()["detail"]

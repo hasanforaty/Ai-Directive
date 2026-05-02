@@ -269,7 +269,7 @@ Open logical gaps from the latest audit live in
 - [x] Curated skills catalog and install flow
 - [x] GitHub role/skill import review pipeline
 - [x] OpenRouter provider support with free-model discovery and paid-model opt-in
-- [x] AgentRouter provider support with namespaced gateway routes and paid-model opt-in
+- [x] Custom provider profiles with AgentRouter supplied as JSON, namespaced gateway routes, and paid-model opt-in
 - [x] Provider route filters and badges for local/direct/gateway/remote model choices
 - [x] Chat usage telemetry: provider exact tokens when available, estimates as fallback, conversation totals
 - [x] Remote AI Directive nodes: authenticated multi-computer model routing

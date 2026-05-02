@@ -23,8 +23,9 @@ def provider_for_model_id(model_id: str) -> str:
         return "ollama"
     if model_id.startswith("openrouter/"):
         return "openrouter"
-    if model_id.startswith("agentrouter/"):
-        return "agentrouter"
+    if model_id.startswith("custom/"):
+        parts = model_id.split("/", 2)
+        return parts[1] if len(parts) >= 2 else "custom"
     if model_id.startswith("remote/"):
         return "remote"
     if model_id.startswith("anthropic/"):

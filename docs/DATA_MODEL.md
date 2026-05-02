@@ -51,8 +51,8 @@ hold `node_serving_token_ciphertext`, the encrypted serving token used by
 
 ### provider_secrets
 Encrypted cloud-provider API keys, one row per provider (`openai`, `anthropic`,
-`gemini`, `ollama`, `openrouter`, `agentrouter`, plus custom provider profile
-ids). Columns: `provider`, `env_name`, `ciphertext`, `updated_at`.
+`gemini`, `ollama`, `openrouter`, plus custom provider profile ids such as
+`agentrouter`). Columns: `provider`, `env_name`, `ciphertext`, `updated_at`.
 Ciphertexts are encrypted with the backend env value `AI_DIRECTIVE_SECRETS_KEY`;
 the key itself is never stored in SQLite. If the env value is missing or changed,
 stored keys remain present but locked/unusable until the original value is

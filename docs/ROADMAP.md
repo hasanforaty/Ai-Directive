@@ -25,10 +25,9 @@ Already merged:
 - OpenRouter provider support with encrypted key plumbing, live model discovery,
   free/default-on policy, paid/vision default-off policy, Cloud tab filters, and
   LiteLLM/OpenAI-compatible routing.
-- AgentRouter provider support with encrypted `AGENT_ROUTER_TOKEN` plumbing,
-  curated gateway catalog, paid/default-off activation, and
-  LiteLLM/OpenAI-compatible routing, plus diagnostics for AgentRouter
-  `unauthorized_client_error` preflight failures.
+- Custom provider profiles: declarative OpenAI-compatible provider JSON import,
+  encrypted key plumbing, paid/default-off activation, and AgentRouter supplied
+  as `provider-profiles/agentrouter.json` instead of built-in code.
 - Remote AI Directive nodes design: context ownership, node API, token flow,
   model-id scheme, CLI behavior, security boundaries, full implementation,
   Settings UI, serving-node share panel, CLI display, token rotation, and usage
@@ -43,7 +42,7 @@ Already merged:
   are captured from LiteLLM streams when available, estimates remain as fallback,
   and ChatView shows per-message plus conversation-level totals.
 - Provider route clarity for duplicate upstream models across direct providers,
-  OpenRouter, AgentRouter, local Ollama, and remote nodes: backend rows expose
+  OpenRouter, imported custom providers such as AgentRouter, local Ollama, and remote nodes: backend rows expose
   `route_tags`, the model picker has route filters, and Models → Cloud shows
   route decision badges without auto-rerouting or merging ids.
 - Group Room V2: same-round participants answer in parallel from the same room
@@ -102,8 +101,8 @@ unless the user explicitly asks.
 
 When the same upstream model is available through multiple providers, keep each
 route as a distinct model id. Example: a direct Anthropic Claude id, an
-OpenRouter Claude id, and an AgentRouter Claude id must remain separate because
-pricing, credits, rate limits, outages, logging, and request routing differ.
+OpenRouter Claude id, and an imported AgentRouter profile id must remain separate
+because pricing, credits, rate limits, outages, logging, and request routing differ.
 The UI should make the provider/gateway obvious instead of merging the rows.
 
 ## Gap Source

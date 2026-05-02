@@ -17,7 +17,7 @@ import httpx
 
 from . import db
 
-BUILTIN_PROVIDER_IDS = {"openai", "anthropic", "gemini", "ollama", "openrouter", "agentrouter"}
+BUILTIN_PROVIDER_IDS = {"openai", "anthropic", "gemini", "ollama", "openrouter"}
 PROFILE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,47}$")
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/@+-]{1,200}$")
 ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]{2,80}$")

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "agentrouter",
+  "label": "AgentRouter",
+  "kind": "openai_compatible",
+  "base_url": "https://agentrouter.org/v1",
+  "auth": {
+    "type": "bearer",
+    "env_name": "AGENT_ROUTER_TOKEN",
+    "display_name": "AgentRouter token"
+  },
+  "hint": "AgentRouter gateway routes install from this provider profile. Paid routes stay disabled until activated.",
+  "models": [
+    {
+      "id": "gpt-5",
+      "label": "GPT-5",
+      "upstream_provider": "openai",
+      "paid": true,
+      "tools": true,
+      "default_enabled": false
+    },
+    {
+      "id": "claude-sonnet-4-5-20250929",
+      "label": "Claude Sonnet 4.5",
+      "upstream_provider": "anthropic",
+      "paid": true,
+      "tools": true,
+      "default_enabled": false
+    },
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "label": "Claude Haiku 4.5",
+      "upstream_provider": "anthropic",
+      "paid": true,
+      "tools": true,
+      "default_enabled": false
+    },
+    {
+      "id": "claude-3-5-haiku-20241022",
+      "label": "Claude 3.5 Haiku",
+      "upstream_provider": "anthropic",
+      "paid": true,
+      "tools": true,
+      "default_enabled": false
+    }
+  ]
+}
