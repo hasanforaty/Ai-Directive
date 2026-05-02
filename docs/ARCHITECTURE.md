@@ -112,8 +112,11 @@ agent build/run workspaces under `./workspaces/<session id>`. Full schema in
 
 ## Deployment
 
-Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI). Docker: a multi-stage
-image builds the React app and serves it + the API from one FastAPI origin;
-`docker-compose.yml` bundles Ollama (GPU override for the RTX 4060). The agent
-sandbox needs Docker; running the app itself in a container additionally needs
-the host docker socket mounted (see README).
+Local first-run: `python3 scripts/launch.py` installs missing app deps, starts
+native Ollama when available, starts FastAPI + Vite, and opens the browser
+without requiring Docker. Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI,
+and starts SearXNG when Docker is available). Docker: a multi-stage image builds
+the React app and serves it + the API from one FastAPI origin; `docker-compose.yml`
+bundles Ollama (GPU override for the RTX 4060). The agent sandbox needs Docker;
+running the app itself in a container additionally needs the host docker socket
+mounted (see README).

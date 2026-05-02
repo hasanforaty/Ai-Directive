@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: .github/dependabot.yml, .github/workflows/*.yml, scripts/setup.sh, docker-compose.yml, backend/pyproject.toml, frontend/package.json
+covers: .github/dependabot.yml, .github/workflows/*.yml, scripts/setup.sh, scripts/launch.py, docker-compose.yml, backend/pyproject.toml, frontend/package.json
 directive: When you add/upgrade a dependency or an external service, update the
            tables here in the same change. Keep version pins + their reasons current.
 last-verified: 2026-06-27
@@ -22,6 +22,12 @@ How we install, update, and keep our dependencies healthy. The guiding split:
 
 Everything resolves from the lockfiles, so installs are reproducible. There is
 nothing to install by hand.
+
+For a desktop-style first run, `python3 scripts/launch.py` checks for `uv`/`npm`,
+installs missing backend/frontend app dependencies, starts native Ollama if the
+`ollama` command is available, starts backend + frontend, and opens the browser.
+It intentionally does not require Docker; web search stays disabled unless
+`AIDIR_SEARXNG_URL` is already set or `--with-search` is passed.
 
 ## Lockfile-managed libraries
 
@@ -51,13 +57,14 @@ refreshes the lockfile); commit both. The next clone gets it automatically.
 | **Ollama** | Host daemon (brew services) or `ollama` compose service | `brew upgrade ollama` / `docker pull ollama/ollama` | Local-model runtime. Perf env (`OLLAMA_FLASH_ATTENTION`, `OLLAMA_KV_CACHE_TYPE`) is set in `docker-compose.yml` and (host) via `launchctl`. Host model store: `OLLAMA_MODELS`. |
 | **Docker sandbox image** | Pulled on first agent run | `docker pull python:3.11-slim` (or your `AIDIR_SANDBOX_IMAGE`) | Confines agent-written code. |
 | **Langfuse** (optional) | `docker compose --profile observability up` | `docker pull langfuse/langfuse:2` | Tracing UI at http://localhost:3000. Seeded local-dev keys below. |
-| **SearXNG** | `docker compose up` or `./dev.sh` | `docker pull searxng/searxng:latest` | Self-hosted metasearch for the `web_search` tool. Config in `searxng/settings.yml` (JSON format enabled). Compose wires `AIDIR_SEARXNG_URL=http://searxng:8080`; local `./dev.sh` starts it when Docker is available and exports `http://localhost:8888` for the backend process. |
+| **SearXNG** | `docker compose up`, `./dev.sh`, or `scripts/launch.py --with-search` | `docker pull searxng/searxng:latest` | Self-hosted metasearch for the `web_search` tool. Config in `searxng/settings.yml` (JSON format enabled). Compose wires `AIDIR_SEARXNG_URL=http://searxng:8080`; local `./dev.sh` starts it when Docker is available and exports `http://localhost:8888` for the backend process. The no-Docker launcher leaves web search disabled unless a URL is already configured or `--with-search` is used. |
 
 ### Web search (SearXNG)
 
 ```bash
 docker compose up                           # full app: SearXNG starts automatically
 ./dev.sh                                    # local dev: starts SearXNG when Docker is available
+python3 scripts/launch.py --with-search     # desktop launcher + bundled SearXNG
 ```
 
 When running backend/frontend separately, start the service and set the URL for

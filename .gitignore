@@ -11,6 +11,7 @@ __pycache__/
 # Node
 frontend/node_modules/
 frontend/dist/
+frontend/.npm-cache/
 
 # Editors / OS
 .DS_Store

@@ -86,7 +86,19 @@ Starts the app, Ollama, and bundled SearXNG web search. Override
   `OLLAMA_HOST=http://host.docker.internal:11434` in `.env` and start just the app:
   `docker compose up app`.
 
-### Option B — local dev (hot reload)
+### Option B — local no-Docker launcher
+
+```bash
+python3 scripts/launch.py          # installs missing app deps, starts servers, opens http://localhost:5173
+```
+
+On macOS you can also double-click `AI Directive.command`. The launcher does not
+require Docker: it starts native Ollama if the `ollama` command is installed,
+starts FastAPI + Vite, and opens the browser. Web search is disabled by default
+in this no-Docker path unless `AIDIR_SEARXNG_URL` is already set; pass
+`--with-search` to start the bundled SearXNG service via Docker Compose.
+
+### Option C — local dev (hot reload)
 
 ```bash
 # 1. deps — one shot (backend + CLI + frontend, all from lockfiles)
@@ -266,7 +278,7 @@ Open logical gaps from the latest audit live in
 - [x] MCP catalog trust gate: recommended servers install disabled and require explicit trust before host execution
 - [x] Dev status + live provider smoke checks with classified provider failures
 - [ ] Compare N models side-by-side
-- [ ] No-Docker / desktop-style first-run launcher
+- [x] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
