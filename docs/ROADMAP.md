@@ -151,6 +151,78 @@ Scope:
 
 Owner/worktree: `codex/chat-composer-tools`.
 
+### 3. No-Docker Desktop First-Run Launcher
+
+Status: implemented in `codex/first-run-launcher`.
+
+Goal: let a new local user start the app without Docker or manual server wiring.
+
+Scope:
+
+- `python3 scripts/launch.py` installs missing backend/frontend app deps, starts
+  native Ollama if available, starts backend + frontend, and opens the browser.
+- `AI Directive.command` provides a macOS double-click wrapper.
+- Web search is disabled by default in this path unless `AIDIR_SEARXNG_URL` is
+  already configured or the user passes `--with-search` to start SearXNG via
+  Docker Compose.
+
+Owner/worktree: `codex/first-run-launcher`.
+
+### 4. API Docs Mechanical Verification
+
+Goal: close the remaining issue-finder gap by making API docs exact enough for
+CI to verify against FastAPI route registration.
+
+Scope:
+
+- Split compressed API rows in `docs/API.md` into exact method/path rows.
+- Add a route-vs-doc test that fails when a new `/api/...` route is undocumented.
+- Keep aliases/query examples as notes under exact rows, not as compressed route
+  cells.
+
+### 5. Compare N Models Side By Side
+
+Goal: give users a direct model comparison surface outside Council's judged
+answer flow.
+
+Scope:
+
+- Create a comparison workspace where the same prompt runs against selected
+  models in parallel.
+- Show answers, latency, usage, provider route, grounding sources, and export.
+- Reuse the current provider filters/model picker and chat streaming contracts.
+
+### 6. RAG Phase 2
+
+Goal: improve Knowledge retrieval quality and citation reliability.
+
+Scope:
+
+- Add hybrid lexical/vector retrieval and reranking.
+- Evaluate `sqlite-vec` for local KNN once data size justifies it.
+- Strengthen citation grounding so answers cite the exact chunk/title more
+  consistently.
+
+### 7. Advanced Chat Tools Contracts
+
+Goal: expand the composer Tools popover only when backend contracts exist.
+
+Scope:
+
+- Web Fetch toggle for explicit URL retrieval.
+- Fusion/compare/advisor/subagent controls once their backend behavior is
+  defined.
+- Optional response-profile controls if they should become per-chat instead of
+  app-wide settings.
+
+### 8. Faster Local Inference
+
+Goal: reduce local model latency where the runtime supports it.
+
+Status: parked. True speculative decoding remains blocked until Ollama supports
+the needed GGUF path in our target setup; keep current warm/keep-alive controls
+as the practical performance path.
+
 ## Parallel Work Rules For Upcoming Phases
 
 - Use a new worktree for every independent phase or fix.
@@ -164,5 +236,6 @@ Owner/worktree: `codex/chat-composer-tools`.
 ## Recommended Immediate Start
 
 Resume **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, continue manual product testing and prioritize
-the next independent implementation phase: **Chat Memory And Advanced Tools UI**.
+ready. If the report is not ready, the next independent implementation phase is
+**API Docs Mechanical Verification**, followed by **Compare N Models Side By
+Side**.
