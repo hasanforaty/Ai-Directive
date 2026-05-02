@@ -13,7 +13,7 @@ so the rest of the app never has to know provider-specific details.
 
 import json
 
-from . import config, db, remote_nodes
+from . import config, db, provider_profiles, remote_nodes
 from .providers import agentrouter, ollama, openrouter
 
 # Cloud models the user has deactivated (so they don't clutter the pickers) are
@@ -85,7 +85,7 @@ def _route_tags(model: dict) -> list[str]:
         tags.update({"local", "private", "no-api-key"})
     elif model_type == "cloud":
         tags.add("cloud")
-        if provider in {"openrouter", "agentrouter"}:
+        if provider in {"openrouter", "agentrouter"} or model.get("gateway") or "gateway" in tags:
             tags.add("gateway")
         else:
             tags.add("direct")
@@ -137,8 +137,9 @@ async def list_cloud_catalog() -> list[dict]:
     ollama_cloud = await ollama.list_cloud_models(ollama_key) if ollama_key else []
     openrouter_models = await openrouter.list_models(openrouter_key) if openrouter_key else []
     agentrouter_models = await agentrouter.list_models(agentrouter_key) if agentrouter_key else []
+    custom_models = await provider_profiles.list_models(keys)
     curated = [m for m in _cloud_models() if m["available"]]
-    return _with_enabled(ollama_cloud + openrouter_models + agentrouter_models + curated)
+    return _with_enabled(ollama_cloud + openrouter_models + agentrouter_models + custom_models + curated)
 
 # Curated cloud catalog. Edit freely — these are just the defaults that show up
 # when the matching API key is present. ids double as LiteLLM model strings.
@@ -193,12 +194,13 @@ async def list_models() -> list[dict]:
     agentrouter_key = keys.get("agentrouter")
     if agentrouter_key:
         agentrouter_models = await agentrouter.list_models(agentrouter_key)
+    custom_models = await provider_profiles.list_models(keys)
     remote_models = await remote_nodes.list_models()
     # Any deactivated cloud model (Ollama Cloud OR a keyed provider's catalog
     # model) is hidden from the pickers — manage on the Models page.
     cloud = [
         m
-        for m in (ollama_cloud + openrouter_models + agentrouter_models + _cloud_models())
+        for m in (ollama_cloud + openrouter_models + agentrouter_models + custom_models + _cloud_models())
         if cloud_model_enabled(m["id"], default=m.get("default_enabled", True))
     ]
     return _with_route_metadata(local + cloud + remote_models)
@@ -241,6 +243,10 @@ def resolve(model_id: str) -> dict:
             "api_base": config.AGENTROUTER_BASE,
             **({"api_key": key} if key else {}),
         }
+    if provider_profiles.is_custom_model_id(model_id):
+        provider, _name = provider_profiles.split_model_id(model_id)
+        key = config.cloud_api_keys().get(provider)
+        return provider_profiles.resolve(model_id, key)
     # Cloud ids are already valid LiteLLM model strings. Pass the resolved key
     # explicitly so encrypted app-stored keys do not need to be exported.
     provider = next((m["provider"] for m in CLOUD_CATALOG if m["id"] == model_id), None)

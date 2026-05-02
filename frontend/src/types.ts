@@ -2,6 +2,7 @@ export interface Model {
   id: string
   label: string
   provider: string
+  provider_label?: string
   type: 'local' | 'cloud'
   available: boolean
   /** False for embedding-only local models, which can't do chat completions.
@@ -359,6 +360,9 @@ export type AgentImportInstallResult = {
 
 export interface ProviderKeyStatus {
   env_name: string
+  label?: string | null
+  hint?: string | null
+  custom?: boolean
   present: boolean
   source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'keychain' | 'none'
   stored: boolean
@@ -371,6 +375,7 @@ export interface CloudModel {
   id: string
   label: string
   provider: string
+  provider_label?: string
   type: string
   available: boolean
   chat: boolean

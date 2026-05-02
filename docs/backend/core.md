@@ -1,9 +1,9 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, web.py, embeddings.py, rag.py, grounding.py, usage.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, web.py, embeddings.py, rag.py, grounding.py, usage.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Backend core modules
@@ -43,7 +43,8 @@ LAN/private hosts (the legit cases); `_valid_model_name` (on `POST
 /api/models/pull`) rejects whitespace/traversal/embedded-URL names before they
 reach Ollama (Probllama CVE-2024-37032). Both raise `HTTPException(400)`.
 Provider-key writes under `/api/settings/provider-keys/{provider}` accept only
-known providers, require a non-empty key, and encrypt before writing to SQLite.
+known built-in providers or installed custom provider profiles, require a
+non-empty key, and encrypt before writing to SQLite.
 The app-level `response_profile` setting is stored in SQLite settings:
 `balanced` is the default, while `concise` prepends a small system message to
 normal chat and stateless `/api/complete` requests so user-facing completions can
@@ -98,16 +99,17 @@ encrypted serving token), `NODE_ID`
 `browse_roots()` (file-picker allow-roots), `cloud_api_keys()`,
 `provider_key_status()`, and `provider_env()`.
 `cloud_api_keys()` resolves each provider key as **provider env var → encrypted
-SQLite secret → OS keychain fallback → None**. The key providers live in one map,
+SQLite secret → OS keychain fallback → None**. Built-in key providers live in
 `_PROVIDER_ENV` (`openai`, `anthropic`, `gemini`, **`ollama`** =
 `OLLAMA_API_KEY`, **`openrouter`** = `OPENROUTER_API_KEY`, **`agentrouter`** =
-`AGENT_ROUTER_TOKEN`), so adding a provider gives it the full encrypted-key +
-Settings-UI + validation path for free. Local Ollama still uses the host setting;
-`OLLAMA_CLOUD_BASE`, `OPENROUTER_BASE`, and `AGENTROUTER_BASE` are the
+`AGENT_ROUTER_TOKEN`); installed custom provider profiles add their own
+validated env names. Local Ollama still uses the host setting;
+`OLLAMA_CLOUD_BASE`, `OPENROUTER_BASE`, and `AGENTROUTER_BASE` are the built-in
 OpenAI-compatible cloud endpoints.
 Encrypted SQLite secrets require `AI_DIRECTIVE_SECRETS_KEY`; without it, saved keys
 are reported as locked. `provider_key_status()` returns only safe metadata for the
-UI (`present`, `source`, `stored`, `env_name`, `editable`) — never plaintext keys.
+UI (`present`, `source`, `stored`, `env_name`, `editable`, plus custom provider
+label/hint metadata when available) — never plaintext keys.
 `langfuse_settings()` / `observability_enabled()` resolve the optional Langfuse
 keys the same way (env → keychain → None) plus `LANGFUSE_HOST` (default
 `http://localhost:3000`); enabled only when both keys are present.
@@ -138,9 +140,13 @@ The single source of truth for "what can I chat with" and how to call it.
   catalog, briefly cached, and normalized with pricing/modality/tool metadata.
   **AgentRouter** models (provider `agentrouter`, id `agentrouter/<model>`) are a
   reviewed curated catalog because its docs expose OpenAI/Anthropic-compatible
-  routes but not a public catalog suitable for live listing. `chat` is `False`
-  for embedding-only local models; chat/council/group/agent selectors + the
-  workflow planner skip non-chat models, while RAG keeps using them.
+  routes but not a public catalog suitable for live listing. **Custom provider
+  profiles** (provider id from JSON, model id `custom/<provider>/<model>`) are
+  declarative OpenAI-compatible routes imported from Settings; static profile
+  models and optional basic `/models` rows are normalized into the same
+  cloud-model shape with `provider_label`. `chat` is `False` for embedding-only
+  local models; chat/council/group/agent selectors + the workflow planner skip
+  non-chat models, while RAG keeps using them.
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
   ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx`;
   **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +
@@ -148,8 +154,10 @@ The single source of truth for "what can I chat with" and how to call it.
   `ollama` key; **OpenRouter** ids (`openrouter/<name>`) → `openai/<name>` +
   `config.OPENROUTER_BASE` + the resolved `openrouter` key; **AgentRouter** ids
   (`agentrouter/<name>`) → `openai/<name>` + `config.AGENTROUTER_BASE` + the
-  resolved `agentrouter` key; other cloud ids are already valid LiteLLM strings +
-  the resolved `api_key`. **Everything that calls a model goes through
+  resolved `agentrouter` key; custom profile ids (`custom/<provider>/<model>`) →
+  `openai/<model>` + the profile `base_url` + the resolved custom-provider key;
+  other cloud ids are already valid LiteLLM strings + the resolved `api_key`.
+  **Everything that calls a model goes through
   `resolve`.**
 - `CLOUD_CATALOG` — the curated cloud model list (ids double as LiteLLM strings).
 - **Cloud-model activation (all providers)** — cloud lists can get large, so the
@@ -173,6 +181,15 @@ The single source of truth for "what can I chat with" and how to call it.
   `no-api-key`, `free`, `paid`, `tools`, `vision`, and `high-context`.
   They are UI decision support only; they do not auto-reroute requests or merge
   duplicate upstream models.
+
+## provider_profiles.py — declarative provider profiles
+Validates and stores user-imported provider JSON. Profiles are configuration,
+not executable plugins: v1 only supports `kind:"openai_compatible"` with bearer
+auth, a safe http(s) `base_url`, a generated or explicit env var name, and static
+model rows or a basic OpenAI-style `models_endpoint`. Built-in provider ids are
+rejected so profiles cannot silently override shipped providers. Runtime model
+ids are namespaced as `custom/<provider>/<model>` and resolve through LiteLLM's
+OpenAI adapter.
 
 ## model_runtime.py / remote_nodes.py — model execution
 `model_runtime.acompletion(model_id, messages, stream, **kwargs)` is the unified

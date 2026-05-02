@@ -426,6 +426,22 @@ export const api = {
     )
   },
 
+  async installProviderProfile(profile: unknown): Promise<Settings> {
+    return json<Settings>(
+      await fetch('/api/settings/provider-profiles', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ profile }),
+      }),
+    )
+  },
+
+  async deleteProviderProfile(provider: string): Promise<Settings> {
+    return json<Settings>(
+      await fetch(`/api/settings/provider-profiles/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+    )
+  },
+
   async remoteNodes(): Promise<RemoteNode[]> {
     return (await json<{ nodes: RemoteNode[] }>(await fetch('/api/remote-nodes'))).nodes
   },

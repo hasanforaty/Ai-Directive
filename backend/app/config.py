@@ -155,11 +155,23 @@ AGENTROUTER_BASE = os.getenv("AIDIR_AGENTROUTER_BASE", "https://agentrouter.org/
 
 
 def provider_env(provider: str) -> str | None:
-    return _PROVIDER_ENV.get(provider)
+    if provider in _PROVIDER_ENV:
+        return _PROVIDER_ENV[provider]
+    try:
+        from . import provider_profiles
+        return provider_profiles.env_name(provider)
+    except Exception:
+        return None
 
 
 def provider_names() -> list[str]:
-    return list(_PROVIDER_ENV)
+    names = list(_PROVIDER_ENV)
+    try:
+        from . import provider_profiles
+        names.extend(pid for pid in provider_profiles.provider_metadata() if pid not in names)
+    except Exception:
+        pass
+    return names
 
 
 def _from_keychain(env_name: str) -> str | None:
@@ -183,7 +195,10 @@ def cloud_api_keys() -> dict[str, str | None]:
     AI_DIRECTIVE_SECRETS_KEY in the backend environment.
     """
     out: dict[str, str | None] = {}
-    for provider, env_name in _PROVIDER_ENV.items():
+    for provider in provider_names():
+        env_name = provider_env(provider)
+        if not env_name:
+            continue
         out[provider] = os.getenv(env_name) or _from_encrypted_secret(provider) or _from_keychain(env_name)
     return out
 
@@ -210,7 +225,16 @@ def provider_key_status() -> dict[str, dict[str, object]]:
         key_ready = False
 
     status: dict[str, dict[str, object]] = {}
-    for provider, env_name in _PROVIDER_ENV.items():
+    try:
+        from . import provider_profiles
+        metadata = provider_profiles.provider_metadata()
+    except Exception:
+        metadata = {}
+
+    for provider in provider_names():
+        env_name = provider_env(provider)
+        if not env_name:
+            continue
         row = stored.get(provider)
         if os.getenv(env_name):
             source = "env"
@@ -235,6 +259,9 @@ def provider_key_status() -> dict[str, dict[str, object]]:
             present = False
         status[provider] = {
             "env_name": env_name,
+            "label": metadata.get(provider, {}).get("label"),
+            "hint": metadata.get(provider, {}).get("hint"),
+            "custom": bool(metadata.get(provider, {}).get("custom")),
             "present": present,
             "source": source,
             "stored": row is not None,

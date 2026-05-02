@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Data model
@@ -51,12 +51,20 @@ hold `node_serving_token_ciphertext`, the encrypted serving token used by
 
 ### provider_secrets
 Encrypted cloud-provider API keys, one row per provider (`openai`, `anthropic`,
-`gemini`, `ollama`, `openrouter`, `agentrouter`). Columns: `provider`,
-`env_name`, `ciphertext`, `updated_at`.
+`gemini`, `ollama`, `openrouter`, `agentrouter`, plus custom provider profile
+ids). Columns: `provider`, `env_name`, `ciphertext`, `updated_at`.
 Ciphertexts are encrypted with the backend env value `AI_DIRECTIVE_SECRETS_KEY`;
 the key itself is never stored in SQLite. If the env value is missing or changed,
 stored keys remain present but locked/unusable until the original value is
 restored.
+
+### provider_profiles
+Declarative custom cloud-provider definitions imported from JSON. Columns:
+`provider` (profile id), `label`, `profile_json` (normalized schema v1 JSON),
+`created_at`, and `updated_at`. Profiles are configuration only, not executable
+plugins. V1 supports OpenAI-compatible providers with bearer auth, a base URL,
+and either static model rows or a basic OpenAI-style models endpoint. Deleting a
+provider profile also deletes its encrypted row from `provider_secrets`.
 
 ### remote_nodes
 Controller-side trusted AI Directive node definitions. Columns: `id`, unique
