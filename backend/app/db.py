@@ -5,6 +5,7 @@ Tables:
   messages(id, conversation_id, role, content, model_id, created_at)
   settings(key, value)        -- runtime overrides, e.g. the Ollama host
   provider_secrets(provider, env_name, ciphertext, updated_at)
+  provider_profiles(provider, label, profile_json, created_at, updated_at)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   library(name, ...)          -- the user's editable local-model list
 """
@@ -75,6 +76,13 @@ def init_db() -> None:
                 env_name   TEXT NOT NULL,
                 ciphertext TEXT NOT NULL,
                 updated_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS provider_profiles (
+                provider     TEXT PRIMARY KEY,
+                label        TEXT NOT NULL,
+                profile_json TEXT NOT NULL,
+                created_at   REAL NOT NULL,
+                updated_at   REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS remote_nodes (
                 id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -318,6 +326,38 @@ def set_provider_secret(provider: str, env_name: str, ciphertext: str) -> None:
 
 def delete_provider_secret(provider: str) -> None:
     with _cursor() as cur:
+        cur.execute("DELETE FROM provider_secrets WHERE provider = ?", (provider,))
+
+
+# --- custom provider profiles ----------------------------------------------
+
+def list_provider_profiles() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM provider_profiles ORDER BY label").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_provider_profile(provider: str) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM provider_profiles WHERE provider = ?", (provider,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_provider_profile(provider: str, label: str, profile_json: str) -> None:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO provider_profiles(provider, label, profile_json, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?) "
+            "ON CONFLICT(provider) DO UPDATE SET label = excluded.label, "
+            "profile_json = excluded.profile_json, updated_at = excluded.updated_at",
+            (provider, label, profile_json, now, now),
+        )
+
+
+def delete_provider_profile(provider: str) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM provider_profiles WHERE provider = ?", (provider,))
         cur.execute("DELETE FROM provider_secrets WHERE provider = ?", (provider,))
 
 

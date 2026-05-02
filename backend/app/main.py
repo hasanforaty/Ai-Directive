@@ -38,7 +38,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -184,6 +184,10 @@ class UpdateSettings(BaseModel):
 
 class ProviderKeyBody(BaseModel):
     api_key: str
+
+
+class ProviderProfileBody(BaseModel):
+    profile: dict
 
 
 class RemoteNodeBody(BaseModel):
@@ -1977,6 +1981,24 @@ async def delete_provider_key(provider: str) -> dict:
     if config.provider_env(provider) is None:
         raise HTTPException(404, "unknown provider")
     db.delete_provider_secret(provider)
+    return await get_settings()
+
+
+@app.post("/api/settings/provider-profiles")
+async def install_provider_profile(body: ProviderProfileBody) -> dict:
+    try:
+        provider_profiles.install_profile(body.profile)
+    except provider_profiles.ProviderProfileError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await get_settings()
+
+
+@app.delete("/api/settings/provider-profiles/{provider}")
+async def delete_provider_profile(provider: str) -> dict:
+    profile = provider_profiles.get_profile(provider)
+    if not profile:
+        raise HTTPException(404, "unknown custom provider")
+    provider_profiles.delete_profile(provider)
     return await get_settings()
 
 

@@ -1,7 +1,7 @@
 import type { CloudModel, Model } from '../types'
 
 type DisplayModel = Pick<Model | CloudModel,
-  'id' | 'label' | 'provider' | 'type' | 'free' | 'paid' | 'vision' | 'tools' | 'context_length' | 'upstream_provider' | 'route_tags'
+  'id' | 'label' | 'provider' | 'type' | 'free' | 'paid' | 'vision' | 'tools' | 'context_length' | 'upstream_provider' | 'route_tags' | 'provider_label'
 > & Partial<Pick<Model, 'remote' | 'node_name' | 'node_slug' | 'node_model_id'>>
 
 const PROVIDER_LABEL: Record<string, string> = {
@@ -34,7 +34,7 @@ export function routeLabel(model: DisplayModel): string {
   const upstream = model.upstream_provider && model.upstream_provider !== model.provider
     ? `${providerLabel(model.upstream_provider)} via `
     : ''
-  return `${upstream}${providerLabel(model.provider)}`
+  return `${upstream}${model.provider_label ?? providerLabel(model.provider)}`
 }
 
 export function routeDetail(model: DisplayModel): string {

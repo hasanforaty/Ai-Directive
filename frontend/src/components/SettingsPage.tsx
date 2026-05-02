@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
 import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, RemoteNodeEvent, Settings, ToolSpec } from '../types'
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 
 interface Props {
   onSaved: () => void
@@ -89,6 +90,8 @@ export function SettingsPage({ onSaved }: Props) {
   const [savingRemote, setSavingRemote] = useState<string | null>(null)
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
+  const [providerProfileJson, setProviderProfileJson] = useState('')
+  const [installingProviderProfile, setInstallingProviderProfile] = useState(false)
   const [savingHost, setSavingHost] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingProvider, setSavingProvider] = useState<string | null>(null)
@@ -370,6 +373,47 @@ export function SettingsPage({ onSaved }: Props) {
       toast.success(`${PROVIDER_LABEL[provider] ?? provider} encrypted key removed`)
     } catch (e) {
       toast.error(`Could not remove ${PROVIDER_LABEL[provider] ?? provider} key`, { description: (e as Error).message })
+    } finally {
+      setSavingProvider(null)
+    }
+  }
+
+  async function installProviderProfile() {
+    setInstallingProviderProfile(true)
+    try {
+      const profile = JSON.parse(providerProfileJson)
+      const updated = await api.installProviderProfile(profile)
+      setSettings(updated)
+      setProviderProfileJson('')
+      onSaved()
+      toast.success('Provider profile installed')
+    } catch (e) {
+      const message = e instanceof SyntaxError ? 'JSON is not valid.' : (e as Error).message
+      toast.error('Could not install provider profile', { description: message })
+    } finally {
+      setInstallingProviderProfile(false)
+    }
+  }
+
+  async function readProviderProfileFile(file: File | null) {
+    if (!file) return
+    try {
+      setProviderProfileJson(await file.text())
+    } catch (e) {
+      toast.error('Could not read provider JSON', { description: (e as Error).message })
+    }
+  }
+
+  async function removeProviderProfile(provider: string) {
+    if (!confirm(`Remove custom provider ${provider}? This also removes its encrypted key.`)) return
+    setSavingProvider(provider)
+    try {
+      const updated = await api.deleteProviderProfile(provider)
+      setSettings(updated)
+      onSaved()
+      toast.success('Custom provider removed')
+    } catch (e) {
+      toast.error('Could not remove provider profile', { description: (e as Error).message })
     } finally {
       setSavingProvider(null)
     }
@@ -710,16 +754,56 @@ export function SettingsPage({ onSaved }: Props) {
                 </div>
               )}
 
+              <details className="group mb-3 rounded-lg border border-border bg-secondary/20 [&_summary::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2">
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                  <FileJson className="size-4 text-primary" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">Custom provider JSON</div>
+                    <div className="text-xs text-muted-foreground">Install OpenAI-compatible provider profiles.</div>
+                  </div>
+                </summary>
+                <div className="border-t border-border p-3">
+                  <Textarea
+                    value={providerProfileJson}
+                    onChange={(e) => setProviderProfileJson(e.target.value)}
+                    rows={6}
+                    placeholder='{"schema_version":1,"id":"my_provider","label":"My Provider","kind":"openai_compatible","base_url":"https://api.example.com/v1","auth":{"type":"bearer"},"models":[{"id":"model-name","label":"Model Name","paid":true}]}'
+                    className="font-mono text-xs"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <Input
+                      type="file"
+                      accept=".json,application/json"
+                      className="h-9 max-w-sm"
+                      onChange={(e) => {
+                        void readProviderProfileFile(e.target.files?.[0] ?? null)
+                        e.currentTarget.value = ''
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      className="gap-1.5"
+                      disabled={installingProviderProfile || !providerProfileJson.trim()}
+                      onClick={() => void installProviderProfile()}
+                    >
+                      {installingProviderProfile ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                      Install profile
+                    </Button>
+                  </div>
+                </div>
+              </details>
+
               <div className="max-h-[min(62vh,560px)] space-y-2 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
                 {providerEntries.map(([provider, status]) => (
                   <div key={provider} className="rounded-lg border border-border bg-secondary/30 p-2.5">
                     <div className="mb-2 flex flex-wrap items-start gap-2">
                       {status.present ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-400" /> : <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
                       <div className="min-w-[180px] flex-1">
-                        <div className="font-medium leading-tight">{PROVIDER_LABEL[provider] ?? provider}</div>
+                        <div className="font-medium leading-tight">{status.label ?? PROVIDER_LABEL[provider] ?? provider}</div>
                         <div className="text-xs text-muted-foreground">{status.env_name}</div>
-                        {PROVIDER_HINT[provider] && (
-                          <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{PROVIDER_HINT[provider]}</div>
+                        {(status.hint ?? PROVIDER_HINT[provider]) && (
+                          <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{status.hint ?? PROVIDER_HINT[provider]}</div>
                         )}
                       </div>
                       <Badge variant="outline" className={cn('shrink-0', sourceTone(status.source))}>{SOURCE_LABEL[status.source]}</Badge>
@@ -750,6 +834,16 @@ export function SettingsPage({ onSaved }: Props) {
                       >
                         <Trash2 className="size-4" />
                       </Button>
+                      {status.custom && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={savingProvider === provider}
+                          onClick={() => void removeProviderProfile(provider)}
+                        >
+                          Remove provider
+                        </Button>
+                      )}
                     </div>
                     {status.source === 'env' && (
                       <p className="mt-2 text-xs text-muted-foreground">

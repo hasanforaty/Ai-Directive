@@ -29,8 +29,8 @@ const CLOUD_PROVIDER_LABEL: Record<string, string> = {
   ollama: 'Ollama Cloud', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter', agentrouter: 'AgentRouter',
 }
 
-function cloudProviderLabel(provider: string): string {
-  return CLOUD_PROVIDER_LABEL[provider] ?? provider
+function cloudProviderLabel(provider: string, labels: Record<string, string> = {}): string {
+  return labels[provider] ?? CLOUD_PROVIDER_LABEL[provider] ?? provider
 }
 
 // A small pill (tags, provenance, cloud markers).
@@ -89,9 +89,16 @@ export function ModelsPage({ onChanged }: Props) {
   const [cloudProvider, setCloudProvider] = useState('__all__')
   const [cloudPricing, setCloudPricing] = useState('__all__')
   const [cloudCapability, setCloudCapability] = useState('__all__')
-  const cloudProviders = useMemo(
-    () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => cloudProviderLabel(a).localeCompare(cloudProviderLabel(b))),
+  const cloudProviderLabels = useMemo(
+    () => cloud.reduce((acc, m) => {
+      if (m.provider_label) acc[m.provider] = m.provider_label
+      return acc
+    }, {} as Record<string, string>),
     [cloud],
+  )
+  const cloudProviders = useMemo(
+    () => Array.from(new Set(cloud.map((m) => m.provider))).sort((a, b) => cloudProviderLabel(a, cloudProviderLabels).localeCompare(cloudProviderLabel(b, cloudProviderLabels))),
+    [cloud, cloudProviderLabels],
   )
   const cloudProviderStats = useMemo(
     () => cloudProviders.map((provider) => {
@@ -661,7 +668,7 @@ export function ModelsPage({ onChanged }: Props) {
               <ProviderFilterChip
                 key={stat.provider}
                 active={cloudProvider === stat.provider}
-                label={cloudProviderLabel(stat.provider)}
+                label={cloudProviderLabel(stat.provider, cloudProviderLabels)}
                 count={stat.total}
                 activeCount={stat.active}
                 onClick={() => setCloudProvider(stat.provider)}
@@ -714,7 +721,7 @@ export function ModelsPage({ onChanged }: Props) {
           {Object.entries(cloudByProvider).map(([prov, models]) => (
             <div key={prov} className="mb-4 last:mb-0">
               <div className="mb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                <span>{cloudProviderLabel(prov)}</span>
+                <span>{cloudProviderLabel(prov, cloudProviderLabels)}</span>
                 <Pill className="border border-border text-muted-foreground">{models.filter((m) => m.enabled).length} active</Pill>
                 <Pill className="border border-border text-muted-foreground">{models.length} shown</Pill>
               </div>
