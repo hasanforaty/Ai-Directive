@@ -19,10 +19,12 @@ import asyncio
 import json
 import logging
 import os
+import tempfile
 from contextlib import asynccontextmanager
+from os.path import basename
 from pathlib import Path
 
-from . import config, db, tools
+from . import config, db, mcp_catalog, tools
 
 log = logging.getLogger("aidir.mcp")
 
@@ -163,11 +165,43 @@ def _clear_registered_mcp_tools() -> None:
         tools.REGISTRY.pop(name, None)
 
 
+def _with_runtime_env(cfg: dict) -> dict:
+    """Add app-owned runtime env defaults without mutating the saved config."""
+    out = dict(cfg)
+    env = {str(k): str(v) for k, v in (cfg.get("env") or {}).items()}
+    if basename(str(cfg.get("command") or "")) == "npx":
+        env = mcp_catalog.npx_runtime_env(env)
+    if env:
+        out["env"] = env
+    return out
+
+
+def _flatten_exception_messages(exc: BaseException) -> list[str]:
+    if isinstance(exc, BaseExceptionGroup):
+        messages: list[str] = []
+        for sub in exc.exceptions:
+            messages.extend(_flatten_exception_messages(sub))
+        return messages
+    text = str(exc).strip()
+    return [text] if text else [exc.__class__.__name__]
+
+
+def _server_error(exc: Exception, stderr: str) -> RuntimeError:
+    parts = [p for p in _flatten_exception_messages(exc) if p and not p.startswith("unhandled errors in a TaskGroup")]
+    detail = "; ".join(dict.fromkeys(parts)) or str(exc) or exc.__class__.__name__
+    stderr = "\n".join(line.strip() for line in stderr.splitlines() if line.strip())
+    if stderr:
+        tail = "\n".join(stderr.splitlines()[-8:])
+        detail = f"{detail}\n{tail}"
+    return RuntimeError(detail)
+
+
 @asynccontextmanager
 async def _session(cfg: dict):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
+    cfg = _with_runtime_env(cfg)
     params = StdioServerParameters(
         command=cfg["command"],
         args=cfg.get("args") or [],
@@ -176,10 +210,15 @@ async def _session(cfg: dict):
         env=cfg.get("env") or None,
         cwd=cfg.get("cwd"),
     )
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            yield session
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stderr:
+        try:
+            async with stdio_client(params, errlog=stderr) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    yield session
+        except Exception as exc:
+            stderr.seek(0)
+            raise _server_error(exc, stderr.read()) from exc
 
 
 async def _discover(cfg: dict) -> list:

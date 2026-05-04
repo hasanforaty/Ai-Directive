@@ -72,6 +72,24 @@ def test_tool_run_routes_to_mcp_call(monkeypatch):
     assert seen["call"] == ("search", {"q": 1})
 
 
+def test_npx_runtime_env_is_injected_for_existing_configs(monkeypatch):
+    monkeypatch.setattr(mcp_client.mcp_catalog, "default_npm_cache_dir", lambda: "/tmp/aidir-npm-cache")
+    cfg = mcp_client._with_runtime_env({
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+    })
+    assert cfg["env"]["NPM_CONFIG_CACHE"] == "/tmp/aidir-npm-cache"
+    assert cfg["env"]["NPM_CONFIG_UPDATE_NOTIFIER"] == "false"
+
+
+def test_taskgroup_errors_are_unwrapped_with_stderr():
+    exc = ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("Connection closed")])
+    out = mcp_client._server_error(exc, "npm error EACCES: permission denied\nextra\n")
+    assert "TaskGroup" not in str(out)
+    assert "Connection closed" in str(out)
+    assert "npm error EACCES" in str(out)
+
+
 @pytest.mark.asyncio
 async def test_sync_wraps_tools_and_removes_stale_mcp_tools(tmp_path, monkeypatch):
     fake = SimpleNamespace(name="search", description="d",
