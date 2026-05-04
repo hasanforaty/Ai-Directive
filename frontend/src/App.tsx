@@ -29,7 +29,7 @@ const LAST_MODEL_KEY = 'ai-directive:last-model'
 const CHAT_MEMORY_MODE_KEY = 'ai-directive:chat-memory-mode'
 const CHAT_MEMORY_TURNS_KEY = 'ai-directive:chat-memory-turns'
 type ChatMemoryMode = 'auto' | 'last_n' | 'off'
-type QueuedChatMessage = { content: string; attachments: ChatAttachment[] }
+type QueuedChatMessage = { id: number; content: string; attachments: ChatAttachment[] }
 
 function ChatToolsPopover({
   useDocs,
@@ -145,10 +145,11 @@ export default function App() {
     const saved = Number(localStorage.getItem(CHAT_MEMORY_TURNS_KEY))
     return Number.isFinite(saved) && saved >= 1 ? Math.min(200, Math.max(1, Math.round(saved))) : 24
   })
-  const [queuedMessage, setQueuedMessage] = useState<QueuedChatMessage | null>(null)
+  const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
   const [view, setView] = useState<View>('chat')
   const activeRef = useRef<Conversation | null>(null)
-  const queuedRef = useRef<QueuedChatMessage | null>(null)
+  const queuedRef = useRef<QueuedChatMessage[]>([])
+  const queuedIdRef = useRef(1)
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
@@ -228,15 +229,19 @@ export default function App() {
     localStorage.setItem(CHAT_MEMORY_TURNS_KEY, String(next))
   }
 
-  function updateQueuedMessage(content: string) {
-    const next = queuedRef.current ? { ...queuedRef.current, content } : null
+  function setQueue(next: QueuedChatMessage[]) {
     queuedRef.current = next
-    setQueuedMessage(next)
+    setQueuedMessages(next)
   }
 
-  function cancelQueuedMessage() {
-    queuedRef.current = null
-    setQueuedMessage(null)
+  function updateQueuedMessage(id: number, content: string) {
+    setQueue(queuedRef.current.map((message) => (
+      message.id === id ? { ...message, content } : message
+    )))
+  }
+
+  function cancelQueuedMessage(id: number) {
+    setQueue(queuedRef.current.filter((message) => message.id !== id))
   }
 
   function toggleMember(id: string) {
@@ -257,9 +262,7 @@ export default function App() {
   async function send(text: string, attachments: ChatAttachment[] = []) {
     if (!canSend) return
     if (streaming) {
-      const next = { content: text, attachments }
-      queuedRef.current = next
-      setQueuedMessage(next)
+      setQueue([...queuedRef.current, { id: queuedIdRef.current++, content: text, attachments }])
       return
     }
 
@@ -388,10 +391,14 @@ export default function App() {
     } finally {
       setStreaming(false)
       await refreshConversations()
-      const nextQueued = queuedRef.current
-      if (nextQueued?.content.trim()) {
-        queuedRef.current = null
-        setQueuedMessage(null)
+      const queue = [...queuedRef.current]
+      let nextQueued: QueuedChatMessage | undefined
+      while (queue.length && !nextQueued) {
+        const candidate = queue.shift()
+        if (candidate?.content.trim()) nextQueued = candidate
+      }
+      setQueue(queue)
+      if (nextQueued) {
         window.setTimeout(() => { void send(nextQueued.content, nextQueued.attachments) }, 0)
       }
     }
@@ -492,7 +499,7 @@ export default function App() {
               canSend={canSend}
               onSend={send}
               toolsControl={toolsControl}
-              queuedMessage={queuedMessage}
+              queuedMessages={queuedMessages}
               onUpdateQueuedMessage={updateQueuedMessage}
               onCancelQueuedMessage={cancelQueuedMessage}
             />
