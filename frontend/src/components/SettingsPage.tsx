@@ -1743,7 +1743,7 @@ export function SettingsPage({ onSaved }: Props) {
                           onClick={() => void installFromCatalog(entry)}
                         >
                           {installing === entry.key ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                          Add disabled
+                          Add
                         </Button>
                       )}
                     </div>
