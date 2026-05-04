@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -124,15 +124,19 @@ servers and registers each tool as `mcp__<server>__<tool>` with `mutates=True`
 It tracks per-server status (`connected`, `tool_count`, `error`) for
 `GET /api/mcp/servers`; a disabled server stays disconnected with zero tools.
 Each call opens a short-lived stdio session (`asyncio.run` inside the threaded
-sync `run`); the subprocess gets ONLY its declared `env`, never the app's
-environment. A server that fails to start is logged and surfaced in status, but
-startup/refresh continue for the rest.
+sync `run`); the subprocess gets the MCP client's default environment plus only
+the server's declared safe `env` entries, never the app's full secrets
+environment. `npx` servers also get an app-owned npm cache
+(`backend/data/npm-cache`) injected at launch, so catalog servers do not depend
+on the user's global `~/.npm` permissions. A server that fails to start is logged
+and surfaced in status with nested `TaskGroup` errors unwrapped and captured
+stderr appended, but startup/refresh continue for the rest.
 
 `add_server(name, cfg)` / `remove_server(name)` read-modify-write the config file
 (creating it on first add), so servers can be managed from the UI instead of
 hand-editing JSON. **`mcp_catalog.py`** is a curated "recommended servers" seed
 (git, github, sequential-thinking, memory, time) with `to_config()` building the
-stdio entry (pinned `version`, required `env`); `GET /api/mcp/catalog`,
+stdio entry (pinned `version`, required `env`, and `npx` cache env); `GET /api/mcp/catalog`,
 `POST /api/mcp/install`, and `DELETE /api/mcp/servers/{name}` drive one-click
 add/remove. `POST /api/mcp/install` requires explicit trust confirmation and
 writes catalog servers with `enabled:false`, so install itself never starts

@@ -12,15 +12,25 @@ def test_to_config_plain_entry():
     assert "env" not in cfg
 
 
-def test_to_config_with_env_and_version():
+def test_to_config_with_env_and_version(monkeypatch):
+    monkeypatch.setattr(mcp_catalog, "default_npm_cache_dir", lambda: "/tmp/aidir-npm-cache")
     gh = mcp_catalog.get("github")
     cfg = mcp_catalog.to_config(gh, {"GITHUB_PERSONAL_ACCESS_TOKEN": "tok123"})
     assert cfg["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"] == "tok123"
+    assert cfg["env"]["NPM_CONFIG_CACHE"] == "/tmp/aidir-npm-cache"
+    assert cfg["env"]["NPM_CONFIG_AUDIT"] == "false"
     # version pinning appends @version to the package spec
     pinned = mcp_catalog.to_config(mcp_catalog.CatalogEntry(
         key="x", name="X", description="", category="dev",
         command="npx", args=["-y", "pkg"], version="1.2.3"))
     assert pinned["args"][-1] == "pkg@1.2.3"
+
+
+def test_npx_entry_gets_app_owned_cache(monkeypatch):
+    monkeypatch.setattr(mcp_catalog, "default_npm_cache_dir", lambda: "/tmp/aidir-npm-cache")
+    cfg = mcp_catalog.to_config(mcp_catalog.get("sequential-thinking"))
+    assert cfg["env"]["NPM_CONFIG_CACHE"] == "/tmp/aidir-npm-cache"
+    assert cfg["env"]["NPM_CONFIG_FUND"] == "false"
 
 
 def test_to_config_can_write_disabled_server():

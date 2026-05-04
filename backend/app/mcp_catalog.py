@@ -16,6 +16,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import config
+
+
+NPM_CACHE_ENV = "NPM_CONFIG_CACHE"
+
+
+def default_npm_cache_dir() -> str:
+    """App-owned npm cache for npx-launched catalog servers.
+
+    Using ~/.npm makes one-click MCP installs depend on the user's global npm
+    cache permissions. A local cache keeps catalog servers self-contained.
+    """
+    path = config.BACKEND_DIR / "data" / "npm-cache"
+    path.mkdir(parents=True, exist_ok=True)
+    return str(path)
+
+
+def npx_runtime_env(env: dict | None = None) -> dict:
+    out = {str(k): str(v) for k, v in (env or {}).items()}
+    out.setdefault(NPM_CACHE_ENV, default_npm_cache_dir())
+    out.setdefault("NPM_CONFIG_AUDIT", "false")
+    out.setdefault("NPM_CONFIG_FUND", "false")
+    out.setdefault("NPM_CONFIG_UPDATE_NOTIFIER", "false")
+    return out
+
 
 @dataclass
 class CatalogEntry:
@@ -86,6 +111,11 @@ def to_config(entry: CatalogEntry, env_values: dict | None = None, *, enabled: b
     cfg: dict = {"command": entry.command, "args": args}
     if enabled is not None:
         cfg["enabled"] = enabled
+    env: dict[str, str] = {}
     if entry.env:
-        cfg["env"] = {k: (env_values or {}).get(k, "") for k in entry.env}
+        env.update({k: (env_values or {}).get(k, "") for k in entry.env})
+    if entry.command == "npx":
+        env = npx_runtime_env(env)
+    if env:
+        cfg["env"] = env
     return cfg
