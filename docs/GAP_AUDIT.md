@@ -2,7 +2,7 @@
 covers: cross-document implementation gap audit
 directive: Update this audit when a gap is closed, reclassified, or when a new
            cross-cutting product/security gap is found during planning.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Logical Gap Audit
@@ -76,18 +76,116 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   expose rollups, and the UI renders compact usage chips. Provider-exact tokens
   remain chat-only until non-stream structured calls expose provider usage.
 
+## Fixed During 2026-06-29 Audit Follow-Up
+
+- **Direct model-download URL safety**: `/api/models/download` now treats direct
+  GGUF URLs as untrusted network input. The downloader rejects non-public
+  http(s) targets, re-checks each redirect hop with the same SSRF guard used by
+  web fetch, uses a bounded read timeout, and refuses files above
+  `MODEL_DOWNLOAD_MAX_BYTES`.
+- **Agent data-file setup consistency**: `/api/agent/run` now validates attached
+  `data_files` before creating an agent session row. If workspace preparation
+  fails after session creation, the row is immediately marked `error` instead of
+  staying `running`.
+
 ## Open Gaps
 
-### 1. API docs are human-readable but hard to mechanically verify
+### 1. Workflow mutating tools are not approval-gated
+
+Severity: medium.
+
+Workflow `tool` steps can call `mutates=True` tools such as `write_file`,
+`run_command`, or MCP tools without the agent approval gate. This is especially
+important for scheduled workflows because they can run later without a human
+watching the tool choice.
+
+Relevant files: `backend/app/workflow.py`, `backend/app/tools.py`,
+`frontend/src/components/WorkflowsPage.tsx`.
+
+Recommended fix: add workflow-level mutation policy. A practical first version
+is to reject mutating tool steps unless the workflow/run is explicitly trusted,
+and to keep scheduled runs disabled for untrusted mutating workflows.
+
+### 2. Web grounding failure can degrade into an ungrounded answer
+
+Severity: medium.
+
+When `use_web:true` is requested and search fails or is unavailable, the backend
+can emit a source error but still send the original user prompt to the model.
+That lets the model answer normally even though the user requested grounded web
+search.
+
+Relevant files: `backend/app/grounding.py`, `backend/app/main.py`,
+`frontend/src/components/ChatView.tsx`.
+
+Recommended fix: fail the turn before generation when requested grounding has
+no usable context, or prepend an explicit retrieval-failed instruction that
+prevents pretending the answer is web-grounded.
+
+### 3. Mobile composer and memory summary still clip on narrow screens
+
+Severity: medium.
+
+The desktop UI is stable, but narrow mobile viewports can still clip the chat
+composer controls and the Models memory summary row.
+
+Relevant files: `frontend/src/components/ChatView.tsx`,
+`frontend/src/components/MemoryPanel.tsx`.
+
+Recommended fix: split secondary composer controls onto a compact second row or
+menu on small breakpoints, and let the memory summary wrap/truncate with the
+progress bar on its own line.
+
+### 4. Cloud model activation API accepts unknown ids
 
 Severity: low.
 
-`docs/API.md` compresses some rows (`GET/POST`, query suffixes, and path-var
-aliases), so simple route-vs-doc checks report false positives. This makes it
-easier for endpoint docs to drift without being noticed.
+`PUT /api/models/cloud` trusts the UI and can persist arbitrary ids into the
+enabled/disabled settings sets.
 
-Relevant files: `docs/API.md`, `backend/app/main.py`.
+Relevant files: `backend/app/main.py`, `backend/app/registry.py`,
+`backend/tests/test_cloud_models.py`.
 
-Recommended fix: eventually split compressed rows into one exact method/path per
-route, then add a small CI/doc check that every `@app.*("/api/...")` route appears
-in the API doc.
+Recommended fix: validate the requested id against `list_cloud_catalog()` before
+persisting and return `404` for unknown/non-cloud ids.
+
+### 5. Workflow planner can misplace `output_schema`
+
+Severity: medium.
+
+The planner can put `output_schema` inside an AI step's `config` object even
+though the workflow engine reads it from the top-level step field.
+
+Relevant files: `backend/app/planner.py`, `backend/app/workflow.py`,
+`backend/tests/test_planner.py`.
+
+Recommended fix: expose top-level `output_schema` in the planner schema,
+normalize misplaced `config.output_schema` for compatibility, and add a
+regression test.
+
+### 6. Run cancellation may not kill blocking subprocess/container work
+
+Severity: low.
+
+Cancelling a workflow or agent task cancels the asyncio task, but blocking
+`subprocess.run`/Docker work running inside `to_thread` may continue until exit
+or timeout.
+
+Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
+`backend/app/workflow.py`, `backend/app/tools.py`.
+
+Recommended fix: use cancellable subprocess/container management with process
+handles or named Docker containers that can be killed on cancel.
+
+### 7. Architecture and README docs lag newer subsystems
+
+Severity: low.
+
+Module-level docs are current, but the top-level architecture map and parts of
+README can lag newer systems such as MCP, RAG, grounding, diagnostics,
+observability, provider profiles, and remote nodes.
+
+Relevant files: `docs/ARCHITECTURE.md`, `README.md`.
+
+Recommended fix: refresh the architecture map and public README overview after
+the current hardening pass.

@@ -276,7 +276,13 @@ Open logical gaps from the latest audit live in
 - [x] Remote Nodes V2 hardening: timeouts, request limits, latency checks, safe audit events
 - [x] Workflow generated-code safety: AI-planned Python runs in sandbox or needs explicit host-run approval
 - [x] MCP catalog trust gate: recommended servers install disabled and require explicit trust before host execution
+- [x] MCP `npx` cache isolation: catalog Node servers use an app-owned npm cache
+- [x] Chat queued steering: multiple editable queued messages send FIFO while a response streams
+- [x] Direct GGUF download hardening: public-URL guard, redirect checks, timeout, and size cap
+- [x] Agent data-file setup hardening: invalid attachments cannot leave stuck running sessions
 - [x] Dev status + live provider smoke checks with classified provider failures
+- [ ] Workflow mutating-tool trust gate for manual and scheduled runs
+- [ ] Web-grounding failure semantics: no silent ungrounded answer when web retrieval was requested
 - [ ] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations

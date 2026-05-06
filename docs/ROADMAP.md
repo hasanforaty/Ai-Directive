@@ -3,7 +3,7 @@ covers: docs/ROADMAP.md, README.md roadmap section, cross-session planning
 directive: Keep this roadmap current when priorities, phase boundaries, or
            cross-AI ownership rules change. Update README's public roadmap when
            user-visible milestones move.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Roadmap And Work Order
@@ -92,6 +92,15 @@ Already merged:
 - Evaluation harness expansion: negative-control dataset, stable JSON/Markdown
   reports, repeatable presets, and regression-aware verdicts.
 - MCP catalog, RAG phase 1, web grounding, workflows, agent/team pipeline.
+- Chat queued steering now supports multiple queued messages while a response
+  streams; queued items are editable/cancellable and send FIFO.
+- MCP `npx` catalog servers use an app-owned npm cache, so a broken user
+  `~/.npm` cache does not block one-click MCP setup.
+- Direct GGUF URL downloads are SSRF-guarded, redirect-checked, timeout-bounded,
+  and capped by `MODEL_DOWNLOAD_MAX_BYTES`.
+- Agent data-file attachments are validated before an agent session is created;
+  workspace setup failures now mark the session `error` instead of leaving it
+  `running`.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -115,71 +124,86 @@ the same change.
 
 ## Recommended Order
 
-### 1. Debug Orchestrator Report Triage
+### 1. Workflow Mutating Tool Gate
 
-Goal: consume `DEBUG_ORCHESTRATOR_REPORT.md`, classify findings, and fix issues
-one by one.
-
-Scope:
-
-- Read the report only after the user says it is ready.
-- Split findings into independent fixes.
-- Use one worktree per fix when files do not overlap.
-- Prefer bugs/security/regression fixes over polish.
-
-Owner/worktree: multiple small fix worktrees after triage.
-
-### 2. Chat Memory, Composer Tools, And Queued Steering
-
-Status: implemented in `codex/chat-composer-tools`.
-
-Goal: keep chat options near the input, expose memory controls, and allow a user
-to prepare the next message while the current answer is still streaming.
+Goal: make workflow tool execution match the app's mutation safety model.
 
 Scope:
 
-- Move the shared Tools popover from the header into the composer so Chat,
-  Council, and Group all expose Docs/Web/memory next to the message input.
-- Add user-facing chat memory controls on top of the existing backend context
-  builder: automatic rolling summary, last N messages, or current-turn-only.
-- Add one editable queued message while a response streams; it auto-sends after
-  the active turn completes and can be edited/cancelled before then.
-- Add future Web Fetch, Council/Fusion-style compare, Subagent/Agent delegation,
-  and response/profile controls when their backend contracts are ready.
-- Make defaults obvious and keep advanced controls out of the main composer row.
+- Reject or require explicit trust for workflow `tool` steps whose registry entry
+  has `mutates=True` (`write_file`, `run_command`, MCP tools).
+- Prevent scheduled runs from executing untrusted mutating workflows.
+- Show the trust state and warnings in Workflows UI.
+- Add backend tests for trusted/untrusted manual and scheduled runs.
 
-Owner/worktree: `codex/chat-composer-tools`.
+### 2. Web Grounding Failure Semantics
 
-### 3. No-Docker Desktop First-Run Launcher
-
-Status: implemented in `codex/first-run-launcher`.
-
-Goal: let a new local user start the app without Docker or manual server wiring.
+Goal: if a user asks for web-grounded chat and retrieval fails, the app must not
+quietly produce an ungrounded normal answer.
 
 Scope:
 
-- `python3 scripts/launch.py` installs missing backend/frontend app deps, starts
-  native Ollama if available, starts backend + frontend, and opens the browser.
-- `AI Directive.command` provides a macOS double-click wrapper.
-- Web search is disabled by default in this path unless `AIDIR_SEARXNG_URL` is
-  already configured or the user passes `--with-search` to start SearXNG via
-  Docker Compose.
+- When `use_web:true` has no usable result block, fail the turn before model
+  generation or inject an explicit retrieval-failed instruction.
+- Keep the visible source/error chip.
+- Add regression tests for missing SearXNG and upstream search failure.
 
-Owner/worktree: `codex/first-run-launcher`.
+### 3. Mobile UI Polish For High-Frequency Controls
 
-### 4. API Docs Mechanical Verification
-
-Goal: close the remaining issue-finder gap by making API docs exact enough for
-CI to verify against FastAPI route registration.
+Goal: remove remaining narrow-viewport clipping in the composer and Models memory
+summary.
 
 Scope:
 
-- Split compressed API rows in `docs/API.md` into exact method/path rows.
-- Add a route-vs-doc test that fails when a new `/api/...` route is undocumented.
-- Keep aliases/query examples as notes under exact rows, not as compressed route
-  cells.
+- Split or wrap Chat/Council/Group composer controls on mobile.
+- Keep attach/tools/export/send reachable without horizontal overflow.
+- Reflow `MemoryPanel` summary so text/progress/chevron fit at ~390px width.
+- Verify with Playwright screenshots or layout measurements.
 
-### 5. Compare N Models Side By Side
+### 4. Cloud Model Activation Validation
+
+Goal: enforce the model activation API contract server-side.
+
+Scope:
+
+- `PUT /api/models/cloud` should reject unknown/non-cloud model ids.
+- Validate against `list_cloud_catalog()` before writing settings.
+- Add tests for unknown ids and normal activation/deactivation.
+
+### 5. Workflow Planner Schema Placement
+
+Goal: make AI-planned workflow `output_schema` fields land where the engine
+actually enforces them.
+
+Scope:
+
+- Add top-level `output_schema` to planner output schema.
+- Normalize misplaced `config.output_schema` for compatibility.
+- Add planner regression tests.
+
+### 6. Run Cancellation Hardening
+
+Goal: cancellation should stop underlying process/container work, not just the
+async wrapper.
+
+Scope:
+
+- Track subprocess/container handles for workflow code steps and agent
+  `run_command`.
+- Kill the running process/container on cancel.
+- Add tests with long-running commands.
+
+### 7. Architecture And README Refresh
+
+Goal: make top-level docs match the current app after the hardening pass.
+
+Scope:
+
+- Refresh `docs/ARCHITECTURE.md` module map and data path references.
+- Update README's public feature/roadmap view for provider profiles, remote
+  nodes, MCP, RAG, diagnostics, and hardening status.
+
+### 8. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -191,7 +215,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 6. RAG Phase 2
+### 9. RAG Phase 2
 
 Goal: improve Knowledge retrieval quality and citation reliability.
 
@@ -202,7 +226,7 @@ Scope:
 - Strengthen citation grounding so answers cite the exact chunk/title more
   consistently.
 
-### 7. Advanced Chat Tools Contracts
+### 10. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -214,7 +238,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 8. Faster Local Inference
+### 11. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -234,7 +258,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-Resume **Debug Orchestrator Report Triage** once the user says the report is
-ready. If the report is not ready, the next independent implementation phase is
-**API Docs Mechanical Verification**, followed by **Compare N Models Side By
-Side**.
+The next recommended implementation phase is **Workflow Mutating Tool Gate**,
+followed by **Web Grounding Failure Semantics**. Both are independent backend
+safety fixes and should use separate worktrees.
