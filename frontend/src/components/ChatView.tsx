@@ -19,9 +19,9 @@ interface Props {
   canSend: boolean
   onSend: (text: string, attachments?: ChatAttachment[]) => void
   toolsControl?: ReactNode
-  queuedMessage?: { content: string; attachments: ChatAttachment[] } | null
-  onUpdateQueuedMessage?: (content: string) => void
-  onCancelQueuedMessage?: () => void
+  queuedMessages?: { id: number; content: string; attachments: ChatAttachment[] }[]
+  onUpdateQueuedMessage?: (id: number, content: string) => void
+  onCancelQueuedMessage?: (id: number) => void
 }
 
 type AttachmentDraft = ChatAttachment & { file: File }
@@ -271,7 +271,7 @@ export function ChatView({
   canSend,
   onSend,
   toolsControl,
-  queuedMessage,
+  queuedMessages = [],
   onUpdateQueuedMessage,
   onCancelQueuedMessage,
 }: Props) {
@@ -496,32 +496,42 @@ export function ChatView({
             {attachmentError}
           </div>
         )}
-        {queuedMessage && (
-          <div className="mb-3 rounded-lg border border-primary/40 bg-primary/10 p-2.5">
+        {queuedMessages.length > 0 && (
+          <div className="mb-3 space-y-2 rounded-lg border border-primary/40 bg-primary/10 p-2.5">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="text-xs font-medium text-primary">Queued next</div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onCancelQueuedMessage}
-                aria-label="Cancel queued message"
-              >
-                <X className="size-3.5" />
-              </Button>
-            </div>
-            <Textarea
-              value={queuedMessage.content}
-              onChange={(e) => onUpdateQueuedMessage?.(e.target.value)}
-              rows={2}
-              aria-label="Queued message"
-              className="max-h-36 min-h-10 resize-none bg-background/70"
-            />
-            {queuedMessage.attachments.length > 0 && (
-              <div className="mt-2 text-xs text-muted-foreground">
-                {queuedMessage.attachments.length} attachment{queuedMessage.attachments.length === 1 ? '' : 's'} queued
+              <div className="text-xs font-medium text-primary">
+                Queued {queuedMessages.length} message{queuedMessages.length === 1 ? '' : 's'}
               </div>
-            )}
+              <div className="text-[11px] text-muted-foreground">Sent in order</div>
+            </div>
+            {queuedMessages.map((message, index) => (
+              <div key={message.id} className="rounded-md border border-border bg-background/65 p-2">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-medium text-muted-foreground">#{index + 1}</div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onCancelQueuedMessage?.(message.id)}
+                    aria-label={`Cancel queued message ${index + 1}`}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+                <Textarea
+                  value={message.content}
+                  onChange={(e) => onUpdateQueuedMessage?.(message.id, e.target.value)}
+                  rows={2}
+                  aria-label={`Queued message ${index + 1}`}
+                  className="max-h-36 min-h-10 resize-none bg-background/70"
+                />
+                {message.attachments.length > 0 && (
+                  <div className="mt-2 text-xs text-muted-foreground">
+                    {message.attachments.length} attachment{message.attachments.length === 1 ? '' : 's'} queued
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
         <div className="flex items-end gap-2.5">
