@@ -1342,25 +1342,38 @@ async def agent_run(body: AgentRunBody) -> dict:
     if body.team or body.data_files:
         body.workspace = True
 
+    data_sources: list[Path] = []
+    if body.data_files:
+        roots = config.browse_roots()
+        for raw in body.data_files:
+            try:
+                src = Path(raw).expanduser().resolve(strict=True)
+            except OSError:
+                raise HTTPException(400, f"data file not allowed or not found: {raw}") from None
+            if not (src.is_file() and _within_roots(src, roots)):
+                raise HTTPException(400, f"data file not allowed or not found: {raw}")
+            data_sources.append(src)
+
     # A build/run workspace: a sandboxed folder the agent's file/command tools
     # are confined to. Without one, the agent gets read-only tools.
     workspace: Path | None = None
     default_tools = ["read_file", "list_dir", "delegate"]
     sid = db.start_agent_session(body.goal, body.model_id, body.mode)
     if body.workspace:
-        workspace = config.WORKSPACES_DIR / str(sid)
-        workspace.mkdir(parents=True, exist_ok=True)
-        db.update_agent_session(sid, status="running")
-        db.set_agent_workspace(sid, str(workspace))
-        default_tools = ["read_file", "list_dir", "write_file", "run_command", "delegate"]
-        # Copy attached data files into the workspace so the agent only ever sees
-        # them inside the sandbox. Only paths under the browse roots are allowed.
-        roots = config.browse_roots()
-        for raw in (body.data_files or []):
-            src = Path(raw).expanduser()
-            if not (src.is_file() and _within_roots(src, roots)):
-                raise HTTPException(400, f"data file not allowed or not found: {raw}")
-            shutil.copy2(src, workspace / src.name)
+        try:
+            workspace = config.WORKSPACES_DIR / str(sid)
+            workspace.mkdir(parents=True, exist_ok=True)
+            db.update_agent_session(sid, status="running")
+            db.set_agent_workspace(sid, str(workspace))
+            default_tools = ["read_file", "list_dir", "write_file", "run_command", "delegate"]
+            # Copy attached data files into the workspace so the agent only ever
+            # sees them inside the sandbox. Paths were validated before the
+            # session was created, so invalid requests cannot leave a running row.
+            for src in data_sources:
+                shutil.copy2(src, workspace / src.name)
+        except Exception as exc:
+            db.finish_agent_session(sid, "error", [], error=f"could not prepare workspace: {exc}")
+            raise HTTPException(400, f"could not prepare agent workspace: {exc}") from exc
 
     # When data files are attached, prime a single agent with the data_analyst
     # role's guidance so it inspects + analyses with pandas (a team brings its

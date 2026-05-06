@@ -218,12 +218,15 @@ workspace) and the Agent UI render it unchanged.
 
 ## Data-analysis agent
 Attaching `data_files` to `POST /api/agent/run` (host paths under the browse
-roots) copies them into the workspace and primes a single agent with the
-`data_analyst` role: inspect the CSV with pandas, write +
-run analysis scripts in the sandbox, read real output/errors and iterate, and
-save charts as `.png` in the workspace. This is the build/run loop aimed at data
-— it needs the data-capable image (`default_image()` → `aidir-sandbox`). Charts
-are served by `GET /api/agent/{id}/file?path=` and previewed inline in the UI.
+roots) validates those paths before a session row is created, copies them into
+the workspace before the background task starts, and primes a single agent with
+the `data_analyst` role: inspect the CSV with pandas, write + run analysis
+scripts in the sandbox, read real output/errors and iterate, and save charts as
+`.png` in the workspace. This is the build/run loop aimed at data — it needs the
+data-capable image (`default_image()` → `aidir-sandbox`). Charts are served by
+`GET /api/agent/{id}/file?path=` and previewed inline in the UI. If workspace
+preparation fails after session creation, the row is immediately marked `error`
+instead of remaining `running`.
 
 ## Extending
 - **New tool:** add a `Tool` in `tools.py` (set `mutates` correctly); it's
