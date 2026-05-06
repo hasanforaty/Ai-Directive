@@ -90,7 +90,8 @@ that override/add to the built-in `agents/personas/*.md` roles), `SKILLS_DIR`
 (optional user-editable SKILL.md directory that overrides/adds to reviewed
 built-ins under `backend/skills`), `IMPORT_QUARANTINE_DIR` (externally fetched
 role/skill markdown candidates awaiting explicit review/install),
-`MODEL_DOWNLOADS_DIR`, `CHAT_ATTACHMENTS_DIR`,
+`MODEL_DOWNLOADS_DIR`, `MODEL_DOWNLOAD_TIMEOUT`,
+`MODEL_DOWNLOAD_MAX_BYTES`, `CHAT_ATTACHMENTS_DIR`,
 `CHAT_ATTACHMENT_RETENTION_DAYS`, the **remote-node serving** knobs
 `NODE_TOKEN` (`AIDIR_NODE_TOKEN`; empty falls back to the Settings-managed
 encrypted serving token), `NODE_ID`

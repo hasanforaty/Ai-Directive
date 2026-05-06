@@ -11,10 +11,11 @@ import json
 import re
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import urljoin
 
 import httpx
 
-from .. import config, db
+from .. import config, db, web
 from ..config import DEFAULT_OLLAMA_HOST
 
 # Encoder families that produce embeddings, not chat completions. Selecting one
@@ -285,6 +286,17 @@ def _safe_dirname(name: str) -> str:
     return safe or "model"
 
 
+def _download_timeout() -> httpx.Timeout:
+    return httpx.Timeout(config.MODEL_DOWNLOAD_TIMEOUT)
+
+
+def _download_too_large_message(fname: str, size: int) -> str:
+    return (
+        f"Download for {fname} is larger than the configured limit "
+        f"({_gb(size)} > {_gb(config.MODEL_DOWNLOAD_MAX_BYTES)})."
+    )
+
+
 async def download_models(name: str, urls: list[str], dest_dir: Path) -> AsyncIterator[dict]:
     """Download one or more GGUFs from URLs, then import them as a single model.
 
@@ -298,43 +310,66 @@ async def download_models(name: str, urls: list[str], dest_dir: Path) -> AsyncIt
     dest_dir.mkdir(parents=True, exist_ok=True)
     paths: list[str] = []
     try:
-        # follow_redirects: HuggingFace 'resolve' URLs redirect to a CDN.
-        async with httpx.AsyncClient(timeout=None, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=_download_timeout(), follow_redirects=False) as client:
             for url in urls:
                 fname = _filename_from_url(url)
                 if not fname.lower().endswith(".gguf"):
                     yield {"error": f"URL doesn't point to a .gguf file: {fname}"}
                     return
                 dest = dest_dir / fname
-                async with client.stream("GET", url) as resp:
-                    if resp.status_code != 200:
-                        yield {"error": f"Download failed for {fname} (HTTP {resp.status_code}). "
-                                        f"Check the URL — gated/private repos need auth."}
-                        return
-                    total = int(resp.headers.get("Content-Length") or 0)
-                    # Skip a file already fully downloaded (same size on disk).
-                    if dest.is_file() and total and dest.stat().st_size == total:
-                        yield {"status": f"{fname} already downloaded — skipping", "completed": total, "total": total}
+                current_url = url
+                for _ in range(6):
+                    web._assert_public(current_url)
+                    async with client.stream("GET", current_url) as resp:
+                        if resp.is_redirect:
+                            location = resp.headers.get("location")
+                            if not location:
+                                yield {"error": f"Download redirect for {fname} had no Location header."}
+                                return
+                            current_url = urljoin(str(resp.url), location)
+                            continue
+                        if resp.status_code != 200:
+                            yield {"error": f"Download failed for {fname} (HTTP {resp.status_code}). "
+                                            f"Check the URL — gated/private repos need auth."}
+                            return
+                        total = int(resp.headers.get("Content-Length") or 0)
+                        if total > config.MODEL_DOWNLOAD_MAX_BYTES:
+                            yield {"error": _download_too_large_message(fname, total)}
+                            return
+                        # Skip a file already fully downloaded (same size on disk).
+                        if dest.is_file() and total and dest.stat().st_size == total:
+                            yield {"status": f"{fname} already downloaded — skipping", "completed": total, "total": total}
+                            paths.append(str(dest))
+                            break
+                        f = await asyncio.to_thread(open, dest, "wb")
+                        completed, last_pct = 0, -1
+                        try:
+                            async for chunk in resp.aiter_bytes(1 << 20):
+                                completed += len(chunk)
+                                if completed > config.MODEL_DOWNLOAD_MAX_BYTES:
+                                    yield {"error": _download_too_large_message(fname, completed)}
+                                    return
+                                await asyncio.to_thread(f.write, chunk)
+                                pct = int(completed * 100 / total) if total else -1
+                                if pct != last_pct:  # throttle: only emit on a % change
+                                    last_pct = pct
+                                    bar = f"{pct}% ({_gb(completed)}/{_gb(total)})" if total else _gb(completed)
+                                    yield {"status": f"downloading {fname}… {bar}",
+                                           "completed": completed, "total": total}
+                        finally:
+                            await asyncio.to_thread(f.close)
                         paths.append(str(dest))
-                        continue
-                    f = await asyncio.to_thread(open, dest, "wb")
-                    completed, last_pct = 0, -1
-                    try:
-                        async for chunk in resp.aiter_bytes(1 << 20):
-                            await asyncio.to_thread(f.write, chunk)
-                            completed += len(chunk)
-                            pct = int(completed * 100 / total) if total else -1
-                            if pct != last_pct:  # throttle: only emit on a % change
-                                last_pct = pct
-                                bar = f"{pct}% ({_gb(completed)}/{_gb(total)})" if total else _gb(completed)
-                                yield {"status": f"downloading {fname}… {bar}",
-                                       "completed": completed, "total": total}
-                    finally:
-                        await asyncio.to_thread(f.close)
-                paths.append(str(dest))
+                        break
+                else:
+                    yield {"error": f"Too many redirects while downloading {fname}."}
+                    return
         # All files local — register them with Ollama via the existing importer.
         async for ev in import_gguf(name, paths):
             yield ev
+    except web.WebError as exc:
+        yield {"error": str(exc)}
+    except httpx.TimeoutException:
+        yield {"error": f"Download timed out after {config.MODEL_DOWNLOAD_TIMEOUT:g}s."}
     except Exception as exc:
         yield {"error": str(exc)}
 
