@@ -71,10 +71,11 @@ preserve both:
   `openai`, `meta-llama`, etc.).
 
 The frontend uses this to label rows such as "Anthropic via OpenRouter" versus
-"Anthropic via AgentRouter" without merging the ids. AgentRouter is supplied as
-`provider-profiles/agentrouter.json`; once imported, its model ids are
-`custom/agentrouter/<model>`. Keep duplicate upstream models as separate stable
-ids unless the routing/cost semantics are identical.
+"Anthropic via AgentRouter" without merging the ids. AgentRouter and NVIDIA NIM
+starter routes are supplied as JSON profiles in `provider-profiles/`; once
+imported, their model ids are `custom/<provider>/<model>`. Keep duplicate
+upstream models as separate stable ids unless the routing/cost semantics are
+identical.
 
 ## Adding a provider
 Prefer a declarative provider profile JSON for OpenAI-compatible gateways. Add a
