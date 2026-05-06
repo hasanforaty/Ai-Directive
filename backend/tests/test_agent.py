@@ -4,8 +4,9 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app import structured
+from app import config, db, main, structured
 from app.patterns.agent import AgentPattern, run_and_collect
 from app.patterns.base import ChatRequest
 
@@ -107,3 +108,45 @@ async def test_agent_step_cap_errors(monkeypatch):
     events = await _collect(req)
     assert events[-1].type == "error"
     assert "step limit" in events[-1].text
+
+
+def test_agent_run_rejects_missing_data_file_without_creating_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
+    monkeypatch.setattr(config, "browse_roots", lambda: [tmp_path])
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(tmp_path / "missing-mcp.json"))
+    db.init_db()
+
+    with TestClient(main.app) as client:
+        res = client.post("/api/agent/run", json={
+            "goal": "analyze",
+            "model_id": "ollama/test",
+            "data_files": [str(tmp_path / "missing.csv")],
+        })
+
+    assert res.status_code == 400
+    assert db.list_agent_sessions() == []
+
+
+def test_agent_run_copy_failure_marks_session_error(tmp_path, monkeypatch):
+    data_file = tmp_path / "data.csv"
+    data_file.write_text("x,y\n1,2\n")
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
+    monkeypatch.setattr(config, "browse_roots", lambda: [tmp_path])
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", str(tmp_path / "missing-mcp.json"))
+    monkeypatch.setattr(main.shutil, "copy2", lambda *a, **k: (_ for _ in ()).throw(OSError("copy failed")))
+    db.init_db()
+
+    with TestClient(main.app) as client:
+        res = client.post("/api/agent/run", json={
+            "goal": "analyze",
+            "model_id": "ollama/test",
+            "data_files": [str(data_file)],
+        })
+
+    assert res.status_code == 400
+    sessions = db.list_agent_sessions()
+    assert len(sessions) == 1
+    assert sessions[0]["status"] == "error"
+    assert "copy failed" in (sessions[0]["error"] or "")

@@ -156,6 +156,7 @@ workspace=false, team=false, data_files?}`. With `workspace:true` the agent gets
 a sandboxed folder plus `write_file`/`run_command`; otherwise read-only tools.
 Both default sets include `delegate` (spawn a role sub-agent). `team:true` runs
 the role pipeline (planner→coder→reviewer→tester) instead of a single agent.
-`data_files` (host paths under the browse roots) are copied into the workspace
-before the run and prime the agent with the `data_analyst` role (pandas analysis
-+ charts). `team` or `data_files` both force a workspace. See docs/backend/agent.md.
+`data_files` (host paths under the browse roots) are validated before a session
+row is created, then copied into the workspace before the run and prime the
+agent with the `data_analyst` role (pandas analysis + charts). `team` or
+`data_files` both force a workspace. See docs/backend/agent.md.
