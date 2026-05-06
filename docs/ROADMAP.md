@@ -26,8 +26,8 @@ Already merged:
   free/default-on policy, paid/vision default-off policy, Cloud tab filters, and
   LiteLLM/OpenAI-compatible routing.
 - Custom provider profiles: declarative OpenAI-compatible provider JSON import,
-  encrypted key plumbing, paid/default-off activation, and AgentRouter supplied
-  as `provider-profiles/agentrouter.json` instead of built-in code.
+  encrypted key plumbing, paid/default-off activation, and AgentRouter/NVIDIA
+  supplied as `provider-profiles/*.json` instead of built-in code.
 - Remote AI Directive nodes design: context ownership, node API, token flow,
   model-id scheme, CLI behavior, security boundaries, full implementation,
   Settings UI, serving-node share panel, CLI display, token rotation, and usage

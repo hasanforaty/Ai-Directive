@@ -187,8 +187,8 @@ Validates and stores user-imported provider JSON. Profiles are configuration,
 not executable plugins: v1 only supports `kind:"openai_compatible"` with bearer
 auth, a safe http(s) `base_url`, a generated or explicit env var name, and static
 model rows or a basic OpenAI-style `models_endpoint`. Built-in provider ids are
-rejected so profiles cannot silently override shipped providers. AgentRouter is
-shipped as an example profile at `provider-profiles/agentrouter.json`, not as
+rejected so profiles cannot silently override shipped providers. AgentRouter and
+NVIDIA NIM are shipped as example profiles under `provider-profiles/`, not as
 backend provider code. Runtime model ids are namespaced as
 `custom/<provider>/<model>` and resolve through LiteLLM's OpenAI adapter.
 

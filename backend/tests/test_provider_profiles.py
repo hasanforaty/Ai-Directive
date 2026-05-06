@@ -1,4 +1,7 @@
 from fastapi.testclient import TestClient
+import json
+from pathlib import Path
+
 import pytest
 
 from app import config, db, provider_profiles, registry, secret_store
@@ -47,6 +50,15 @@ def _profile(**overrides):
 def test_profile_validation_rejects_builtin_provider_id():
     with pytest.raises(provider_profiles.ProviderProfileError):
         provider_profiles.normalize_profile(_profile(id="openrouter"))
+
+
+def test_checked_in_provider_profiles_are_valid():
+    root = Path(__file__).resolve().parents[2]
+    profiles = sorted((root / "provider-profiles").glob("*.json"))
+    assert profiles
+    for path in profiles:
+        normalized = provider_profiles.normalize_profile(json.loads(path.read_text()))
+        assert normalized["models"] or normalized["models_endpoint"]
 
 
 def test_install_profile_adds_provider_status(monkeypatch):
