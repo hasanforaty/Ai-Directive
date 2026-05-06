@@ -88,6 +88,11 @@ IMPORT_QUARANTINE_DIR = Path(os.getenv("AIDIR_IMPORT_QUARANTINE_DIR", str(BACKEN
 MODEL_DOWNLOADS_DIR = Path(
     os.getenv("AIDIR_MODEL_DOWNLOADS_DIR", str(BACKEND_DIR.parent / "model-downloads"))
 )
+# Direct GGUF URL downloads are user-supplied network fetches. Keep them bounded
+# separately from small web_fetch requests because model files are intentionally
+# large but still must not be infinite.
+MODEL_DOWNLOAD_TIMEOUT = float(os.getenv("AIDIR_MODEL_DOWNLOAD_TIMEOUT", "60"))
+MODEL_DOWNLOAD_MAX_BYTES = int(os.getenv("AIDIR_MODEL_DOWNLOAD_MAX_BYTES", str(80_000_000_000)))
 
 # Browser-uploaded chat attachments. These are transient local files referenced
 # by id from `/api/chat`; they are not secrets and can be deleted between runs.

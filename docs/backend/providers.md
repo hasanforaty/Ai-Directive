@@ -35,7 +35,11 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
   load time, not weight — an over-budget model still offloads/swaps.)
 - `download_models(name, urls, dest_dir)` — download GGUF(s) from URLs into a
   per-model subfolder (`dest_dir/<model>/`, so a model + its mmproj live
-  together), then register them (async progress).
+  together), then register them (async progress). The downloader treats URLs as
+  untrusted input: it permits only public http(s) targets, re-checks every
+  redirect hop with the same SSRF guard used by `web.py`, uses
+  `MODEL_DOWNLOAD_TIMEOUT`, and stops before/while writing when
+  `MODEL_DOWNLOAD_MAX_BYTES` is exceeded.
 - `import_gguf(name, paths)` — hash a local `.gguf` (+ optional mmproj for vision)
   into an Ollama blob and `create` the model — works even with a remote Ollama.
 
