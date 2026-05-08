@@ -336,14 +336,17 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 and/or `web.search` on the question, folds the hits into a context block the
 model is told to cite inline by `[n]` without appending a separate References
 section, and returns the `sources` for the UI. For exact title/name questions,
-the prompt tells the model to copy the retrieved source field exactly. A provider failure
-degrades to an `error` source (no crash). Used by `/api/chat` for single chat,
-council, and group rounds: when `use_web`/`use_docs` is set, the block is
-prepended to the **model's** copy of the latest user turn (the persisted message
-stays clean), a `status` event `{phase:"sources"}` is emitted before tokens, and
-the sources are stored in assistant message `meta` so they reload (see
-`db._hydrate_message`). Group rounds share one retrieved context block across
-all same-round participants.
+the prompt tells the model to copy the retrieved source field exactly. Provider
+failures become `error` sources (no crash). When `/api/chat` receives
+`use_web:true` and no usable web source exists, it emits the sources/error chip
+and an SSE `error` event, then stops before model generation so the answer
+cannot silently become ungrounded. Used by `/api/chat` for single chat, council,
+and group rounds: when usable context exists, the block is prepended to the
+**model's** copy of the latest user turn (the persisted message stays clean), a
+`status` event `{phase:"sources"}` is emitted before tokens, and the sources are
+stored in assistant message `meta` so they reload (see `db._hydrate_message`).
+Group rounds share one retrieved context block across all same-round
+participants.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None, memory_mode="auto",

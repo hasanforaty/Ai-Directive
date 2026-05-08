@@ -67,6 +67,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 the backend retrieves context for the question, prepends a cited block to the
 model's input, emits a `status {phase:"sources", sources:[…]}` SSE event before
 tokens, and stores the sources in the assistant message `meta` (so they reload).
+When `use_web:true` has no usable web source, the stream emits the source/error
+status and an `error` event, then stops before model generation.
 
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
