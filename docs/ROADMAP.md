@@ -101,6 +101,10 @@ Already merged:
 - Agent data-file attachments are validated before an agent session is created;
   workspace setup failures now mark the session `error` instead of leaving it
   `running`.
+- Workflow mutating-tool trust gate: manual runs require
+  `allow_mutating_tools=true` for `mutates:true` tools, scheduled runs only
+  execute reviewed steps marked `trust_mutation:true`, and nested map sub-steps
+  are guarded by the same engine check.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -124,19 +128,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Workflow Mutating Tool Gate
-
-Goal: make workflow tool execution match the app's mutation safety model.
-
-Scope:
-
-- Reject or require explicit trust for workflow `tool` steps whose registry entry
-  has `mutates=True` (`write_file`, `run_command`, MCP tools).
-- Prevent scheduled runs from executing untrusted mutating workflows.
-- Show the trust state and warnings in Workflows UI.
-- Add backend tests for trusted/untrusted manual and scheduled runs.
-
-### 2. Web Grounding Failure Semantics
+### 1. Web Grounding Failure Semantics
 
 Goal: if a user asks for web-grounded chat and retrieval fails, the app must not
 quietly produce an ungrounded normal answer.
@@ -148,7 +140,7 @@ Scope:
 - Keep the visible source/error chip.
 - Add regression tests for missing SearXNG and upstream search failure.
 
-### 3. Mobile UI Polish For High-Frequency Controls
+### 2. Mobile UI Polish For High-Frequency Controls
 
 Goal: remove remaining narrow-viewport clipping in the composer and Models memory
 summary.
@@ -160,7 +152,7 @@ Scope:
 - Reflow `MemoryPanel` summary so text/progress/chevron fit at ~390px width.
 - Verify with Playwright screenshots or layout measurements.
 
-### 4. Cloud Model Activation Validation
+### 3. Cloud Model Activation Validation
 
 Goal: enforce the model activation API contract server-side.
 
@@ -170,7 +162,7 @@ Scope:
 - Validate against `list_cloud_catalog()` before writing settings.
 - Add tests for unknown ids and normal activation/deactivation.
 
-### 5. Workflow Planner Schema Placement
+### 4. Workflow Planner Schema Placement
 
 Goal: make AI-planned workflow `output_schema` fields land where the engine
 actually enforces them.
@@ -181,7 +173,7 @@ Scope:
 - Normalize misplaced `config.output_schema` for compatibility.
 - Add planner regression tests.
 
-### 6. Run Cancellation Hardening
+### 5. Run Cancellation Hardening
 
 Goal: cancellation should stop underlying process/container work, not just the
 async wrapper.
@@ -193,7 +185,7 @@ Scope:
 - Kill the running process/container on cancel.
 - Add tests with long-running commands.
 
-### 7. Architecture And README Refresh
+### 6. Architecture And README Refresh
 
 Goal: make top-level docs match the current app after the hardening pass.
 
@@ -203,7 +195,7 @@ Scope:
 - Update README's public feature/roadmap view for provider profiles, remote
   nodes, MCP, RAG, diagnostics, and hardening status.
 
-### 8. Compare N Models Side By Side
+### 7. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -215,7 +207,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 9. RAG Phase 2
+### 8. RAG Phase 2
 
 Goal: improve Knowledge retrieval quality and citation reliability.
 
@@ -226,7 +218,7 @@ Scope:
 - Strengthen citation grounding so answers cite the exact chunk/title more
   consistently.
 
-### 10. Advanced Chat Tools Contracts
+### 9. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -238,7 +230,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 11. Faster Local Inference
+### 10. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -258,6 +250,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Workflow Mutating Tool Gate**,
-followed by **Web Grounding Failure Semantics**. Both are independent backend
-safety fixes and should use separate worktrees.
+The next recommended implementation phase is **Web Grounding Failure
+Semantics**, followed by **Mobile UI Polish For High-Frequency Controls**.
+Use separate worktrees unless the user explicitly wants a grouped polish pass.

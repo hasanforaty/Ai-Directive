@@ -229,6 +229,7 @@ class WorkflowBody(BaseModel):
 
 class WorkflowRunBody(BaseModel):
     allow_host_generated_code: bool = False
+    allow_mutating_tools: bool = False
 
 
 class ImportBody(BaseModel):
@@ -1242,6 +1243,15 @@ async def run_workflow_now(wid: int, body: WorkflowRunBody | None = None) -> dic
     if wf is None:
         raise HTTPException(404, "workflow not found")
     run_options = body or WorkflowRunBody()
+    mutating_issues = workflow.mutating_tool_issues(wf)
+    if mutating_issues and not run_options.allow_mutating_tools:
+        preview = "; ".join(mutating_issues[:3])
+        more = f" (+{len(mutating_issues) - 3} more)" if len(mutating_issues) > 3 else ""
+        raise HTTPException(
+            400,
+            "workflow contains mutating tool steps; run again with allow_mutating_tools=true "
+            f"after review: {preview}{more}",
+        )
     run_id = db.start_run(wid)
 
     async def _go() -> None:
@@ -1256,6 +1266,7 @@ async def run_workflow_now(wid: int, body: WorkflowRunBody | None = None) -> dic
                 wf,
                 progress,
                 allow_host_generated_code=run_options.allow_host_generated_code,
+                allow_mutating_tools=run_options.allow_mutating_tools,
             )
             error = next((e["error"] for e in log if e.get("error")), None)
             db.finish_run(run_id, status, log, error)

@@ -281,7 +281,7 @@ Open logical gaps from the latest audit live in
 - [x] Direct GGUF download hardening: public-URL guard, redirect checks, timeout, and size cap
 - [x] Agent data-file setup hardening: invalid attachments cannot leave stuck running sessions
 - [x] Dev status + live provider smoke checks with classified provider failures
-- [ ] Workflow mutating-tool trust gate for manual and scheduled runs
+- [x] Workflow mutating-tool trust gate for manual and scheduled runs
 - [ ] Web-grounding failure semantics: no silent ungrounded answer when web retrieval was requested
 - [ ] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher

@@ -130,7 +130,7 @@ persists the same usage object in assistant message metadata.
 | GET | `/api/workflows/{wid}` | fetch one workflow |
 | PUT | `/api/workflows/{wid}` | save one workflow |
 | DELETE | `/api/workflows/{wid}` | delete one workflow |
-| POST | `/api/workflows/{wid}/run` | optional `{allow_host_generated_code:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
+| POST | `/api/workflows/{wid}/run` | optional `{allow_host_generated_code:false, allow_mutating_tools:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Workflow `tool` steps whose registry entry has `mutates:true` are rejected unless `allow_mutating_tools` is true; scheduled runs only allow saved mutating steps with `config.trust_mutation:true`. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
 | GET | `/api/workflows/{wid}/runs` | run history, including run-level `usage` when available |
 | GET | `/api/runs/{run_id}` | poll a run; response includes `log[].usage` for model-bearing steps and a run-level `usage` rollup |
 | DELETE | `/api/runs/{run_id}` | delete a run |

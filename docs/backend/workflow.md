@@ -2,7 +2,7 @@
 covers: backend/app/workflow.py, scheduler.py
 directive: If you add a step type, change the run log shape, or alter the
            scheduler, update this file in the same change.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Workflow engine
@@ -17,7 +17,7 @@ decides its own — see [agent.md](agent.md)).
 |---|---|---|
 | `ai` | model call constrained to `output_schema` via `structured.complete_json`; `raw_text:true` returns plain `{text}` (for OCR/transcription) | `{model_id, instruction, images_from?, raw_text?}` |
 | `council` | a panel + judge as one step (`_run_council`) | `{members, judge, instruction, images_from?}` |
-| `tool` | a built-in tool from `tools.REGISTRY` (read_file/write_file/list_dir/…) | `{tool, params}` |
+| `tool` | a built-in tool from `tools.REGISTRY` (read_file/write_file/list_dir/…). Tools with `mutates:true` are blocked unless the run explicitly trusts mutation, or a scheduled run sees `trust_mutation:true` on the step config. | `{tool, params, trust_mutation?}` |
 | `code` | Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else host subprocess for user-authored code. AI-planned code is tagged and blocked from host fallback unless the run explicitly allows it (`_run_code` → `sandbox.run_python_step` or `_run_code_subprocess`) | `{source, generated_by?}` |
 | `map` | run a sub-step once per item of a list, merging each source item into its result (`_run_map`) | `{over, step}` |
 | `loop` | evaluator-optimizer: generate → judge → revise until approved or `max_rounds` (`_run_loop`); a `structured.complete_json` verdict (`_VERDICT_SCHEMA`) decides. Returns `{result, approved, rounds, feedback}` | `{model_id, instruction, criteria, judge?, max_rounds?, content_schema?}` |
@@ -46,9 +46,11 @@ Workflow code posture is exposed through `code_safety_status()` and
 `GET /api/workflows/safety`. If the sandbox is inactive, user-authored `code`
 steps still use the existing host subprocess fallback, but code steps marked
 `generated_by: "ai_planner"` fail closed unless the caller passes
-`allow_host_generated_code=true` for that run. The Workflows UI shows the
-sandbox status and requires an explicit per-run confirmation before sending that
-override.
+`allow_host_generated_code=true` for that run. Mutating `tool` steps are also
+fail-closed: `/api/workflows/{id}/run` rejects them unless the caller passes
+`allow_mutating_tools=true`, and `run_step` enforces the same guard for nested
+`map` sub-steps. The Workflows UI shows the sandbox status and requires an
+explicit per-run confirmation before sending these overrides.
 
 ## Scheduling (`scheduler.py`)
 APScheduler `AsyncIOScheduler`. `start()` registers a cron job per workflow that
@@ -58,6 +60,10 @@ are **rebuilt from the workflows table on every `start()`**, so no persistent
 jobstore is needed; instead `job_defaults` make firing robust — `coalesce`
 (collapse runs missed while the app was down into one), `max_instances=1` (a long
 workflow won't double-fire), `misfire_grace_time=3600`.
+Scheduled runs do not have a human confirmation at launch time. They call the
+engine with `allow_trusted_mutating_tools=true`, so mutating tool steps run only
+when the saved step config includes `trust_mutation:true`; otherwise the run
+records an error and stops before executing the mutation.
 
 ## Planner (`planner.py`) — the agent builds workflows
 `plan_workflow(goal, model_id, model_ids)` turns a plain-English goal into a
