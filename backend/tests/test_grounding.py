@@ -34,6 +34,16 @@ def test_web_failure_degrades_to_error_source(monkeypatch):
     block, sources = grounding.gather("q", use_web=True, use_docs=False)
     assert block == ""                                 # nothing retrieved
     assert sources[0]["kind"] == "error" and "provider" in sources[0]["text"]
+    assert "Web search failed" in grounding.web_failure_message(sources)
+
+
+def test_web_empty_results_gets_failure_source(monkeypatch):
+    monkeypatch.setattr(web, "search", lambda q, k=5: [])
+    block, sources = grounding.gather("q", use_web=True, use_docs=False)
+    assert block == ""
+    assert sources[0]["kind"] == "error"
+    assert "no results" in sources[0]["title"].lower()
+    assert "no results" in grounding.web_failure_message(sources).lower()
 
 
 def test_nothing_requested_is_empty():

@@ -360,9 +360,9 @@ export default function App() {
           assistant.sources = ev.data.sources as Message['sources']
         } else if (ev.type === 'status' && ev.data?.phase === 'usage') {
           assistant.usage = ev.data.usage as Message['usage']
-        } else if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
+        } else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
+        else if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
-        else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
         render()
       }
       body = {

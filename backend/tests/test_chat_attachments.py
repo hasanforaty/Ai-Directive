@@ -188,6 +188,34 @@ def test_group_chat_transcript_receives_shared_grounding(tmp_path: Path, monkeyp
     assert '"phase": "sources"' in res.text
 
 
+def test_web_grounding_failure_stops_before_model_call(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+    monkeypatch.setattr(
+        grounding,
+        "gather",
+        lambda query, use_web, use_docs: (
+            "",
+            [{"kind": "error", "title": "Web search failed", "text": "no search provider configured"}],
+        ),
+    )
+
+    conv = db.create_conversation()
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "model-a",
+        "content": "Search the web.",
+        "use_web": True,
+    })
+
+    assert res.status_code == 200
+    assert capture.request is None
+    assert '"phase": "sources"' in res.text
+    assert '"type": "error"' in res.text
+    assert "Web search failed" in res.text
+
+
 def test_chat_memory_off_sends_only_current_turn(tmp_path: Path, monkeypatch):
     _prepare_chat_db(tmp_path, monkeypatch)
     capture = CapturePattern()

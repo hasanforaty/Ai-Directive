@@ -2315,8 +2315,11 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     # The persisted user message stays clean; only this turn's input is augmented.
     grounded_content = model_content
     ground_sources: list[dict] = []
+    grounding_error: str | None = None
     if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
         block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs)
+        if body.use_web:
+            grounding_error = grounding.web_failure_message(ground_sources)
         if block:
             grounded_content = f"{block}\n\n---\n\nQuestion: {model_content}"
 
@@ -2375,6 +2378,9 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         if ground_sources:
             yield _sse({"type": "status", "source": "grounding", "text": "",
                         "data": {"phase": "sources", "sources": ground_sources}})
+        if grounding_error:
+            yield _sse({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
+            return
         # Accumulate text per source so multi-source patterns (council) work too.
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}

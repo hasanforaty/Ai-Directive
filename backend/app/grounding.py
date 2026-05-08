@@ -12,6 +12,17 @@ from __future__ import annotations
 from . import config
 
 
+def web_failure_message(sources: list[dict]) -> str | None:
+    """Return a user-facing error when requested web grounding has no web hits."""
+    if any(s.get("kind") == "web" for s in sources):
+        return None
+    for source in sources:
+        if source.get("kind") == "error" and str(source.get("title", "")).lower().startswith("web"):
+            detail = str(source.get("text") or "").strip()
+            return f"{source.get('title')}: {detail}" if detail else str(source.get("title"))
+    return "Web search returned no usable results."
+
+
 def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None) -> tuple[str, list[dict]]:
     """Return (context_block, sources). `context_block` is "" when nothing was
     retrieved; `sources` lists what was found (and any provider errors)."""
@@ -45,6 +56,9 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None) -> t
                 blocks.append("From the web:\n" + "\n\n".join(
                     f"[{start + i}] {r['title']} ({r['url']}): {r['snippet']}"
                     for i, r in enumerate(results)))
+            else:
+                sources.append({"kind": "error", "title": "Web search returned no results",
+                                "text": "The configured search service returned an empty result set."})
         except Exception as exc:  # no SearXNG configured / unreachable — degrade
             sources.append({"kind": "error", "title": "Web search failed", "text": str(exc)})
 

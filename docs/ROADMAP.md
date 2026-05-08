@@ -105,6 +105,9 @@ Already merged:
   `allow_mutating_tools=true` for `mutates:true` tools, scheduled runs only
   execute reviewed steps marked `trust_mutation:true`, and nested map sub-steps
   are guarded by the same engine check.
+- Web grounding failure semantics: `use_web:true` chat turns emit visible
+  source/error chips and stop before model generation when web search fails or
+  returns no usable web source.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -128,19 +131,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Web Grounding Failure Semantics
-
-Goal: if a user asks for web-grounded chat and retrieval fails, the app must not
-quietly produce an ungrounded normal answer.
-
-Scope:
-
-- When `use_web:true` has no usable result block, fail the turn before model
-  generation or inject an explicit retrieval-failed instruction.
-- Keep the visible source/error chip.
-- Add regression tests for missing SearXNG and upstream search failure.
-
-### 2. Mobile UI Polish For High-Frequency Controls
+### 1. Mobile UI Polish For High-Frequency Controls
 
 Goal: remove remaining narrow-viewport clipping in the composer and Models memory
 summary.
@@ -152,7 +143,7 @@ Scope:
 - Reflow `MemoryPanel` summary so text/progress/chevron fit at ~390px width.
 - Verify with Playwright screenshots or layout measurements.
 
-### 3. Cloud Model Activation Validation
+### 2. Cloud Model Activation Validation
 
 Goal: enforce the model activation API contract server-side.
 
@@ -162,7 +153,7 @@ Scope:
 - Validate against `list_cloud_catalog()` before writing settings.
 - Add tests for unknown ids and normal activation/deactivation.
 
-### 4. Workflow Planner Schema Placement
+### 3. Workflow Planner Schema Placement
 
 Goal: make AI-planned workflow `output_schema` fields land where the engine
 actually enforces them.
@@ -173,7 +164,7 @@ Scope:
 - Normalize misplaced `config.output_schema` for compatibility.
 - Add planner regression tests.
 
-### 5. Run Cancellation Hardening
+### 4. Run Cancellation Hardening
 
 Goal: cancellation should stop underlying process/container work, not just the
 async wrapper.
@@ -185,7 +176,7 @@ Scope:
 - Kill the running process/container on cancel.
 - Add tests with long-running commands.
 
-### 6. Architecture And README Refresh
+### 5. Architecture And README Refresh
 
 Goal: make top-level docs match the current app after the hardening pass.
 
@@ -195,7 +186,7 @@ Scope:
 - Update README's public feature/roadmap view for provider profiles, remote
   nodes, MCP, RAG, diagnostics, and hardening status.
 
-### 7. Compare N Models Side By Side
+### 6. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -207,7 +198,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 8. RAG Phase 2
+### 7. RAG Phase 2
 
 Goal: improve Knowledge retrieval quality and citation reliability.
 
@@ -218,7 +209,7 @@ Scope:
 - Strengthen citation grounding so answers cite the exact chunk/title more
   consistently.
 
-### 9. Advanced Chat Tools Contracts
+### 8. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -230,7 +221,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 10. Faster Local Inference
+### 9. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -250,6 +241,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Web Grounding Failure
-Semantics**, followed by **Mobile UI Polish For High-Frequency Controls**.
+The next recommended implementation phase is **Mobile UI Polish For
+High-Frequency Controls**, followed by **Cloud Model Activation Validation**.
 Use separate worktrees unless the user explicitly wants a grouped polish pass.
