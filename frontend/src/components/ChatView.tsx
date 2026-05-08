@@ -534,7 +534,7 @@ export function ChatView({
             ))}
           </div>
         )}
-        <div className="flex items-end gap-2.5">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:gap-2.5">
           <Button
             type="button"
             variant="outline"
@@ -543,6 +543,7 @@ export function ChatView({
             aria-label="Attach files"
             title="Attach files"
             size="lg"
+            className="order-1 shrink-0"
           >
             <Paperclip className="size-4" />
           </Button>
@@ -555,9 +556,13 @@ export function ChatView({
             aria-label="Message"
             aria-disabled={!canSend}
             rows={2}
-            className="max-h-48 min-h-11 flex-1 resize-none"
+            className="order-2 max-h-48 min-h-11 min-w-0 resize-none sm:flex-1"
           />
-          {toolsControl}
+          {toolsControl && (
+            <div className="order-4 col-span-2 min-w-0 sm:order-3 [&>button]:h-11 [&>button]:w-full sm:[&>button]:w-auto">
+              {toolsControl}
+            </div>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -565,7 +570,7 @@ export function ChatView({
             disabled={!canExport}
             aria-label="Export conversation as Markdown"
             size="lg"
-            className="gap-2"
+            className="order-5 shrink-0 gap-2 sm:order-4"
           >
             <Download className="size-4" />
             <span className="max-sm:hidden">Export</span>
@@ -575,7 +580,7 @@ export function ChatView({
             disabled={!canSend || !input.trim() || waitingOnAttachments}
             aria-busy={streaming}
             size="lg"
-            className="gap-2"
+            className="order-3 shrink-0 gap-2 sm:order-5"
           >
             <SendHorizontal className="size-4" />
             {streaming ? 'Queue' : 'Send'}

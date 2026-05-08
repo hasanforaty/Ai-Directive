@@ -96,24 +96,14 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   source, `/api/chat` now emits the source/error chip and a streamed `error`
   event, then stops before model generation. Empty web result sets also produce
   an explicit error source.
+- **Mobile composer and memory summary clipping**: Chat/Council/Group composer
+  controls now split into a compact mobile grid so attach, Tools, export, and
+  send stay reachable without horizontal overflow. The Models memory summary
+  and warm controls also wrap/stack at narrow widths.
 
 ## Open Gaps
 
-### 1. Mobile composer and memory summary still clip on narrow screens
-
-Severity: medium.
-
-The desktop UI is stable, but narrow mobile viewports can still clip the chat
-composer controls and the Models memory summary row.
-
-Relevant files: `frontend/src/components/ChatView.tsx`,
-`frontend/src/components/MemoryPanel.tsx`.
-
-Recommended fix: split secondary composer controls onto a compact second row or
-menu on small breakpoints, and let the memory summary wrap/truncate with the
-progress bar on its own line.
-
-### 2. Cloud model activation API accepts unknown ids
+### 1. Cloud model activation API accepts unknown ids
 
 Severity: low.
 
@@ -126,7 +116,7 @@ Relevant files: `backend/app/main.py`, `backend/app/registry.py`,
 Recommended fix: validate the requested id against `list_cloud_catalog()` before
 persisting and return `404` for unknown/non-cloud ids.
 
-### 3. Workflow planner can misplace `output_schema`
+### 2. Workflow planner can misplace `output_schema`
 
 Severity: medium.
 
@@ -140,7 +130,7 @@ Recommended fix: expose top-level `output_schema` in the planner schema,
 normalize misplaced `config.output_schema` for compatibility, and add a
 regression test.
 
-### 4. Run cancellation may not kill blocking subprocess/container work
+### 3. Run cancellation may not kill blocking subprocess/container work
 
 Severity: low.
 
@@ -154,7 +144,7 @@ Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
 Recommended fix: use cancellable subprocess/container management with process
 handles or named Docker containers that can be killed on cancel.
 
-### 5. Architecture and README docs lag newer subsystems
+### 4. Architecture and README docs lag newer subsystems
 
 Severity: low.
 
