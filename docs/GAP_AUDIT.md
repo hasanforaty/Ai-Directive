@@ -87,26 +87,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   `data_files` before creating an agent session row. If workspace preparation
   fails after session creation, the row is immediately marked `error` instead of
   staying `running`.
+- **Workflow mutating-tool trust gate**: `/api/workflows/{id}/run` rejects
+  `mutates:true` tool steps unless the caller explicitly passes
+  `allow_mutating_tools:true`. The workflow engine enforces the same guard for
+  nested `map` sub-steps, and scheduled runs only execute saved mutating steps
+  marked `trust_mutation:true`.
 
 ## Open Gaps
 
-### 1. Workflow mutating tools are not approval-gated
-
-Severity: medium.
-
-Workflow `tool` steps can call `mutates=True` tools such as `write_file`,
-`run_command`, or MCP tools without the agent approval gate. This is especially
-important for scheduled workflows because they can run later without a human
-watching the tool choice.
-
-Relevant files: `backend/app/workflow.py`, `backend/app/tools.py`,
-`frontend/src/components/WorkflowsPage.tsx`.
-
-Recommended fix: add workflow-level mutation policy. A practical first version
-is to reject mutating tool steps unless the workflow/run is explicitly trusted,
-and to keep scheduled runs disabled for untrusted mutating workflows.
-
-### 2. Web grounding failure can degrade into an ungrounded answer
+### 1. Web grounding failure can degrade into an ungrounded answer
 
 Severity: medium.
 
@@ -122,7 +111,7 @@ Recommended fix: fail the turn before generation when requested grounding has
 no usable context, or prepend an explicit retrieval-failed instruction that
 prevents pretending the answer is web-grounded.
 
-### 3. Mobile composer and memory summary still clip on narrow screens
+### 2. Mobile composer and memory summary still clip on narrow screens
 
 Severity: medium.
 
@@ -136,7 +125,7 @@ Recommended fix: split secondary composer controls onto a compact second row or
 menu on small breakpoints, and let the memory summary wrap/truncate with the
 progress bar on its own line.
 
-### 4. Cloud model activation API accepts unknown ids
+### 3. Cloud model activation API accepts unknown ids
 
 Severity: low.
 
@@ -149,7 +138,7 @@ Relevant files: `backend/app/main.py`, `backend/app/registry.py`,
 Recommended fix: validate the requested id against `list_cloud_catalog()` before
 persisting and return `404` for unknown/non-cloud ids.
 
-### 5. Workflow planner can misplace `output_schema`
+### 4. Workflow planner can misplace `output_schema`
 
 Severity: medium.
 
@@ -163,7 +152,7 @@ Recommended fix: expose top-level `output_schema` in the planner schema,
 normalize misplaced `config.output_schema` for compatibility, and add a
 regression test.
 
-### 6. Run cancellation may not kill blocking subprocess/container work
+### 5. Run cancellation may not kill blocking subprocess/container work
 
 Severity: low.
 
@@ -177,7 +166,7 @@ Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
 Recommended fix: use cancellable subprocess/container management with process
 handles or named Docker containers that can be killed on cancel.
 
-### 7. Architecture and README docs lag newer subsystems
+### 6. Architecture and README docs lag newer subsystems
 
 Severity: low.
 

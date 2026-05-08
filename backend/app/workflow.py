@@ -210,7 +210,14 @@ async def _run_loop(cfg: dict, data, schema: dict | None) -> dict:
             "rounds": rounds, "feedback": verdict.get("feedback", "")}
 
 
-async def _run_map(cfg: dict, data, *, allow_host_generated_code: bool = False) -> dict:
+async def _run_map(
+    cfg: dict,
+    data,
+    *,
+    allow_host_generated_code: bool = False,
+    allow_mutating_tools: bool = False,
+    allow_trusted_mutating_tools: bool = False,
+) -> dict:
     """Run a sub-step once per item of a list, collecting the outputs."""
     over = cfg.get("over")
     if over and isinstance(data, dict) and isinstance(data.get(over), list):
@@ -222,7 +229,13 @@ async def _run_map(cfg: dict, data, *, allow_host_generated_code: bool = False) 
     sub = cfg.get("step") or {}
     results = []
     for item in items:
-        out = await run_step(sub, item, allow_host_generated_code=allow_host_generated_code)
+        out = await run_step(
+            sub,
+            item,
+            allow_host_generated_code=allow_host_generated_code,
+            allow_mutating_tools=allow_mutating_tools,
+            allow_trusted_mutating_tools=allow_trusted_mutating_tools,
+        )
         # Merge the source item into the result so the original fields (e.g. a
         # file's path) survive — the sub-step's output wins on key clashes.
         if isinstance(item, dict) and isinstance(out, dict):
@@ -235,6 +248,54 @@ async def _run_map(cfg: dict, data, *, allow_host_generated_code: bool = False) 
 
 def _is_ai_generated_code_step(step: dict, cfg: dict) -> bool:
     return step.get("type") == "code" and cfg.get("generated_by") == "ai_planner"
+
+
+def _tool_name(step: dict) -> str | None:
+    cfg = step.get("config") or {}
+    name = cfg.get("tool")
+    return name if isinstance(name, str) else None
+
+
+def _step_label(step: dict, index: int | None = None) -> str:
+    label = step.get("label") or step.get("type") or "step"
+    return f"{index + 1}:{label}" if index is not None else str(label)
+
+
+def _mutating_tool_issue(step: dict, *, index: int | None = None, allow_trusted: bool = False) -> str | None:
+    if step.get("type") != "tool":
+        return None
+    tool_name = _tool_name(step)
+    tool = tools.get(tool_name or "")
+    if not tool or not tool.mutates:
+        return None
+    cfg = step.get("config") or {}
+    if allow_trusted and cfg.get("trust_mutation") is True:
+        return None
+    return f"{_step_label(step, index)} uses mutating tool '{tool.name}'"
+
+
+def mutating_tool_issues(workflow: dict, *, allow_trusted: bool = False) -> list[str]:
+    """Return mutating workflow tool steps that are not covered by trust.
+
+    Manual runs may bypass this with an explicit per-run confirmation. Scheduled
+    runs have no human at launch time, so they may only use steps whose config
+    carries `trust_mutation: true`.
+    """
+    issues: list[str] = []
+
+    def visit(step: dict, *, index: int | None = None, prefix: str = "") -> None:
+        issue = _mutating_tool_issue(step, index=index, allow_trusted=allow_trusted)
+        if issue:
+            issues.append(f"{prefix}{issue}")
+        if step.get("type") == "map":
+            sub = (step.get("config") or {}).get("step")
+            if isinstance(sub, dict):
+                visit(sub, prefix=f"{prefix}{_step_label(step, index)} > ")
+
+    for i, step in enumerate(workflow.get("steps", [])):
+        if isinstance(step, dict):
+            visit(step, index=i)
+    return issues
 
 
 def _model_usage_input(step: dict, data) -> dict | None:
@@ -255,7 +316,14 @@ def _model_usage_input(step: dict, data) -> dict | None:
     return None
 
 
-async def run_step(step: dict, data, *, allow_host_generated_code: bool = False) -> dict:
+async def run_step(
+    step: dict,
+    data,
+    *,
+    allow_host_generated_code: bool = False,
+    allow_mutating_tools: bool = False,
+    allow_trusted_mutating_tools: bool = False,
+) -> dict:
     cfg = step.get("config") or {}
     schema = step.get("output_schema")
     stype = step["type"]
@@ -281,6 +349,15 @@ async def run_step(step: dict, data, *, allow_host_generated_code: bool = False)
         tool = tools.get(cfg.get("tool"))
         if not tool:
             raise ValueError(f"unknown tool '{cfg.get('tool')}'")
+        if tool.mutates and not (
+            allow_mutating_tools
+            or (allow_trusted_mutating_tools and cfg.get("trust_mutation") is True)
+        ):
+            raise RuntimeError(
+                f"workflow tool step '{tool.name}' mutates state. "
+                "Run with allow_mutating_tools=true, or mark the step config with "
+                "trust_mutation=true for reviewed scheduled workflows."
+            )
         ctx = tools.ToolContext(data=data)
         out = await asyncio.to_thread(tool.run, cfg.get("params") or {}, ctx)
     elif stype == "code":
@@ -292,7 +369,13 @@ async def run_step(step: dict, data, *, allow_host_generated_code: bool = False)
             allow_host_generated_code=allow_host_generated_code,
         )
     elif stype == "map":
-        out = await _run_map(cfg, data, allow_host_generated_code=allow_host_generated_code)
+        out = await _run_map(
+            cfg,
+            data,
+            allow_host_generated_code=allow_host_generated_code,
+            allow_mutating_tools=allow_mutating_tools,
+            allow_trusted_mutating_tools=allow_trusted_mutating_tools,
+        )
     else:
         raise ValueError(f"unknown step type '{stype}'")
 
@@ -301,7 +384,14 @@ async def run_step(step: dict, data, *, allow_host_generated_code: bool = False)
     return out
 
 
-async def run_workflow(workflow: dict, on_progress=None, *, allow_host_generated_code: bool = False):
+async def run_workflow(
+    workflow: dict,
+    on_progress=None,
+    *,
+    allow_host_generated_code: bool = False,
+    allow_mutating_tools: bool = False,
+    allow_trusted_mutating_tools: bool = False,
+):
     """Run all steps in order. Returns (status, log). Stops at the first error.
 
     Each log entry carries started_at / status / duration so the UI can show
@@ -324,7 +414,13 @@ async def run_workflow(workflow: dict, on_progress=None, *, allow_host_generated
         await emit()
         usage_input = _model_usage_input(step, data)
         try:
-            data = await run_step(step, data, allow_host_generated_code=allow_host_generated_code)
+            data = await run_step(
+                step,
+                data,
+                allow_host_generated_code=allow_host_generated_code,
+                allow_mutating_tools=allow_mutating_tools,
+                allow_trusted_mutating_tools=allow_trusted_mutating_tools,
+            )
             entry["output"] = data
             entry["status"] = "done"
         except Exception as exc:

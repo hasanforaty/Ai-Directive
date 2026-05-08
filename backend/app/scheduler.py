@@ -18,7 +18,7 @@ async def _run_job(wid: int) -> None:
     if not wf:
         return
     run_id = db.start_run(wid)
-    status, log = await workflow.run_workflow(wf)
+    status, log = await workflow.run_workflow(wf, allow_trusted_mutating_tools=True)
     error = next((e["error"] for e in log if e.get("error")), None)
     db.finish_run(run_id, status, log, error)
 
