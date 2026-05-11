@@ -84,8 +84,9 @@ completions. Columns: `id`, nullable `node_id`, `node_slug`, `event`, `status`,
 text, bearer tokens, and token ciphertext are never stored here.
 
 ### workflows / workflow_steps / workflow_runs
-A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map,
-`config` JSON, `output_schema` JSON) and a cron `schedule`. Each execution is a
+A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map|loop,
+`config` JSON, optional `input_schema` JSON contract metadata, enforced
+`output_schema` JSON) and a cron `schedule`. Each execution is a
 `workflow_runs` row; `log` is the JSON per-step record the UI polls
 (`{label,type,input,output,error,status,started_at,duration}`). Status:
 running | ok | error | cancelled.
