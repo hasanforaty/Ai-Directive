@@ -284,6 +284,7 @@ Open logical gaps from the latest audit live in
 - [x] Workflow mutating-tool trust gate for manual and scheduled runs
 - [x] Web-grounding failure semantics: no silent ungrounded answer when web retrieval was requested
 - [x] Mobile UI polish for composer controls and the Models memory summary
+- [x] Workflow planner typed step contracts: AI plans prefer input/output schemas and preserve them through review
 - [ ] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
 - [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations

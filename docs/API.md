@@ -127,10 +127,10 @@ persists the same usage object in assistant message metadata.
 |---|---|---|
 | GET | `/api/workflows` | list workflows |
 | POST | `/api/workflows` | create a workflow |
-| POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run) |
+| POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run); planner prefers top-level `input_schema`/`output_schema` per step and normalizes misplaced schema fields out of `config` |
 | GET | `/api/workflows/safety` | workflow code execution posture: `{sandbox_code_step_enabled, sandbox_available, code_steps_sandboxed, generated_code_requires_approval}` |
 | GET | `/api/workflows/{wid}` | fetch one workflow |
-| PUT | `/api/workflows/{wid}` | save one workflow |
+| PUT | `/api/workflows/{wid}` | save one workflow; step rows may include top-level `input_schema` metadata and enforced `output_schema` |
 | DELETE | `/api/workflows/{wid}` | delete one workflow |
 | POST | `/api/workflows/{wid}/run` | optional `{allow_host_generated_code:false, allow_mutating_tools:false}`; start a background run, returns the run record. AI-planned code steps are blocked from host fallback unless this flag is true or the Docker workflow-code sandbox is active. Workflow `tool` steps whose registry entry has `mutates:true` are rejected unless `allow_mutating_tools` is true; scheduled runs only allow saved mutating steps with `config.trust_mutation:true`. Model-bearing steps include estimated `usage`, and the returned/polled run includes a run-level usage rollup when any step has usage |
 | GET | `/api/workflows/{wid}/runs` | run history, including run-level `usage` when available |

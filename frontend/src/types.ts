@@ -494,6 +494,7 @@ export interface WorkflowStep {
   type: 'ai' | 'council' | 'code' | 'tool' | 'map' | 'loop'
   label?: string | null
   config: Record<string, unknown>
+  input_schema?: Record<string, unknown> | null
   output_schema?: Record<string, unknown> | null
 }
 

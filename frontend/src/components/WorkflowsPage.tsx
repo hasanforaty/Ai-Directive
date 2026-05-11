@@ -78,16 +78,17 @@ type EditStep = {
   type: StepType
   label: string
   config: Record<string, any>
+  inputSchemaText: string
   schemaText: string
 }
 
 const BLANK: Record<string, EditStep> = {
-  ai: { type: 'ai', label: 'analyze', config: { model_id: '', instruction: '' }, schemaText: '' },
-  council: { type: 'council', label: 'panel', config: { members: [], judge: '', instruction: '' }, schemaText: '' },
-  code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
-  tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
-  map: { type: 'map', label: 'for each', config: { over: 'files', step: { type: 'ai', config: { model_id: '', instruction: '' }, schemaText: '' } }, schemaText: '' },
-  loop: { type: 'loop', label: 'refine', config: { model_id: '', instruction: '', judge: '', criteria: '', max_rounds: 3 }, schemaText: '' },
+  ai: { type: 'ai', label: 'analyze', config: { model_id: '', instruction: '' }, inputSchemaText: '', schemaText: '' },
+  council: { type: 'council', label: 'panel', config: { members: [], judge: '', instruction: '' }, inputSchemaText: '', schemaText: '' },
+  code: { type: 'code', label: 'transform', config: { source: 'def run(data):\n    return data' }, inputSchemaText: '', schemaText: '' },
+  tool: { type: 'tool', label: 'read', config: { tool: 'read_file', params: { path: '' } }, inputSchemaText: '', schemaText: '' },
+  map: { type: 'map', label: 'for each', config: { over: 'files', step: { type: 'ai', config: { model_id: '', instruction: '' }, inputSchemaText: '', schemaText: '' } }, inputSchemaText: '', schemaText: '' },
+  loop: { type: 'loop', label: 'refine', config: { model_id: '', instruction: '', judge: '', criteria: '', max_rounds: 3 }, inputSchemaText: '', schemaText: '' },
 }
 
 const shortModel = (id: string) => (id || '').split('/').pop()?.split(':')[0] || ''
@@ -166,10 +167,20 @@ export function WorkflowsPage() {
       let config: Record<string, any> = { ...s.config }
       if (s.type === 'map' && config.step) {
         const ss = config.step
-        config = { ...config, step: { type: ss.type, label: ss.label, config: ss.config || {}, schemaText: ss.output_schema ? JSON.stringify(ss.output_schema, null, 2) : '' } }
+        config = {
+          ...config,
+          step: {
+            type: ss.type,
+            label: ss.label,
+            config: ss.config || {},
+            inputSchemaText: ss.input_schema ? JSON.stringify(ss.input_schema, null, 2) : '',
+            schemaText: ss.output_schema ? JSON.stringify(ss.output_schema, null, 2) : '',
+          },
+        }
       }
       return {
         type: s.type, label: s.label ?? '', config,
+        inputSchemaText: s.input_schema ? JSON.stringify(s.input_schema, null, 2) : '',
         schemaText: s.output_schema ? JSON.stringify(s.output_schema, null, 2) : '',
       }
     }))
@@ -254,7 +265,7 @@ export function WorkflowsPage() {
     if (!sel) return false
     const parseSchema = (txt: string, where: string) => {
       if (!txt || !txt.trim()) return null
-      try { return JSON.parse(txt) } catch { throw new Error(`${where}: output schema is not valid JSON`) }
+      try { return JSON.parse(txt) } catch { throw new Error(`${where}: schema is not valid JSON`) }
     }
     const payload = steps.map((s) => {
       let config = s.config
@@ -262,10 +273,22 @@ export function WorkflowsPage() {
         const ss = config.step  // a mini-EditStep with schemaText
         config = {
           over: config.over,
-          step: { type: ss.type, label: ss.label, config: ss.config, output_schema: parseSchema(ss.schemaText, `Map sub-step`) },
+          step: {
+            type: ss.type,
+            label: ss.label,
+            config: ss.config,
+            input_schema: parseSchema(ss.inputSchemaText, `Map sub-step input`),
+            output_schema: parseSchema(ss.schemaText, `Map sub-step output`),
+          },
         }
       }
-      return { type: s.type, label: s.label, config, output_schema: parseSchema(s.schemaText, `Step "${s.label}"`) }
+      return {
+        type: s.type,
+        label: s.label,
+        config,
+        input_schema: parseSchema(s.inputSchemaText, `Step "${s.label}" input`),
+        output_schema: parseSchema(s.schemaText, `Step "${s.label}" output`),
+      }
     })
     await api.updateWorkflow(sel.id, { name: sel.name, schedule: sel.schedule || null, steps: payload as any })
     setList(await api.workflows())
@@ -584,6 +607,12 @@ export function WorkflowsPage() {
                         onChange={(ns) => patchConfig(i, { step: ns })} />
                     </div>
                   )}
+
+                  <details className="mt-1 rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                    <summary className="cursor-pointer select-none">input schema (optional)</summary>
+                    <Textarea rows={4} className="mt-2 font-mono text-xs" placeholder='{"type":"object","properties":{...},"required":[...]}'
+                      value={s.inputSchemaText} onChange={(e) => patchStep(i, { inputSchemaText: e.target.value })} />
+                  </details>
 
                   <details className="mt-1 rounded-lg border border-border p-3 text-sm text-muted-foreground">
                     <summary className="cursor-pointer select-none">output schema (optional, recommended)</summary>

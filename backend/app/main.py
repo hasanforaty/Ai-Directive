@@ -218,6 +218,7 @@ class WorkflowStep(BaseModel):
     type: str                       # 'ai' | 'code' | 'tool'
     label: str | None = None
     config: dict = {}
+    input_schema: dict | None = None
     output_schema: dict | None = None
 
 

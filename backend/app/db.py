@@ -125,6 +125,7 @@ def init_db() -> None:
                 type          TEXT NOT NULL,   -- 'ai' | 'code' | 'tool'
                 label         TEXT,
                 config        TEXT,            -- JSON: ai={model_id,instruction} code={source} tool={tool,params}
+                input_schema  TEXT,            -- JSON schema documenting this step's expected input (or NULL)
                 output_schema TEXT             -- JSON schema for this step's output (or NULL)
             );
             CREATE TABLE IF NOT EXISTS workflow_runs (
@@ -204,6 +205,9 @@ def init_db() -> None:
             cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_latency_ms INTEGER")
         if "last_model_count" not in rncols:
             cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_model_count INTEGER")
+        wcols = [r[1] for r in cur.execute("PRAGMA table_info(workflow_steps)").fetchall()]
+        if "input_schema" not in wcols:
+            cur.execute("ALTER TABLE workflow_steps ADD COLUMN input_schema TEXT")
 
 
 # --- library (the editable model list) --------------------------------------
@@ -638,6 +642,7 @@ def set_summary(cid: int, summary: str, through_id: int) -> None:
 def _row_to_step(r: sqlite3.Row) -> dict:
     d = dict(r)
     d["config"] = json.loads(d.get("config") or "{}")
+    d["input_schema"] = json.loads(d["input_schema"]) if d.get("input_schema") else None
     d["output_schema"] = json.loads(d["output_schema"]) if d.get("output_schema") else None
     return d
 
@@ -687,11 +692,12 @@ def set_steps(wid: int, steps: list[dict]) -> None:
         cur.execute("DELETE FROM workflow_steps WHERE workflow_id = ?", (wid,))
         for i, s in enumerate(steps):
             cur.execute(
-                "INSERT INTO workflow_steps(workflow_id, position, type, label, config, output_schema) "
-                "VALUES(?, ?, ?, ?, ?, ?)",
+                "INSERT INTO workflow_steps(workflow_id, position, type, label, config, input_schema, output_schema) "
+                "VALUES(?, ?, ?, ?, ?, ?, ?)",
                 (
                     wid, i, s["type"], s.get("label"),
                     json.dumps(s.get("config") or {}),
+                    json.dumps(s["input_schema"]) if s.get("input_schema") else None,
                     json.dumps(s["output_schema"]) if s.get("output_schema") else None,
                 ),
             )

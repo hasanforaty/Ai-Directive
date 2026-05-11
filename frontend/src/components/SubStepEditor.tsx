@@ -8,15 +8,15 @@ import {
 import { WorkflowToolFields } from './WorkflowToolFields'
 
 // Editor for a map step's per-item sub-step. Uses the same editing shape as a
-// top-level step (type/config/schemaText); the parent converts schemaText ->
-// output_schema on save.
-export type SubStep = { type: string; label?: string; config: Record<string, any>; schemaText: string }
+// top-level step (type/config/schema text); the parent converts schema text to
+// input_schema/output_schema on save.
+export type SubStep = { type: string; label?: string; config: Record<string, any>; inputSchemaText: string; schemaText: string }
 
 const SUB_BLANK: Record<string, SubStep> = {
-  ai: { type: 'ai', config: { model_id: '', instruction: '' }, schemaText: '' },
-  council: { type: 'council', config: { members: [], judge: '', instruction: '' }, schemaText: '' },
-  code: { type: 'code', config: { source: 'def run(data):\n    return data' }, schemaText: '' },
-  tool: { type: 'tool', config: { tool: 'read_file', params: { path: '' } }, schemaText: '' },
+  ai: { type: 'ai', config: { model_id: '', instruction: '' }, inputSchemaText: '', schemaText: '' },
+  council: { type: 'council', config: { members: [], judge: '', instruction: '' }, inputSchemaText: '', schemaText: '' },
+  code: { type: 'code', config: { source: 'def run(data):\n    return data' }, inputSchemaText: '', schemaText: '' },
+  tool: { type: 'tool', config: { tool: 'read_file', params: { path: '' } }, inputSchemaText: '', schemaText: '' },
 }
 
 export function SubStepEditor({
@@ -72,6 +72,11 @@ export function SubStepEditor({
       {step.type === 'tool' && (
         <WorkflowToolFields config={step.config} toolSpecs={toolSpecs} onChange={setC} />
       )}
+
+      <details className="text-sm text-muted-foreground">
+        <summary className="cursor-pointer select-none">item input schema (optional)</summary>
+        <Textarea className="mt-2 font-mono text-xs" rows={3} placeholder='{"type":"object",...}' value={step.inputSchemaText} onChange={(e) => onChange({ ...step, inputSchemaText: e.target.value })} />
+      </details>
 
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer select-none">item output schema (optional)</summary>

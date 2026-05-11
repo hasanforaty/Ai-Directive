@@ -103,24 +103,15 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
 - **Cloud model activation contract**: `PUT /api/models/cloud` now validates the
   requested id against the current cloud catalog and returns `404` for unknown
   or non-cloud ids before activation settings are persisted.
+- **Workflow planner schema placement**: workflow steps now persist top-level
+  `input_schema` metadata and enforced `output_schema`, planner output accepts
+  both fields, misplaced `config.input_schema` / `config.output_schema` are
+  normalized, and the planner prompt asks for typed contracts wherever the
+  step shape is knowable.
 
 ## Open Gaps
 
-### 1. Workflow planner can misplace `output_schema`
-
-Severity: medium.
-
-The planner can put `output_schema` inside an AI step's `config` object even
-though the workflow engine reads it from the top-level step field.
-
-Relevant files: `backend/app/planner.py`, `backend/app/workflow.py`,
-`backend/tests/test_planner.py`.
-
-Recommended fix: expose top-level `output_schema` in the planner schema,
-normalize misplaced `config.output_schema` for compatibility, and add a
-regression test.
-
-### 2. Run cancellation may not kill blocking subprocess/container work
+### 1. Run cancellation may not kill blocking subprocess/container work
 
 Severity: low.
 
@@ -134,7 +125,7 @@ Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
 Recommended fix: use cancellable subprocess/container management with process
 handles or named Docker containers that can be killed on cancel.
 
-### 3. Architecture and README docs lag newer subsystems
+### 2. Architecture and README docs lag newer subsystems
 
 Severity: low.
 

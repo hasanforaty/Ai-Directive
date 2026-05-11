@@ -7,10 +7,11 @@ last-verified: 2026-06-29
 
 # Workflow engine
 
-A workflow is an ordered chain of typed steps; each step's JSON output is
-validated against its `output_schema` and piped to the next, so every step
-receives well-formed data. The user wires the steps (contrast the agent, which
-decides its own — see [agent.md](agent.md)).
+A workflow is an ordered chain of typed steps. A step may declare an
+`input_schema` as reviewable contract metadata, and each step's JSON output is
+validated against its `output_schema` and piped to the next, so every enforced
+handoff receives well-formed data. The user wires the steps (contrast the agent,
+which decides its own — see [agent.md](agent.md)).
 
 ## Step types (`run_step` dispatch in workflow.py)
 | type | what it does | config |
@@ -69,9 +70,12 @@ records an error and stops before executing the mutation.
 `plan_workflow(goal, model_id, model_ids)` turns a plain-English goal into a
 runnable workflow draft (`{name, steps}`) via `structured.complete_json` against
 `WORKFLOW_SCHEMA`, then `_normalize` makes it safe to run: snaps model ids to
-ones that actually exist, drops unknown step types / tools, fills labels +
-council judge, tags AI-generated top-level and nested `map` `code` steps with
-`generated_by: "ai_planner"`, and repairs (re-prompts) if no usable steps come back. Exposed at
+ones that actually exist, drops unknown step types / tools, normalizes
+misplaced `config.input_schema` / `config.output_schema` into top-level step
+contracts, fills labels + council judge, tags AI-generated top-level and nested
+`map` `code` steps with `generated_by: "ai_planner"`, and repairs (re-prompts)
+if no usable steps come back. The planner prompt prefers `input_schema` and
+`output_schema` for every step where the shape is knowable. Exposed at
 `POST /api/workflows/plan` — it returns the draft only; the user reviews it in
 the editor and runs it with the normal engine (we never auto-execute a generated
 plan). "Plan with the agent, run with the engine."

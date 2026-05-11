@@ -26,6 +26,8 @@ WORKFLOW_SCHEMA = {
                     "type": {"type": "string", "enum": STEP_TYPES},
                     "label": {"type": "string"},
                     "config": {"type": "object"},
+                    "input_schema": {"type": "object"},
+                    "output_schema": {"type": "object"},
                 },
                 "required": ["type", "config"],
             },
@@ -50,10 +52,25 @@ def _instruction(goal: str, model_ids: list[str]) -> str:
         f"{STEP_GUIDE}\n\n"
         f"Use ONLY these model ids for model steps: {model_ids}\n"
         f"Use ONLY these tools for tool steps: {TOOL_NAMES}\n\n"
+        "For every step where the shape is knowable, include top-level JSON Schema "
+        "`input_schema` and `output_schema` fields. Prefer typed schemas for ai, tool, "
+        "code, map, and loop steps so each handoff is explicit. Only omit a schema "
+        "when the step is intentionally free-form or the shape cannot be known yet. "
+        "Do not put input_schema or output_schema inside config; they belong next to "
+        "type, label, and config.\n\n"
         "Output a workflow with a short name and a concise list of steps (usually 2–5). "
         "Keep instructions specific. Prefer the simplest pipeline that achieves the goal.\n\n"
         f"Goal:\n{goal}"
     )
+
+
+def _extract_schema(step: dict, cfg: dict, key: str) -> dict | None:
+    schema = step.get(key)
+    if schema is None:
+        schema = cfg.pop(key, None)
+    elif key in cfg:
+        cfg.pop(key, None)
+    return schema if isinstance(schema, dict) else None
 
 
 def _normalize(wf: dict, default_model: str, model_ids: list[str]) -> list[dict]:
@@ -63,6 +80,8 @@ def _normalize(wf: dict, default_model: str, model_ids: list[str]) -> list[dict]
     for s in wf.get("steps", []):
         t = s.get("type")
         cfg = dict(s.get("config") or {})
+        input_schema = _extract_schema(s, cfg, "input_schema")
+        output_schema = _extract_schema(s, cfg, "output_schema")
         if t not in STEP_TYPES:
             continue
         if t in ("ai", "loop"):
@@ -82,13 +101,18 @@ def _normalize(wf: dict, default_model: str, model_ids: list[str]) -> list[dict]
         if t == "map" and isinstance(cfg.get("step"), dict):
             sub = dict(cfg["step"])
             sub_cfg = dict(sub.get("config") or {})
+            sub_input_schema = _extract_schema(sub, sub_cfg, "input_schema")
+            sub_output_schema = _extract_schema(sub, sub_cfg, "output_schema")
             if sub.get("type") == "code" and sub_cfg.get("source"):
                 sub_cfg["generated_by"] = "ai_planner"
-                sub["config"] = sub_cfg
-                cfg["step"] = sub
+            sub["config"] = sub_cfg
+            sub["input_schema"] = sub_input_schema
+            sub["output_schema"] = sub_output_schema
+            cfg["step"] = sub
         steps.append({
             "type": t, "label": s.get("label") or t, "config": cfg,
-            "output_schema": s.get("output_schema"),
+            "input_schema": input_schema,
+            "output_schema": output_schema,
         })
     return steps
 
