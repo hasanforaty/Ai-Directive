@@ -726,6 +726,9 @@ async def cloud_models() -> dict:
 @app.put("/api/models/cloud")
 async def set_cloud_model(body: CloudModelToggleBody) -> dict:
     """Activate/deactivate a cloud model — deactivated ones drop out of the pickers."""
+    catalog = await registry.list_cloud_catalog()
+    if not any(m["id"] == body.id for m in catalog):
+        raise HTTPException(404, "cloud model not found")
     registry.set_cloud_model_enabled(body.id, body.enabled)
     return {"ok": True}
 

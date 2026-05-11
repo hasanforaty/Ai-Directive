@@ -111,6 +111,8 @@ Already merged:
 - Mobile UI polish for high-frequency controls: Chat/Council/Group composer
   controls reflow into a no-overflow mobile layout, and the Models memory
   summary/warm controls wrap cleanly at narrow widths.
+- Cloud model activation validation: `PUT /api/models/cloud` rejects unknown or
+  non-cloud ids before persisting enabled/disabled settings.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -134,28 +136,23 @@ the same change.
 
 ## Recommended Order
 
-### 1. Cloud Model Activation Validation
-
-Goal: enforce the model activation API contract server-side.
-
-Scope:
-
-- `PUT /api/models/cloud` should reject unknown/non-cloud model ids.
-- Validate against `list_cloud_catalog()` before writing settings.
-- Add tests for unknown ids and normal activation/deactivation.
-
-### 2. Workflow Planner Schema Placement
+### 1. Workflow Planner Schema Placement
 
 Goal: make AI-planned workflow `output_schema` fields land where the engine
-actually enforces them.
+actually enforces them, and make the planner prefer typed contracts between
+steps.
 
 Scope:
 
-- Add top-level `output_schema` to planner output schema.
-- Normalize misplaced `config.output_schema` for compatibility.
-- Add planner regression tests.
+- Add top-level `input_schema` and `output_schema` to planner output schema.
+- Prompt the planner to create `input_schema` and `output_schema` for every
+  workflow step where the shape is knowable, especially `ai`, `tool`, `code`,
+  `map`, and `loop`.
+- Normalize misplaced `config.input_schema` / `config.output_schema` for
+  compatibility.
+- Add planner regression tests and save/run survival tests.
 
-### 3. Run Cancellation Hardening
+### 2. Run Cancellation Hardening
 
 Goal: cancellation should stop underlying process/container work, not just the
 async wrapper.
@@ -167,7 +164,7 @@ Scope:
 - Kill the running process/container on cancel.
 - Add tests with long-running commands.
 
-### 4. Architecture And README Refresh
+### 3. Architecture And README Refresh
 
 Goal: make top-level docs match the current app after the hardening pass.
 
@@ -176,6 +173,22 @@ Scope:
 - Refresh `docs/ARCHITECTURE.md` module map and data path references.
 - Update README's public feature/roadmap view for provider profiles, remote
   nodes, MCP, RAG, diagnostics, and hardening status.
+
+### 4. RAG Phase 2: Tagged Knowledge Scopes
+
+Goal: improve retrieval coherence by letting users organize Knowledge with tags
+and force Chat/Council/Group/Agent retrieval to selected tags.
+
+Scope:
+
+- Add normalized Knowledge tags and document-tag assignment.
+- Let paste/upload/URL ingestion assign tags and let existing documents be
+  retagged from Knowledge.
+- Add tag-constrained RAG search and pass selected tag scopes through grounded
+  chat, Council, Group, and agent `rag_search`.
+- Update the composer Tools popover so Knowledge has a toggle plus a drill-in
+  settings view for selecting tags, matching the compact OpenRouter-style
+  settings pattern.
 
 ### 5. Compare N Models Side By Side
 
@@ -189,18 +202,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 6. RAG Phase 2
-
-Goal: improve Knowledge retrieval quality and citation reliability.
-
-Scope:
-
-- Add hybrid lexical/vector retrieval and reranking.
-- Evaluate `sqlite-vec` for local KNN once data size justifies it.
-- Strengthen citation grounding so answers cite the exact chunk/title more
-  consistently.
-
-### 7. Advanced Chat Tools Contracts
+### 6. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -212,7 +214,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 8. Faster Local Inference
+### 7. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -232,6 +234,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Cloud Model Activation
-Validation**, followed by **Workflow Planner Schema Placement**. Use separate
-worktrees unless the user explicitly wants a grouped hardening pass.
+The next recommended implementation phase is **Workflow Planner Schema
+Placement**, followed by **Run Cancellation Hardening**. Use separate worktrees
+unless the user explicitly wants a grouped hardening pass.

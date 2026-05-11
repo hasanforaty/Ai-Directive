@@ -175,6 +175,8 @@ The single source of truth for "what can I chat with" and how to call it.
   `list_cloud_catalog()` returns **every available** cloud model (Ollama Cloud +
   OpenRouter + custom provider profiles + keyed-provider catalog) with an
   `enabled` flag for the Models-page management view (`GET/PUT /api/models/cloud`).
+  `PUT /api/models/cloud` validates against that catalog and rejects unknown or
+  non-cloud ids before writing activation settings.
 - **Route metadata** — `route_tags` are stable chooser hints added at the
   registry boundary (and provider modules set them where known): `local`,
   `remote-node`, `cloud`, `direct`, `gateway`, `hosted`, `private`,
