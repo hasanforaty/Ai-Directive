@@ -93,14 +93,16 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-left sm:flex sm:gap-3"
       >
-        <MemoryStick className="size-4 shrink-0 text-primary" />
-        <span className="shrink-0 text-sm font-medium">Loaded in memory</span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {loaded.length === 0 ? 'none' : `${loaded.length} model${loaded.length === 1 ? '' : 's'} · ${totalGb.toFixed(1)}/${hostRamGb}GB`}
-        </span>
-        <div className="mx-1 h-1.5 min-w-[48px] flex-1 overflow-hidden rounded-full bg-secondary" title={`${pct}% of RAM held by loaded models`}>
+        <MemoryStick className="row-span-2 size-4 shrink-0 text-primary sm:row-span-1" />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:contents">
+          <span className="min-w-0 truncate text-sm font-medium">Loaded in memory</span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {loaded.length === 0 ? 'none' : `${loaded.length} model${loaded.length === 1 ? '' : 's'} · ${totalGb.toFixed(1)}/${hostRamGb}GB`}
+          </span>
+        </div>
+        <div className="col-span-2 col-start-2 h-1.5 min-w-0 overflow-hidden rounded-full bg-secondary sm:mx-1 sm:min-w-[48px] sm:flex-1" title={`${pct}% of RAM held by loaded models`}>
           <div
             className={cn('h-full rounded-full transition-all', pct > 85 ? 'bg-red-400' : pct > 60 ? 'bg-amber-400' : 'bg-primary')}
             style={{ width: `${pct}%` }}
@@ -135,22 +137,22 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <span className="text-xs text-muted-foreground">Warm a model:</span>
+      <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:flex sm:flex-wrap sm:items-center">
+        <span className="text-xs text-muted-foreground sm:shrink-0">Warm a model:</span>
         <Select value={warmName || ''} onValueChange={setWarmName}>
-          <SelectTrigger className="h-8 w-[220px]"><SelectValue placeholder="Pick a model" /></SelectTrigger>
+          <SelectTrigger className="h-8 w-full sm:w-[220px]"><SelectValue placeholder="Pick a model" /></SelectTrigger>
           <SelectContent>
             {installed.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No installed models</div>}
             {installed.map((m) => <SelectItem key={m.name} value={m.name}>{m.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={keepAlive} onValueChange={setKeepAlive}>
-          <SelectTrigger className="h-8 w-[150px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 w-full sm:w-[150px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             {KEEP_ALIVE.map((k) => <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button size="sm" className="gap-1.5" disabled={!warmName || busy === 'warm'} onClick={warm}>
+        <Button size="sm" className="w-full gap-1.5 sm:w-auto" disabled={!warmName || busy === 'warm'} onClick={warm}>
           {busy === 'warm' ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
           Warm
         </Button>

@@ -108,6 +108,9 @@ Already merged:
 - Web grounding failure semantics: `use_web:true` chat turns emit visible
   source/error chips and stop before model generation when web search fails or
   returns no usable web source.
+- Mobile UI polish for high-frequency controls: Chat/Council/Group composer
+  controls reflow into a no-overflow mobile layout, and the Models memory
+  summary/warm controls wrap cleanly at narrow widths.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -131,19 +134,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Mobile UI Polish For High-Frequency Controls
-
-Goal: remove remaining narrow-viewport clipping in the composer and Models memory
-summary.
-
-Scope:
-
-- Split or wrap Chat/Council/Group composer controls on mobile.
-- Keep attach/tools/export/send reachable without horizontal overflow.
-- Reflow `MemoryPanel` summary so text/progress/chevron fit at ~390px width.
-- Verify with Playwright screenshots or layout measurements.
-
-### 2. Cloud Model Activation Validation
+### 1. Cloud Model Activation Validation
 
 Goal: enforce the model activation API contract server-side.
 
@@ -153,7 +144,7 @@ Scope:
 - Validate against `list_cloud_catalog()` before writing settings.
 - Add tests for unknown ids and normal activation/deactivation.
 
-### 3. Workflow Planner Schema Placement
+### 2. Workflow Planner Schema Placement
 
 Goal: make AI-planned workflow `output_schema` fields land where the engine
 actually enforces them.
@@ -164,7 +155,7 @@ Scope:
 - Normalize misplaced `config.output_schema` for compatibility.
 - Add planner regression tests.
 
-### 4. Run Cancellation Hardening
+### 3. Run Cancellation Hardening
 
 Goal: cancellation should stop underlying process/container work, not just the
 async wrapper.
@@ -176,7 +167,7 @@ Scope:
 - Kill the running process/container on cancel.
 - Add tests with long-running commands.
 
-### 5. Architecture And README Refresh
+### 4. Architecture And README Refresh
 
 Goal: make top-level docs match the current app after the hardening pass.
 
@@ -186,7 +177,7 @@ Scope:
 - Update README's public feature/roadmap view for provider profiles, remote
   nodes, MCP, RAG, diagnostics, and hardening status.
 
-### 6. Compare N Models Side By Side
+### 5. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -198,7 +189,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 7. RAG Phase 2
+### 6. RAG Phase 2
 
 Goal: improve Knowledge retrieval quality and citation reliability.
 
@@ -209,7 +200,7 @@ Scope:
 - Strengthen citation grounding so answers cite the exact chunk/title more
   consistently.
 
-### 8. Advanced Chat Tools Contracts
+### 7. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -221,7 +212,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 9. Faster Local Inference
+### 8. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -241,6 +232,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Mobile UI Polish For
-High-Frequency Controls**, followed by **Cloud Model Activation Validation**.
-Use separate worktrees unless the user explicitly wants a grouped polish pass.
+The next recommended implementation phase is **Cloud Model Activation
+Validation**, followed by **Workflow Planner Schema Placement**. Use separate
+worktrees unless the user explicitly wants a grouped hardening pass.
