@@ -16,9 +16,11 @@ first and choose a safe behaviour.
 """
 
 import json
+import asyncio
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 from . import config
@@ -67,9 +69,11 @@ def default_image() -> str:
     return _default_image
 
 
-def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None) -> list[str]:
+def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None,
+                name: str | None = None) -> list[str]:
     argv = [
         "docker", "run", "--rm", "--interactive",
+        *(["--name", name] if name else []),
         "--network", "bridge" if network else "none",
         "--cpus", config.SANDBOX_CPUS,
         "--memory", config.SANDBOX_MEMORY,
@@ -94,6 +98,19 @@ def _docker_cmd(mount: Path, cmd: list[str], *, network: bool, image: str | None
         argv += ["--user", config.SANDBOX_USER]
     argv += [image or default_image(), *cmd]
     return argv
+
+
+def _decode(data) -> str:
+    return data.decode() if isinstance(data, bytes) else (data or "")
+
+
+async def _kill_container(name: str) -> None:
+    proc = await asyncio.create_subprocess_exec(
+        "docker", "kill", name,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.communicate()
 
 
 def run_in_sandbox(mount: Path, cmd: list[str], *, stdin: str | None = None,
@@ -129,6 +146,57 @@ def run_in_sandbox(mount: Path, cmd: list[str], *, stdin: str | None = None,
     }
 
 
+async def run_in_sandbox_async(mount: Path, cmd: list[str], *, stdin: str | None = None,
+                               timeout: int | None = None, image: str | None = None,
+                               network: bool = False) -> dict:
+    """Async/cancellable sandbox command runner.
+
+    It mirrors `run_in_sandbox`, but gives the caller's asyncio cancellation a
+    real container to kill instead of waiting for a worker thread to finish.
+    """
+    if not available():
+        raise RuntimeError("Docker is not available; cannot run code safely in a sandbox")
+    timeout = timeout or config.SANDBOX_TIMEOUT
+    name = f"aidir-sandbox-{uuid.uuid4().hex[:12]}"
+    argv = _docker_cmd(Path(mount), cmd, network=network, image=image, name=name)
+    started = time.time()
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.PIPE if stdin is not None else None,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    communicate_task = asyncio.create_task(proc.communicate(stdin.encode() if stdin is not None else None))
+    timed_out = False
+    try:
+        out_b, err_b = await asyncio.wait_for(asyncio.shield(communicate_task), timeout)
+    except asyncio.TimeoutError:
+        timed_out = True
+        await _kill_container(name)
+        out_b, err_b = await communicate_task
+    except asyncio.CancelledError:
+        await _kill_container(name)
+        if proc.returncode is None:
+            proc.kill()
+        try:
+            await asyncio.wait_for(proc.wait(), 2)
+        except asyncio.TimeoutError:
+            pass
+        communicate_task.cancel()
+        raise
+    exit_code = 124 if timed_out else proc.returncode
+    err = _decode(err_b)
+    if timed_out:
+        err += f"\n(timed out after {timeout}s)"
+    return {
+        "exit_code": exit_code,
+        "stdout": _decode(out_b),
+        "stderr": err,
+        "duration": round(time.time() - started, 2),
+        "timed_out": timed_out,
+    }
+
+
 def run_python_step(source: str, data, *, timeout: int | None = None) -> dict:
     """Run a workflow `code` step (def run(data)) inside the sandbox.
 
@@ -146,6 +214,28 @@ def run_python_step(source: str, data, *, timeout: int | None = None) -> dict:
         (Path(d) / "_step.py").write_text(wrapper)
         res = run_in_sandbox(Path(d), ["python", "/work/_step.py"],
                              stdin=json.dumps(data, default=str), timeout=timeout)
+    if res["timed_out"]:
+        raise RuntimeError(f"code step timed out after {timeout or config.SANDBOX_TIMEOUT}s")
+    if res["exit_code"] != 0:
+        raise RuntimeError(f"code step failed: {res['stderr'].strip()[-500:]}")
+    try:
+        return json.loads(res["stdout"].strip())
+    except Exception as exc:
+        raise RuntimeError(f"code step did not print valid JSON ({exc}): {res['stdout'].strip()[:300]}")
+
+
+async def run_python_step_async(source: str, data, *, timeout: int | None = None) -> dict:
+    """Cancellable async variant of `run_python_step`."""
+    wrapper = source + (
+        "\n\nif __name__ == '__main__':\n"
+        "    import sys, json\n"
+        "    _in = json.load(sys.stdin)\n"
+        "    print(json.dumps(run(_in)))\n"
+    )
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "_step.py").write_text(wrapper)
+        res = await run_in_sandbox_async(Path(d), ["python", "/work/_step.py"],
+                                         stdin=json.dumps(data, default=str), timeout=timeout)
     if res["timed_out"]:
         raise RuntimeError(f"code step timed out after {timeout or config.SANDBOX_TIMEOUT}s")
     if res["exit_code"] != 0:

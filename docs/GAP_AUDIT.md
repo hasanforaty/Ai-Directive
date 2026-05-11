@@ -108,24 +108,14 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   both fields, misplaced `config.input_schema` / `config.output_schema` are
   normalized, and the planner prompt asks for typed contracts wherever the
   step shape is knowable.
+- **Run cancellation for blocking process work**: workflow code steps now use
+  cancellable host subprocesses or named Docker containers that are terminated
+  on cancel/timeout, and the shared `run_command` tool uses the same cancellable
+  sandbox path for workflows and agents.
 
 ## Open Gaps
 
-### 1. Run cancellation may not kill blocking subprocess/container work
-
-Severity: low.
-
-Cancelling a workflow or agent task cancels the asyncio task, but blocking
-`subprocess.run`/Docker work running inside `to_thread` may continue until exit
-or timeout.
-
-Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
-`backend/app/workflow.py`, `backend/app/tools.py`.
-
-Recommended fix: use cancellable subprocess/container management with process
-handles or named Docker containers that can be killed on cancel.
-
-### 2. Architecture and README docs lag newer subsystems
+### 1. Architecture and README docs lag newer subsystems
 
 Severity: low.
 

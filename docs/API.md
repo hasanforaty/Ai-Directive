@@ -136,7 +136,7 @@ persists the same usage object in assistant message metadata.
 | GET | `/api/workflows/{wid}/runs` | run history, including run-level `usage` when available |
 | GET | `/api/runs/{run_id}` | poll a run; response includes `log[].usage` for model-bearing steps and a run-level `usage` rollup |
 | DELETE | `/api/runs/{run_id}` | delete a run |
-| POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run |
+| POST | `/api/runs/{run_id}/cancel` | cancel an in-flight run; workflow code subprocesses and sandboxed `run_command` containers are terminated best-effort |
 | GET | `/api/schemas` | list reusable schemas |
 | POST | `/api/schemas` | create a reusable schema |
 | DELETE | `/api/schemas/{sid}` | delete a reusable schema |
@@ -151,7 +151,7 @@ persists the same usage object in assistant message metadata.
 | GET | `/api/agent/{sid}/files` | files the agent produced in its workspace |
 | GET | `/api/agent/{sid}/file` | serve one workspace file (e.g. a chart PNG) by `path` query, path-confined |
 | POST | `/api/agent/{sid}/approve` | `{approved}` — resume an approve-mode pause |
-| POST | `/api/agent/{sid}/cancel` | cancel an agent session |
+| POST | `/api/agent/{sid}/cancel` | cancel an agent session; sandboxed `run_command` containers are terminated best-effort |
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
 workspace=false, team=false, data_files?}`. With `workspace:true` the agent gets

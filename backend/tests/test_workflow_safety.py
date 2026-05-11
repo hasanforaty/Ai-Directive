@@ -1,9 +1,10 @@
 """Workflow generated-code safety tests."""
 
+import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, main, workflow
+from app import db, main, sandbox, tools, workflow
 
 
 def _disable_code_sandbox(monkeypatch):
@@ -76,6 +77,58 @@ async def test_user_authored_code_keeps_host_fallback(monkeypatch):
     }
 
     assert await workflow.run_step(step, {}) == {"trusted": True}
+
+
+@pytest.mark.asyncio
+async def test_cancelled_code_step_kills_host_subprocess(tmp_path, monkeypatch):
+    _disable_code_sandbox(monkeypatch)
+    started = tmp_path / "started.txt"
+    done = tmp_path / "done.txt"
+    step = {
+        "type": "code",
+        "config": {
+            "source": (
+                "def run(data):\n"
+                "    import pathlib, time\n"
+                "    pathlib.Path(data['started']).write_text('started')\n"
+                "    time.sleep(10)\n"
+                "    pathlib.Path(data['done']).write_text('done')\n"
+                "    return {'ok': True}\n"
+            )
+        },
+    }
+
+    task = asyncio.create_task(workflow.run_step(step, {"started": str(started), "done": str(done)}))
+    for _ in range(30):
+        if started.exists():
+            break
+        await asyncio.sleep(0.1)
+    assert started.exists()
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.3)
+
+    assert not done.exists()
+
+
+@pytest.mark.asyncio
+async def test_run_command_uses_cancellable_async_sandbox(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_run_in_sandbox_async(mount, cmd, **kwargs):
+        calls.append((mount, cmd, kwargs))
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "duration": 0.01, "timed_out": False}
+
+    monkeypatch.setattr(sandbox, "run_in_sandbox_async", fake_run_in_sandbox_async)
+    tool = tools.get("run_command")
+
+    out = await tools.run_tool(tool, {"command": "echo ok"}, tools.ToolContext(workspace=tmp_path))
+
+    assert calls == [(tmp_path, ["sh", "-c", "echo ok"], {})]
+    assert out["exit_code"] == 0
+    assert out["stdout"] == "ok"
 
 
 @pytest.mark.asyncio

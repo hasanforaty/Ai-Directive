@@ -12,10 +12,12 @@ conversation context needed.
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
+import signal
 from pathlib import Path
 
 from jsonschema import validate
@@ -38,7 +40,7 @@ def code_safety_status() -> dict:
     }
 
 
-def _run_code(source: str, data, *, generated: bool = False, allow_host_generated_code: bool = False) -> dict:
+async def _run_code(source: str, data, *, generated: bool = False, allow_host_generated_code: bool = False) -> dict:
     """Run user Python with `def run(data)`: JSON in, JSON out.
 
     Prefer the Docker sandbox when it's enabled and available (AIDIR_SANDBOX_
@@ -48,16 +50,35 @@ def _run_code(source: str, data, *, generated: bool = False, allow_host_generate
     for this run.
     """
     if config.SANDBOX_CODE_STEP and sandbox.available():
-        return sandbox.run_python_step(source, data, timeout=CODE_TIMEOUT)
+        return await sandbox.run_python_step_async(source, data, timeout=CODE_TIMEOUT)
     if generated and not allow_host_generated_code:
         raise RuntimeError(
             "AI-generated workflow code is blocked because the workflow code sandbox is not active. "
             "Enable AIDIR_SANDBOX_CODE_STEP=1 with Docker available, or explicitly allow this run to execute generated code on the host."
         )
-    return _run_code_subprocess(source, data)
+    return await _run_code_subprocess(source, data)
 
 
-def _run_code_subprocess(source: str, data) -> dict:
+async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    except Exception:
+        proc.terminate()
+    try:
+        await asyncio.wait_for(proc.wait(), 2)
+    except asyncio.TimeoutError:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            proc.kill()
+        await proc.wait()
+
+
+async def _run_code_subprocess(source: str, data) -> dict:
     """Run user Python with `def run(data)` in a subprocess: JSON in, JSON out."""
     wrapper = source + (
         "\n\nif __name__ == '__main__':\n"
@@ -69,19 +90,36 @@ def _run_code_subprocess(source: str, data) -> dict:
         f.write(wrapper)
         path = f.name
     try:
-        proc = subprocess.run(
-            [sys.executable, path],
-            input=json.dumps(data, default=str),
-            capture_output=True, text=True, timeout=CODE_TIMEOUT,
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            path,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
+        payload = json.dumps(data, default=str).encode()
+        communicate_task = asyncio.create_task(proc.communicate(payload))
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(asyncio.shield(communicate_task), CODE_TIMEOUT)
+        except asyncio.TimeoutError as exc:
+            await _terminate_process(proc)
+            stdout_b, stderr_b = await communicate_task
+            raise RuntimeError(f"code step timed out after {CODE_TIMEOUT}s") from exc
+        except asyncio.CancelledError:
+            await _terminate_process(proc)
+            communicate_task.cancel()
+            raise
     finally:
         Path(path).unlink(missing_ok=True)
+    stdout = stdout_b.decode()
+    stderr = stderr_b.decode()
     if proc.returncode != 0:
-        raise RuntimeError(f"code step failed: {proc.stderr.strip()[-500:]}")
+        raise RuntimeError(f"code step failed: {stderr.strip()[-500:]}")
     try:
-        return json.loads(proc.stdout.strip())
+        return json.loads(stdout.strip())
     except Exception as exc:
-        raise RuntimeError(f"code step did not print valid JSON ({exc}): {proc.stdout.strip()[:300]}")
+        raise RuntimeError(f"code step did not print valid JSON ({exc}): {stdout.strip()[:300]}")
 
 
 # --- council step (a panel of models + a judge, as one step) ----------------
@@ -359,10 +397,9 @@ async def run_step(
                 "trust_mutation=true for reviewed scheduled workflows."
             )
         ctx = tools.ToolContext(data=data)
-        out = await asyncio.to_thread(tool.run, cfg.get("params") or {}, ctx)
+        out = await tools.run_tool(tool, cfg.get("params") or {}, ctx)
     elif stype == "code":
-        out = await asyncio.to_thread(
-            _run_code,
+        out = await _run_code(
             cfg.get("source", ""),
             data,
             generated=_is_ai_generated_code_step(step, cfg),
