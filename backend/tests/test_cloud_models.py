@@ -1,8 +1,9 @@
 """Cloud-model activate/deactivate: persistence + picker filtering."""
 
+from fastapi.testclient import TestClient
 import pytest
 
-from app import config, db, registry
+from app import config, db, main, registry
 from app.providers import ollama
 
 
@@ -77,3 +78,52 @@ async def test_other_providers_are_listed_and_disableable(monkeypatch):
     ids = [m["id"] for m in await registry.list_models()]
     assert "gpt-4o" not in ids                                 # deactivated → out of pickers
     assert "gpt-4o-mini" in ids                                # siblings unaffected
+
+
+def test_cloud_model_endpoint_toggles_known_catalog_id(monkeypatch):
+    async def fake_cloud(key):
+        return [
+            {"id": "ollamacloud/known", "label": "known", "provider": "ollama", "type": "cloud", "available": True, "chat": True}
+        ]
+
+    monkeypatch.setattr(ollama, "list_cloud_models", fake_cloud)
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": "KEY"})
+
+    with TestClient(main.app) as client:
+        resp = client.put("/api/models/cloud", json={"id": "ollamacloud/known", "enabled": False})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+    assert registry.cloud_model_enabled("ollamacloud/known") is False
+
+
+def test_cloud_model_endpoint_rejects_unknown_id(monkeypatch):
+    async def fake_cloud(key):
+        return [
+            {"id": "ollamacloud/known", "label": "known", "provider": "ollama", "type": "cloud", "available": True, "chat": True}
+        ]
+
+    monkeypatch.setattr(ollama, "list_cloud_models", fake_cloud)
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": "KEY"})
+
+    with TestClient(main.app) as client:
+        resp = client.put("/api/models/cloud", json={"id": "ollamacloud/missing", "enabled": False})
+
+    assert resp.status_code == 404
+    assert db.get_setting("cloud_models_disabled") is None
+
+
+def test_cloud_model_endpoint_rejects_non_cloud_id(monkeypatch):
+    async def fake_cloud(key):
+        return [
+            {"id": "ollamacloud/known", "label": "known", "provider": "ollama", "type": "cloud", "available": True, "chat": True}
+        ]
+
+    monkeypatch.setattr(ollama, "list_cloud_models", fake_cloud)
+    monkeypatch.setattr(config, "cloud_api_keys", lambda: {"ollama": "KEY"})
+
+    with TestClient(main.app) as client:
+        resp = client.put("/api/models/cloud", json={"id": "ollama/local-model", "enabled": False})
+
+    assert resp.status_code == 404
+    assert db.get_setting("cloud_models_disabled") is None

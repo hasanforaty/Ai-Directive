@@ -100,23 +100,13 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   controls now split into a compact mobile grid so attach, Tools, export, and
   send stay reachable without horizontal overflow. The Models memory summary
   and warm controls also wrap/stack at narrow widths.
+- **Cloud model activation contract**: `PUT /api/models/cloud` now validates the
+  requested id against the current cloud catalog and returns `404` for unknown
+  or non-cloud ids before activation settings are persisted.
 
 ## Open Gaps
 
-### 1. Cloud model activation API accepts unknown ids
-
-Severity: low.
-
-`PUT /api/models/cloud` trusts the UI and can persist arbitrary ids into the
-enabled/disabled settings sets.
-
-Relevant files: `backend/app/main.py`, `backend/app/registry.py`,
-`backend/tests/test_cloud_models.py`.
-
-Recommended fix: validate the requested id against `list_cloud_catalog()` before
-persisting and return `404` for unknown/non-cloud ids.
-
-### 2. Workflow planner can misplace `output_schema`
+### 1. Workflow planner can misplace `output_schema`
 
 Severity: medium.
 
@@ -130,7 +120,7 @@ Recommended fix: expose top-level `output_schema` in the planner schema,
 normalize misplaced `config.output_schema` for compatibility, and add a
 regression test.
 
-### 3. Run cancellation may not kill blocking subprocess/container work
+### 2. Run cancellation may not kill blocking subprocess/container work
 
 Severity: low.
 
@@ -144,7 +134,7 @@ Relevant files: `backend/app/main.py`, `backend/app/sandbox.py`,
 Recommended fix: use cancellable subprocess/container management with process
 handles or named Docker containers that can be killed on cancel.
 
-### 4. Architecture and README docs lag newer subsystems
+### 3. Architecture and README docs lag newer subsystems
 
 Severity: low.
 
