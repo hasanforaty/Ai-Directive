@@ -564,4 +564,44 @@ export const api = {
       }
     }
   },
+
+  /** POST /api/complete and invoke onEvent for each streamed SSE event. */
+  async streamComplete(
+    body: {
+      messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
+      model_id: string
+      pattern_id?: string
+      members?: string[]
+      judge?: string
+      participants?: string[]
+      use_web?: boolean
+      use_docs?: boolean
+      doc_tags?: string[]
+    },
+    onEvent: (ev: StreamEvent) => void,
+  ): Promise<void> {
+    const res = await fetch('/api/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok || !res.body) throw new Error(`complete failed: ${res.status}`)
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let idx: number
+      while ((idx = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 2)
+        if (frame.startsWith('data: ')) {
+          onEvent(JSON.parse(frame.slice(6)) as StreamEvent)
+        }
+      }
+    }
+  },
 }

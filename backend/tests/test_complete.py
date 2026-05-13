@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from app import main
+from app import grounding, main
 
 
 class _Ev:
@@ -113,3 +113,62 @@ def test_complete_merges_provider_usage_without_leaking_internal_status(monkeypa
     assert '"output_tokens": 7' in resp.text
     assert '"total_tokens": 12' in resp.text
     assert '"estimated": false' in resp.text
+
+
+def test_complete_supports_grounded_doc_tags(monkeypatch):
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _Ev()
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None):
+        captured["query"] = query
+        captured["doc_tags"] = doc_tags
+        return "From your documents tagged project-x:\n[1] Note: alpha", [
+            {"kind": "doc", "n": 1, "title": "Note", "source": "text", "text": "alpha", "tags": doc_tags or []},
+        ]
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    monkeypatch.setattr(grounding, "gather", fake_gather)
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "what is alpha?"}],
+            "model_id": "ollama/x",
+            "use_docs": True,
+            "doc_tags": ["project-x"],
+        })
+        assert resp.status_code == 200
+
+    assert captured["query"] == "what is alpha?"
+    assert captured["doc_tags"] == ["project-x"]
+    assert "From your documents tagged project-x" in captured["messages"][-1]["content"]
+    assert '"phase": "sources"' in resp.text
+    assert '"title": "Note"' in resp.text
+
+
+def test_complete_web_failure_stops_before_model(monkeypatch):
+    streamed = {"called": False}
+
+    class _FakePattern:
+        async def stream(self, req):
+            streamed["called"] = True
+            yield _TokenEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    monkeypatch.setattr(grounding, "gather", lambda *a, **k: ("", [
+        {"kind": "error", "title": "Web search failed", "text": "no search provider configured"},
+    ]))
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "search web"}],
+            "model_id": "ollama/x",
+            "use_web": True,
+        })
+        assert resp.status_code == 200
+
+    assert streamed["called"] is False
+    assert "Web search failed" in resp.text
+    assert '"phase": "usage"' not in resp.text

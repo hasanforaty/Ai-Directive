@@ -32,7 +32,7 @@ in `index.css`.
   group `participants`, and `view`. The active page maps to a pattern
   (`chat→single_chat`, `council→council`, `group→group_chat`); each page keeps
   its own conversation `kind`. `navigate()` swaps page + history. Renders
-  Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
+  Compare / Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
   Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
   grounding (`useDocs`/`useWeb`) and chat memory controls (`memoryMode` /
   `memoryTurns`) passed to `streamChat` as `use_docs`/`use_web` and
@@ -53,8 +53,9 @@ in `index.css`.
   `nodeServing`, `rotateNodeServingToken`, `deleteNodeServingToken`,
   `createRemoteNode`, `updateRemoteNode`, `checkRemoteNode`,
   `deleteRemoteNode`), chat attachment
-  upload (`uploadChatAttachment`), plus two SSE helpers:
-  `streamChat` (chat turns) and `streamSSE` (model pulls, file imports, and
+  upload (`uploadChatAttachment`), plus SSE helpers:
+  `streamChat` (persisted chat turns), `streamComplete` (stateless Compare/CLI
+  completions with optional grounding), and `streamSSE` (model pulls, file imports, and
   URL/Hugging-Face GGUF downloads — `streamPull`/`streamImport`/
   `streamDownload`). **All server calls go through here** — add a method rather
   than fetching inline in a component.
@@ -72,11 +73,12 @@ in `index.css`.
 ## Components
 | Component | Role |
 |---|---|
-| `NavRail` | left nav; defines the `View` union (chat/council/group/agent/workflows/knowledge/models/dev/settings) |
+| `NavRail` | left nav; defines the `View` union (chat/council/group/compare/agent/workflows/knowledge/models/dev/settings) |
 | `ChatView` | the message thread + composer; renders streamed turns in an ARIA live log, keeps streaming scroll stable, groups multi-participant replies into Group room rounds with every speaker visible by default plus an optional Compare view, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, renders the composer Tools control, reflows composer controls into a no-overflow two-row mobile layout, lets users queue/edit/cancel multiple messages while a response streams, exports the conversation to Markdown, and renders source chips plus usage chips (provider exact when available, estimate otherwise) under assistant answers plus a compact conversation usage aggregate. Streamed `error` events render as visible assistant error bubbles even in Council mode, so grounding failures do not disappear into the council reducer |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ModelSelector` | reusable searchable grouped model picker for chat contexts: clipped popover trigger, Local/Cloud filter chips, route filters (Any route, Free/local, Direct, Gateway, Tools, Vision, High ctx), provider chips with counts, selected-outside-filters notice, compact provider sections with an internal scroll area, keyboard navigation, disabled unavailable cloud rows, route detail labels, decision badges, and capability badges. Gateway duplicates stay separate rows, e.g. direct Anthropic vs OpenRouter vs imported AgentRouter profile routes for the same Claude family, because billing/routing differ |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and reuses `ModelSelector`'s searchable grouped multi-list; Council also picks the judge with the same searchable single-model selector. Replaces the old inline CouncilControls/GroupControls |
+| `ComparePage` | side-by-side model comparison workspace: uses `ModelMultiList` with the same local/cloud/route/provider filters, runs the same prompt against selected models in parallel through `api.streamComplete`, supports Knowledge/Web grounding with optional Knowledge tag scopes, streams each answer into its own result card, shows source chips + usage chips per model, and exports the comparison to Markdown |
 | `CouncilMessage` | render a council turn with judge output plus branch/compare controls for member answers |
 | `Markdown` | render assistant markdown / code blocks |
 | `Collapsible` | shared show/hide wrapper |

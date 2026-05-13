@@ -340,7 +340,9 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `rag.retrieve` and/or `web.search` on the question, folds the hits into a context
 block the model is told to cite inline by `[n]` without appending a separate
 References section, and returns the `sources` for the UI. `doc_tags` limits
-document grounding to the selected Knowledge tags. For exact title/name questions,
+document grounding to the selected Knowledge tags. `/api/chat` and stateless
+`/api/complete` both use the same source status frame and web-failure abort
+semantics, so the Compare page can show the same source chips as chat. For exact title/name questions,
 the prompt tells the model to copy the retrieved source field exactly. Provider
 failures become `error` sources (no crash). When `/api/chat` receives
 `use_web:true` and no usable web source exists, it emits the sources/error chip
