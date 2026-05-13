@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -80,23 +80,34 @@ export const api = {
     return (await json<{ documents: RagDocument[] }>(await fetch('/api/rag/documents'))).documents
   },
 
-  async ragIngest(body: { title?: string; text?: string; url?: string }): Promise<RagIngestResult> {
+  async ragTags(): Promise<RagTag[]> {
+    return (await json<{ tags: RagTag[] }>(await fetch('/api/rag/tags'))).tags
+  },
+
+  async ragIngest(body: { title?: string; text?: string; url?: string; tags?: string[] }): Promise<RagIngestResult> {
     return json<RagIngestResult>(await fetch('/api/rag/documents', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     }))
   },
 
-  async ragIngestFile(file: File, title?: string): Promise<RagIngestResult> {
+  async ragIngestFile(file: File, title?: string, tags?: string[]): Promise<RagIngestResult> {
     const body = new FormData()
     body.append('file', file)
     if (title?.trim()) body.append('title', title.trim())
+    if (tags?.length) body.append('tags', tags.join(','))
     return json<RagIngestResult>(await fetch('/api/rag/files', { method: 'POST', body }))
   },
 
-  async ragSearch(query: string, k?: number): Promise<RagHit[]> {
+  async ragSearch(query: string, k?: number, tags?: string[]): Promise<RagHit[]> {
     return (await json<{ results: RagHit[] }>(await fetch('/api/rag/search', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, k }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, k, tags }),
     }))).results
+  },
+
+  async ragSetDocumentTags(id: number, tags: string[]): Promise<string[]> {
+    return (await json<{ tags: string[] }>(await fetch(`/api/rag/documents/${id}/tags`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tags }),
+    }))).tags
   },
 
   async ragDelete(id: number): Promise<void> {
@@ -523,6 +534,7 @@ export const api = {
       attachments?: string[]
       use_web?: boolean
       use_docs?: boolean
+      doc_tags?: string[]
       memory_mode?: 'auto' | 'last_n' | 'off'
       memory_turns?: number
     },

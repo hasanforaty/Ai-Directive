@@ -8,7 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, Globe, SlidersHorizontal } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Globe, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -34,6 +34,9 @@ type QueuedChatMessage = { id: number; content: string; attachments: ChatAttachm
 function ChatToolsPopover({
   useDocs,
   setUseDocs,
+  ragTags,
+  selectedDocTags,
+  setSelectedDocTags,
   useWeb,
   setUseWeb,
   memoryMode,
@@ -43,6 +46,9 @@ function ChatToolsPopover({
 }: {
   useDocs: boolean
   setUseDocs: (value: boolean) => void
+  ragTags: string[]
+  selectedDocTags: string[]
+  setSelectedDocTags: (value: string[]) => void
   useWeb: boolean
   setUseWeb: (value: boolean) => void
   memoryMode: ChatMemoryMode
@@ -50,7 +56,14 @@ function ChatToolsPopover({
   memoryTurns: number
   setMemoryTurns: (value: number) => void
 }) {
+  const [panel, setPanel] = useState<'main' | 'documents'>('main')
   const activeCount = Number(useDocs) + Number(useWeb) + Number(memoryMode !== 'auto')
+  const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
+  const toggleTag = (tag: string) => {
+    setSelectedDocTags(selectedDocTags.includes(tag)
+      ? selectedDocTags.filter((item) => item !== tag)
+      : [...selectedDocTags, tag])
+  }
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -65,61 +78,122 @@ function ChatToolsPopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-2">
-        <div className="space-y-1">
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
-            <span className="flex min-w-0 items-center gap-2">
-              <BookOpen className="size-4 shrink-0 text-primary" />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">Documents</span>
-                <span className="block truncate text-xs text-muted-foreground">Ground the turn in Knowledge</span>
-              </span>
-            </span>
-            <Switch checked={useDocs} onCheckedChange={setUseDocs} />
-          </label>
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
-            <span className="flex min-w-0 items-center gap-2">
-              <Globe className="size-4 shrink-0 text-primary" />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">Web search</span>
-                <span className="block truncate text-xs text-muted-foreground">Use the configured search service</span>
-              </span>
-            </span>
-            <Switch checked={useWeb} onCheckedChange={setUseWeb} />
-          </label>
-          <div className="rounded-md px-2 py-2">
-            <div className="mb-2 flex min-w-0 items-center gap-2">
-              <Brain className="size-4 shrink-0 text-primary" />
-              <div className="min-w-0">
-                <div className="text-sm font-medium">Chat memory</div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'}
-                </div>
+        {panel === 'documents' ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPanel('main')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-1 flex items-center gap-2">
+                <BookOpen className="size-4 text-primary" />
+                <div className="text-sm font-medium">Knowledge settings</div>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Limit document grounding to selected tags.
               </div>
             </div>
-            <div className="grid grid-cols-[1fr_86px] gap-2">
-              <Select value={memoryMode} onValueChange={(value) => setMemoryMode(value as ChatMemoryMode)}>
-                <SelectTrigger size="sm" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">Auto</SelectItem>
-                  <SelectItem value="last_n">Last messages</SelectItem>
-                  <SelectItem value="off">Off</SelectItem>
-                </SelectContent>
-              </Select>
-              <Input
-                type="number"
-                min={1}
-                max={200}
-                value={memoryTurns}
-                disabled={memoryMode !== 'last_n'}
-                onChange={(e) => setMemoryTurns(Number(e.target.value))}
-                aria-label="Memory message count"
-                className="h-8"
-              />
+            <button
+              type="button"
+              onClick={() => setSelectedDocTags([])}
+              className={`flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-sm hover:bg-accent ${selectedDocTags.length === 0 ? 'bg-accent text-accent-foreground' : ''}`}
+            >
+              <span>All Knowledge</span>
+              <span className="text-xs text-muted-foreground">{ragTags.length} tag{ragTags.length === 1 ? '' : 's'}</span>
+            </button>
+            {ragTags.length === 0 ? (
+              <div className="rounded-md border border-dashed border-border px-2 py-3 text-sm text-muted-foreground">
+                No tags yet. Add tags from the Knowledge page.
+              </div>
+            ) : (
+              <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                {ragTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleTag(tag)}
+                    className={`flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-sm hover:bg-accent ${selectedDocTags.includes(tag) ? 'bg-primary text-primary-foreground' : ''}`}
+                  >
+                    <span className="truncate">{tag}</span>
+                    {selectedDocTags.includes(tag) && <span className="text-xs">selected</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-accent">
+              <button
+                type="button"
+                onClick={() => setPanel('documents')}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <BookOpen className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Documents</span>
+                  <span className="block truncate text-xs text-muted-foreground">{docScope}</span>
+                </span>
+              </button>
+              <Switch checked={useDocs} onCheckedChange={setUseDocs} />
+              <button
+                type="button"
+                onClick={() => setPanel('documents')}
+                className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
+                aria-label="Document grounding settings"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
+              <span className="flex min-w-0 items-center gap-2">
+                <Globe className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Web search</span>
+                  <span className="block truncate text-xs text-muted-foreground">Use the configured search service</span>
+                </span>
+              </span>
+              <Switch checked={useWeb} onCheckedChange={setUseWeb} />
+            </label>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-2 flex min-w-0 items-center gap-2">
+                <Brain className="size-4 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">Chat memory</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'}
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-[1fr_86px] gap-2">
+                <Select value={memoryMode} onValueChange={(value) => setMemoryMode(value as ChatMemoryMode)}>
+                  <SelectTrigger size="sm" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto</SelectItem>
+                    <SelectItem value="last_n">Last messages</SelectItem>
+                    <SelectItem value="off">Off</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={memoryTurns}
+                  disabled={memoryMode !== 'last_n'}
+                  onChange={(e) => setMemoryTurns(Number(e.target.value))}
+                  aria-label="Memory message count"
+                  className="h-8"
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </PopoverContent>
     </Popover>
   )
@@ -137,6 +211,8 @@ export default function App() {
   const [showParticipants, setShowParticipants] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
   const [useDocs, setUseDocs] = useState(false)
+  const [ragTags, setRagTags] = useState<string[]>([])
+  const [selectedDocTags, setSelectedDocTags] = useState<string[]>([])
   const [memoryMode, setMemoryModeState] = useState<ChatMemoryMode>(() => {
     const saved = localStorage.getItem(CHAT_MEMORY_MODE_KEY)
     return saved === 'last_n' || saved === 'off' ? saved : 'auto'
@@ -160,6 +236,7 @@ export default function App() {
   useEffect(() => {
     void refreshModels()
     void refreshConversations()
+    void refreshRagTags()
   }, [])
   useEffect(() => { activeRef.current = active }, [active])
 
@@ -181,6 +258,16 @@ export default function App() {
   async function refreshModels() { setModels(await api.models()) }
   async function refreshConversations(kind: string = convKind) {
     setConversations(await api.conversations(kind))
+  }
+  async function refreshRagTags() {
+    try {
+      const next = (await api.ragTags()).map((tag) => tag.name)
+      setRagTags(next)
+      setSelectedDocTags((current) => current.filter((tag) => next.includes(tag)))
+    } catch {
+      setRagTags([])
+      setSelectedDocTags([])
+    }
   }
 
   // Switch pages: show that page's own conversations, and don't carry an open
@@ -343,6 +430,7 @@ export default function App() {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
+        doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -371,6 +459,7 @@ export default function App() {
         judge: pattern === 'council' ? judge : undefined,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
+        doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -408,6 +497,9 @@ export default function App() {
     <ChatToolsPopover
       useDocs={useDocs}
       setUseDocs={setUseDocs}
+      ragTags={ragTags}
+      selectedDocTags={selectedDocTags}
+      setSelectedDocTags={setSelectedDocTags}
       useWeb={useWeb}
       setUseWeb={setUseWeb}
       memoryMode={memoryMode}
@@ -438,7 +530,7 @@ export default function App() {
       ) : view === 'agent' ? (
         <AgentPage />
       ) : view === 'knowledge' ? (
-        <RagPage />
+        <RagPage onChanged={() => { void refreshRagTags() }} />
       ) : view === 'dev' ? (
         <DevPage />
       ) : view === 'settings' ? (

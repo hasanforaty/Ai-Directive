@@ -319,11 +319,13 @@ actionable message → endpoints surface it as HTTP 503.
 
 ## rag.py — retrieval over your documents (with citations)
 `chunk_text(text)` makes overlapping character windows (prefers paragraph/sentence
-breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `ingest(title, text, source)`
-chunks → embeds → stores via `db.create_rag_document`, returning ingestion
-observability counts `{title, id, chunks, dims}`. `retrieve(query, k)` embeds the
-query and ranks chunks by **cosine similarity in plain Python** (no numpy/second
-datastore — fine for local single-user scale), returning
+breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `ingest(title, text, source,
+tags?)` chunks → embeds → stores via `db.create_rag_document`, returning
+ingestion observability counts `{title, id, chunks, dims, tags}`.
+`retrieve(query, k, tags?)` embeds the query and ranks chunks by **cosine
+similarity in plain Python** (no numpy/second datastore — fine for local
+single-user scale), optionally limiting candidates to documents with selected
+Knowledge tags, returning
 `[{doc_id, title, source, ordinal, text, score}]` so answers can cite the source.
 Scale path (documented, isolated to this module): swap cosine for `sqlite-vec`
 KNN and add lexical/BM25 for hybrid search. Exposed as the read-only `rag_search`
@@ -334,10 +336,11 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
 ## grounding.py — grounded chat (retrieve-then-answer)
-`gather(query, use_web, use_docs) -> (context_block, sources)` runs `rag.retrieve`
-and/or `web.search` on the question, folds the hits into a context block the
-model is told to cite inline by `[n]` without appending a separate References
-section, and returns the `sources` for the UI. For exact title/name questions,
+`gather(query, use_web, use_docs, doc_tags?) -> (context_block, sources)` runs
+`rag.retrieve` and/or `web.search` on the question, folds the hits into a context
+block the model is told to cite inline by `[n]` without appending a separate
+References section, and returns the `sources` for the UI. `doc_tags` limits
+document grounding to the selected Knowledge tags. For exact title/name questions,
 the prompt tells the model to copy the retrieved source field exactly. Provider
 failures become `error` sources (no crash). When `/api/chat` receives
 `use_web:true` and no usable web source exists, it emits the sources/error chip

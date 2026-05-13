@@ -57,21 +57,25 @@ def test_chunk_long_text_overlaps_and_covers(monkeypatch):
 
 def test_ingest_returns_observability_counts(monkeypatch):
     _fake_embedder(monkeypatch)
-    res = rag.ingest("Pets", "All about the cat.\n\nAlso the dog.", source="text")
+    res = rag.ingest("Pets", "All about the cat.\n\nAlso the dog.", source="text", tags=["Pets", "pets"])
     assert res["title"] == "Pets"
     assert res["chunks"] >= 1
     assert res["dims"] == 3
+    assert res["tags"] == ["pets"]
     docs = db.list_rag_documents()
     assert docs[0]["chunks"] == res["chunks"]      # listing reflects ingest
+    assert docs[0]["tags"] == ["pets"]
 
 
 def test_rag_endpoint_uses_first_line_as_default_title(monkeypatch):
     _fake_embedder(monkeypatch)
     resp = TestClient(main.app).post("/api/rag/documents", json={
         "text": "\n\nSecret Project Brief\nThe color is cobalt green.",
+        "tags": ["project-x"],
     })
     assert resp.status_code == 200
     assert resp.json()["title"] == "Secret Project Brief"
+    assert resp.json()["tags"] == ["project-x"]
     assert db.list_rag_documents()[0]["title"] == "Secret Project Brief"
 
 
@@ -110,6 +114,45 @@ def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     assert "source" in hits[0] and "text" in hits[0]   # citation info present
 
 
+def test_retrieve_can_be_limited_to_tags(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+    rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
+
+    hits = rag.retrieve("cat", k=5, tags=["finance"])
+
+    assert [h["title"] for h in hits] == ["Money"]
+
+
+def test_rag_tag_endpoints_retag_document(monkeypatch):
+    _fake_embedder(monkeypatch)
+    client = TestClient(main.app)
+    created = client.post("/api/rag/documents", json={
+        "title": "Cats",
+        "text": "The cat sat on the mat.",
+        "tags": ["animals"],
+    }).json()
+
+    tags = client.get("/api/rag/tags")
+    assert tags.status_code == 200
+    assert tags.json()["tags"][0]["name"] == "animals"
+
+    retag = client.put(f"/api/rag/documents/{created['id']}/tags", json={"tags": ["project-x", "research"]})
+    assert retag.status_code == 200
+    assert retag.json()["tags"] == ["project-x", "research"]
+    assert db.list_rag_documents()[0]["tags"] == ["project-x", "research"]
+    assert [t["name"] for t in db.list_rag_tags()] == ["project-x", "research"]
+
+
+def test_deleting_document_removes_orphan_tags(monkeypatch):
+    _fake_embedder(monkeypatch)
+    created = rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+
+    db.delete_rag_document(created["id"])
+
+    assert db.list_rag_tags() == []
+
+
 def test_retrieve_empty_when_nothing_ingested(monkeypatch):
     _fake_embedder(monkeypatch)
     assert rag.retrieve("anything") == []
@@ -120,3 +163,14 @@ def test_retrieve_empty_when_nothing_ingested(monkeypatch):
 def test_rag_search_tool_registered():
     assert tools.get("rag_search") is not None
     assert tools.get("rag_search").mutates is False
+
+
+def test_rag_search_tool_accepts_tag_scope(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+    rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
+    tool = tools.get("rag_search")
+
+    out = tool.run({"query": "cat", "tags": ["finance"]}, tools.ToolContext())
+
+    assert [h["title"] for h in out["results"]] == ["Money"]

@@ -23,7 +23,8 @@ def web_failure_message(sources: list[dict]) -> str | None:
     return "Web search returned no usable results."
 
 
-def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None) -> tuple[str, list[dict]]:
+def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
+           doc_tags: list[str] | None = None) -> tuple[str, list[dict]]:
     """Return (context_block, sources). `context_block` is "" when nothing was
     retrieved; `sources` lists what was found (and any provider errors)."""
     k = k or config.RAG_TOP_K
@@ -33,12 +34,16 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None) -> t
     if use_docs:
         from . import rag
         try:
-            hits = rag.retrieve(query, k)
+            hits = rag.retrieve(query, k, tags=doc_tags)
             for i, h in enumerate(hits, 1):
                 sources.append({"kind": "doc", "n": i, "title": h["title"],
-                                "source": h["source"], "score": h["score"], "text": h["text"]})
+                                "source": h["source"], "score": h["score"], "text": h["text"],
+                                "tags": doc_tags or []})
             if hits:
-                blocks.append("From your documents:\n" + "\n\n".join(
+                label = "From your documents"
+                if doc_tags:
+                    label += f" tagged {', '.join(doc_tags)}"
+                blocks.append(label + ":\n" + "\n\n".join(
                     f"[{i}] {h['title']}: {h['text']}" for i, h in enumerate(hits, 1)))
         except Exception as exc:  # embed model missing / daemon down — degrade
             sources.append({"kind": "error", "title": "Document search failed", "text": str(exc)})

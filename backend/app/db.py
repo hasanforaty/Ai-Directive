@@ -174,6 +174,16 @@ def init_db() -> None:
                 source      TEXT,           -- url / file path / 'text'
                 created_at  REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS rag_tags (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL UNIQUE,
+                created_at  REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS rag_document_tags (
+                doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+                tag_id      INTEGER NOT NULL REFERENCES rag_tags(id) ON DELETE CASCADE,
+                PRIMARY KEY(doc_id, tag_id)
+            );
             CREATE TABLE IF NOT EXISTS rag_chunks (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
@@ -183,6 +193,7 @@ def init_db() -> None:
                 dims        INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
+            CREATE INDEX IF NOT EXISTS idx_rag_document_tags_tag ON rag_document_tags(tag_id);
             """
         )
         # Migrations: add newer columns to a pre-existing conversations table.
@@ -868,7 +879,35 @@ def delete_schema(sid: int) -> None:
 
 # --- RAG documents + chunks -------------------------------------------------
 
-def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]]) -> dict:
+def _normalize_tag_name(name: str) -> str:
+    return " ".join(str(name).strip().lower().split())[:80]
+
+
+def _tag_names(names: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in names or []:
+        name = _normalize_tag_name(raw)
+        if name and name not in seen:
+            out.append(name)
+            seen.add(name)
+    return out
+
+
+def _ensure_tag(cur: sqlite3.Cursor, name: str) -> int:
+    cur.execute("INSERT OR IGNORE INTO rag_tags(name, created_at) VALUES(?, ?)", (name, time.time()))
+    row = cur.execute("SELECT id FROM rag_tags WHERE name = ?", (name,)).fetchone()
+    return int(row["id"])
+
+
+def _delete_orphan_rag_tags(cur: sqlite3.Cursor) -> None:
+    cur.execute(
+        "DELETE FROM rag_tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM rag_document_tags)"
+    )
+
+
+def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]],
+                        tags: list[str] | None = None) -> dict:
     """Insert a document and its (text, embedding) chunks in one transaction.
 
     Returns ingestion observability counts: {id, chunks, dims}.
@@ -882,7 +921,34 @@ def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, 
             "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
             [(doc_id, i, text, json.dumps(vec), len(vec)) for i, (text, vec) in enumerate(chunks)],
         )
-    return {"id": doc_id, "chunks": len(chunks), "dims": dims}
+        for tag in _tag_names(tags):
+            tag_id = _ensure_tag(cur, tag)
+            cur.execute("INSERT OR IGNORE INTO rag_document_tags(doc_id, tag_id) VALUES(?, ?)", (doc_id, tag_id))
+    return {"id": doc_id, "chunks": len(chunks), "dims": dims, "tags": _tag_names(tags)}
+
+
+def list_rag_tags() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT t.id, t.name, COUNT(dt.doc_id) AS documents "
+            "FROM rag_tags t LEFT JOIN rag_document_tags dt ON dt.tag_id = t.id "
+            "GROUP BY t.id ORDER BY t.name"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_rag_document_tags(doc_id: int, tags: list[str]) -> list[str]:
+    names = _tag_names(tags)
+    with _cursor() as cur:
+        exists = cur.execute("SELECT id FROM rag_documents WHERE id = ?", (doc_id,)).fetchone()
+        if not exists:
+            raise KeyError(doc_id)
+        cur.execute("DELETE FROM rag_document_tags WHERE doc_id = ?", (doc_id,))
+        for name in names:
+            tag_id = _ensure_tag(cur, name)
+            cur.execute("INSERT OR IGNORE INTO rag_document_tags(doc_id, tag_id) VALUES(?, ?)", (doc_id, tag_id))
+        _delete_orphan_rag_tags(cur)
+    return names
 
 
 def list_rag_documents() -> list[dict]:
@@ -894,16 +960,41 @@ def list_rag_documents() -> list[dict]:
             "FROM rag_documents d LEFT JOIN rag_chunks c ON c.doc_id = d.id "
             "GROUP BY d.id ORDER BY d.id DESC"
         ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def all_rag_chunks() -> list[dict]:
-    """Every chunk with its embedding, for in-Python cosine KNN."""
-    with _cursor() as cur:
-        rows = cur.execute(
-            "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, "
-            "d.title, d.source FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
+        tag_rows = cur.execute(
+            "SELECT dt.doc_id, t.name FROM rag_document_tags dt "
+            "JOIN rag_tags t ON t.id = dt.tag_id ORDER BY t.name"
         ).fetchall()
+    tags_by_doc: dict[int, list[str]] = {}
+    for row in tag_rows:
+        tags_by_doc.setdefault(row["doc_id"], []).append(row["name"])
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["tags"] = tags_by_doc.get(d["id"], [])
+        out.append(d)
+    return out
+
+
+def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
+    """Every chunk with its embedding, for in-Python cosine KNN."""
+    names = _tag_names(tags)
+    with _cursor() as cur:
+        if names:
+            placeholders = ",".join("?" for _ in names)
+            rows = cur.execute(
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source "
+                "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
+                "JOIN rag_document_tags dt ON dt.doc_id = d.id "
+                "JOIN rag_tags t ON t.id = dt.tag_id "
+                f"WHERE t.name IN ({placeholders}) "
+                "GROUP BY c.id",
+                names,
+            ).fetchall()
+        else:
+            rows = cur.execute(
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, "
+                "d.title, d.source FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
+            ).fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -915,4 +1006,6 @@ def all_rag_chunks() -> list[dict]:
 def delete_rag_document(doc_id: int) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM rag_chunks WHERE doc_id = ?", (doc_id,))
+        cur.execute("DELETE FROM rag_document_tags WHERE doc_id = ?", (doc_id,))
         cur.execute("DELETE FROM rag_documents WHERE id = ?", (doc_id,))
+        _delete_orphan_rag_tags(cur)

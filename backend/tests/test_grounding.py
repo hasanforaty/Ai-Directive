@@ -4,7 +4,7 @@ from app import grounding, rag, web
 
 
 def test_docs_only_builds_block_and_sources(monkeypatch):
-    monkeypatch.setattr(rag, "retrieve", lambda q, k=None: [
+    monkeypatch.setattr(rag, "retrieve", lambda q, k=None, tags=None: [
         {"title": "Doc A", "source": "a", "score": 0.9, "text": "alpha", "doc_id": 1, "ordinal": 0},
         {"title": "Doc B", "source": "b", "score": 0.8, "text": "beta", "doc_id": 2, "ordinal": 0},
     ])
@@ -15,8 +15,24 @@ def test_docs_only_builds_block_and_sources(monkeypatch):
     assert "do not append a standalone References" in block
 
 
+def test_docs_grounding_passes_tag_scope(monkeypatch):
+    seen = {}
+
+    def fake_retrieve(q, k=None, tags=None):
+        seen["tags"] = tags
+        return [{"title": "Doc A", "source": "a", "score": 0.9, "text": "alpha", "doc_id": 1, "ordinal": 0}]
+
+    monkeypatch.setattr(rag, "retrieve", fake_retrieve)
+
+    block, sources = grounding.gather("q", use_web=False, use_docs=True, doc_tags=["project-x"])
+
+    assert seen["tags"] == ["project-x"]
+    assert "tagged project-x" in block
+    assert sources[0]["tags"] == ["project-x"]
+
+
 def test_web_and_docs_numbering_continues(monkeypatch):
-    monkeypatch.setattr(rag, "retrieve", lambda q, k=None: [
+    monkeypatch.setattr(rag, "retrieve", lambda q, k=None, tags=None: [
         {"title": "Doc A", "source": "a", "score": 0.9, "text": "alpha", "doc_id": 1, "ordinal": 0}])
     monkeypatch.setattr(web, "search", lambda q, k=5: [
         {"title": "Web X", "url": "https://x.test", "snippet": "xx"}])

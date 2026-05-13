@@ -230,6 +230,13 @@ export interface RagDocument {
   created_at: number
   chunks: number
   dims: number
+  tags: string[]
+}
+
+export interface RagTag {
+  id: number
+  name: string
+  documents: number
 }
 
 export interface RagHit {
@@ -246,6 +253,7 @@ export interface RagIngestResult {
   title: string
   chunks: number
   dims: number
+  tags: string[]
 }
 
 export interface ToolSpec {

@@ -48,13 +48,13 @@ def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -
     return [c for c in chunks if c]
 
 
-def ingest(title: str, text: str, source: str | None = None) -> dict:
+def ingest(title: str, text: str, source: str | None = None, tags: list[str] | None = None) -> dict:
     """Chunk → embed → store a document. Returns {id, title, chunks, dims}."""
     chunks = chunk_text(text)
     if not chunks:
         raise ValueError("nothing to ingest (empty text)")
     vectors = embeddings.embed(chunks)          # raises EmbeddingError if unavailable
-    result = db.create_rag_document(title, source, list(zip(chunks, vectors)))
+    result = db.create_rag_document(title, source, list(zip(chunks, vectors)), tags=tags)
     return {"title": title, **result}           # {title, id, chunks, dims}
 
 
@@ -65,14 +65,14 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
-def retrieve(query: str, k: int | None = None) -> list[dict]:
+def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) -> list[dict]:
     """Return the top-k most similar chunks to `query`, each with citation info.
 
     Each result: {doc_id, title, source, ordinal, text, score}. Empty list when
     nothing has been ingested.
     """
     k = k or config.RAG_TOP_K
-    chunks = db.all_rag_chunks()
+    chunks = db.all_rag_chunks(tags=tags)
     if not chunks:
         return []
     qvec = embeddings.embed_one(query)

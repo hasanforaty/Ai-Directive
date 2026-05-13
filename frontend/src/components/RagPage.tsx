@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, FileText, Link2, Loader2, Paperclip, Plus, Search, Trash2 } from 'lucide-react'
+import { BookOpen, FileText, Link2, Loader2, Paperclip, Plus, Search, Tags, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
 import type { RagDocument, RagHit } from '../types'
@@ -9,21 +9,32 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
+function parseTags(value: string): string[] {
+  const seen = new Set<string>()
+  return value.split(',').map((tag) => tag.trim().toLowerCase()).filter((tag) => {
+    if (!tag || seen.has(tag)) return false
+    seen.add(tag)
+    return true
+  })
+}
+
 /**
  * Knowledge page — ingest documents (text or URL) into RAG and test retrieval.
  * Consumes the /api/rag/* endpoints; retrieved passages show their source so the
  * citation trail is visible. Agents can use the same corpus via the rag_search tool.
  */
-export function RagPage() {
+export function RagPage({ onChanged }: { onChanged?: () => void }) {
   const [docs, setDocs] = useState<RagDocument[]>([])
   const [mode, setMode] = useState<'text' | 'url' | 'file'>('text')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
   const [url, setUrl] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [tagInput, setTagInput] = useState('')
   const [ingesting, setIngesting] = useState(false)
 
   const [query, setQuery] = useState('')
+  const [searchTagInput, setSearchTagInput] = useState('')
   const [hits, setHits] = useState<RagHit[] | null>(null)
   const [searching, setSearching] = useState(false)
 
@@ -34,17 +45,19 @@ export function RagPage() {
 
   async function ingest() {
     if (mode === 'file' && !file) return
-    const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined }
-                                : { text: text.trim(), title: title.trim() || undefined }
+    const tags = parseTags(tagInput)
+    const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined, tags }
+                                : { text: text.trim(), title: title.trim() || undefined, tags }
     if ((mode === 'url' && !body.url) || (mode === 'text' && !body.text)) return
     setIngesting(true)
     try {
       const r = mode === 'file'
-        ? await api.ragIngestFile(file as File, title.trim() || undefined)
+        ? await api.ragIngestFile(file as File, title.trim() || undefined, tags)
         : await api.ragIngest(body)
       toast.success(`Ingested “${r.title}” — ${r.chunks} chunk${r.chunks === 1 ? '' : 's'}`)
-      setText(''); setUrl(''); setTitle(''); setFile(null)
+      setText(''); setUrl(''); setTitle(''); setTagInput(''); setFile(null)
       await refresh()
+      onChanged?.()
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -55,13 +68,25 @@ export function RagPage() {
   async function runSearch() {
     if (!query.trim()) return
     setSearching(true)
-    try { setHits(await api.ragSearch(query.trim())) }
+    try { setHits(await api.ragSearch(query.trim(), undefined, parseTags(searchTagInput))) }
     catch (e) { toast.error((e as Error).message) }
     finally { setSearching(false) }
   }
 
   async function remove(id: number) {
-    try { await api.ragDelete(id); await refresh() } catch (e) { toast.error((e as Error).message) }
+    try { await api.ragDelete(id); await refresh(); onChanged?.() } catch (e) { toast.error((e as Error).message) }
+  }
+
+  async function retag(doc: RagDocument) {
+    const next = window.prompt('Tags (comma separated):', doc.tags.join(', '))
+    if (next === null) return
+    try {
+      await api.ragSetDocumentTags(doc.id, parseTags(next))
+      await refresh()
+      onChanged?.()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
   }
 
   return (
@@ -100,6 +125,12 @@ export function RagPage() {
             placeholder="Title (optional; first line is used if blank)"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+          />
+          <Input
+            className="mb-2"
+            placeholder="Tags (optional, comma separated)"
+            value={tagInput}
+            onChange={(e) => setTagInput(e.target.value)}
           />
           {mode === 'text' ? (
             <Textarea
@@ -152,6 +183,12 @@ export function RagPage() {
               Search
             </Button>
           </div>
+          <Input
+            className="mb-3"
+            placeholder="Limit to tags (optional, comma separated)"
+            value={searchTagInput}
+            onChange={(e) => setSearchTagInput(e.target.value)}
+          />
           {hits && hits.length === 0 && (
             <p className="text-sm text-muted-foreground">No matches. Ingest some documents first.</p>
           )}
@@ -188,10 +225,24 @@ export function RagPage() {
                   {d.source && d.source !== 'text' && (
                     <div className="truncate text-xs text-muted-foreground">{d.source}</div>
                   )}
+                  {d.tags.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {d.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>)}
+                    </div>
+                  )}
                 </div>
                 <Badge variant="outline" className="shrink-0">
                   {d.chunks} chunk{d.chunks === 1 ? '' : 's'} · {d.dims}d
                 </Badge>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 shrink-0 text-muted-foreground"
+                  aria-label={`Edit tags for ${d.title}`}
+                  onClick={() => void retag(d)}
+                >
+                  <Tags className="size-4" />
+                </Button>
                 <Button
                   size="icon"
                   variant="ghost"
