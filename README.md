@@ -2,7 +2,7 @@
 
 # AI Directive
 
-**A local-first hub for many AI models — local (free, via Ollama) and cloud (Claude, GPT, Gemini) — through one window.**
+**A local-first hub for many AI models — local, remote LAN nodes, and cloud/provider profiles — through one window.**
 
 Beyond plain chat: a council of models with a judge, multi-AI group chat, a typed
 workflow engine, and an autonomous agent that writes and runs code in a Docker sandbox.
@@ -23,9 +23,11 @@ workflow engine, and an autonomous agent that writes and runs code in a Docker s
 | **Chat** | Stream a reply from any one model — local or cloud — in a single window. |
 | **Council / Judge** | Fan a question out to N models in parallel; a judge model synthesizes the best answer. |
 | **Group chat** | Several AIs take turns in one thread, each responding to you *and* to each other. |
-| **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or describe a goal and let the planner draft it. Schedule it with a friendly (no-cron) builder. |
-| **Agent** | A reason → act → observe loop that picks tools one at a time, can delegate to sub-agents by role, and writes/runs code in a sandbox — with an optional human approval gate. |
-| **Model manager** | Browse a curated catalog, search Ollama's library and Hugging Face GGUFs, pull with live progress, import local `.gguf` files, and load/unload models from VRAM. |
+| **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, use SearXNG/web fetch grounding, and keep source chips on answers. |
+| **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or let the planner draft typed input/output contracts. Schedule it with a friendly builder. |
+| **Agent** | A reason → act → observe loop that picks tools one at a time, can use SKILL.md packs, delegate to sub-agents by role, and writes/runs code in a cancellable sandbox — with an optional human approval gate. |
+| **Model manager** | Browse a curated catalog, search Ollama's library and Hugging Face GGUFs, pull/import/download with hardening, load/unload models, and manage cloud/custom provider routes. |
+| **Settings + Dev** | Manage encrypted provider keys, provider-profile JSON, remote nodes, agent roles/skills, MCP servers, response profile, service health, and live provider smoke checks. |
 | **CLI (`aidir`)** | Terminal chat and **safe** code edits (diff preview + git checkpoint) backed by your local models or a council. |
 
 The core design choice: **a "pattern" is a plugin** (`backend/app/patterns/`). Each
@@ -43,16 +45,25 @@ Browser (React 19 + Vite, Tailwind + shadcn/ui)
 FastAPI backend
         ├── patterns/        single · council · group · agent · team   (plugins)
         ├── workflow.py      typed step pipeline + APScheduler
-        ├── tools.py         one tool registry shared by agent + workflows
-        ├── sandbox.py       Docker isolation (no network, ro-rootfs, cpu/mem/pid caps)
+        ├── tools.py         one builtin/MCP tool registry shared by agent + workflows
+        ├── sandbox.py       cancellable Docker isolation (no network, ro-rootfs, cpu/mem/pid caps)
         ├── structured.py    complete_json — the reliability core
-        ├── context.py       per-model history budgeting + rolling summary
-        └── registry.py      model id → LiteLLM kwargs
+        ├── grounding.py     Docs/Web context for Chat/Council/Group
+        ├── rag.py           local Knowledge ingestion + retrieval
+        ├── context.py       per-model history budgeting + memory controls
+        ├── registry.py      local/cloud/custom/remote model id → route
+        ├── provider_profiles.py  provider JSON import
+        ├── remote_nodes.py  authenticated remote model nodes
+        └── diagnostics.py   first-run/dev health checks
         │
         ▼
-LiteLLM gateway  ──►  Ollama (local)  +  OpenAI / Anthropic / Google (cloud)
+LiteLLM gateway  ──►  Ollama local/cloud + OpenAI / Anthropic / Gemini + OpenRouter / custom profiles
+        │
+        ├── Remote AI Directive nodes
+        ├── SearXNG / web fetch
+        └── MCP stdio servers
         ▼
-SQLite (conversations, messages, workflows, runs, agent sessions, model library)
+SQLite (conversations, messages, workflows, runs, agent sessions, Knowledge, settings)
 ```
 
 ## Requirements
@@ -62,7 +73,8 @@ SQLite (conversations, messages, workflows, runs, agent sessions, model library)
 - (Optional) [Ollama](https://ollama.com) for free local models
 - (Optional) Docker — used for bundled SearXNG web search and required for the
   agent's build/run sandbox
-- (Optional) API keys for OpenAI / Anthropic / Gemini
+- (Optional) API keys for OpenAI / Anthropic / Gemini / OpenRouter or imported
+  OpenAI-compatible provider profiles
 
 ## Quick start
 
@@ -215,8 +227,9 @@ schema-constrained, so small local models call tools reliably.
   to add or override personas without editing Python. Settings also includes a
   reviewed starter-role catalog you can install locally before editing.
 
-Cloud keys resolve as **env var → OS keychain → none** and are never passed into the
-sandbox. Prefer the keychain over plaintext `.env`:
+Cloud keys resolve as **env var → OS keychain → encrypted SQLite → none** and are
+never passed into the sandbox. Prefer the keychain/encrypted Settings flow over
+plaintext `.env`:
 
 ```bash
 keyring set ai-directive OPENAI_API_KEY   # (or ANTHROPIC_API_KEY / GEMINI_API_KEY)
@@ -286,9 +299,9 @@ Open logical gaps from the latest audit live in
 - [x] Mobile UI polish for composer controls and the Models memory summary
 - [x] Workflow planner typed step contracts: AI plans prefer input/output schemas and preserve them through review
 - [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
+- [ ] RAG phase 2: tagged Knowledge scopes, hybrid retrieval, reranking, stronger inline citations
 - [ ] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
-- [ ] RAG phase 2: hybrid retrieval, reranking, sqlite-vec, stronger inline citations
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
 ## Contributing

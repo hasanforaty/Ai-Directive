@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-06-27
+last-verified: 2026-06-29
 -->
 
 # Architecture
@@ -17,27 +17,37 @@ React + Vite (frontend/src)
 FastAPI (backend/app/main.py)
       │
       ├── patterns/        interaction concepts (single_chat, council, group_chat, agent)
-      ├── workflow.py      typed step pipeline (+ scheduler.py cron)
-      ├── tools.py         shared tool registry (read/write/list/run_command)
+      ├── workflow.py      typed step pipeline (+ scheduler.py cron, cancellable code steps)
+      ├── tools.py         shared tool registry (builtin + MCP, async run_command)
       ├── skills.py        file-backed SKILL.md registry for agent guidance
-      ├── sandbox.py       Docker isolation for agent-run code
+      ├── sandbox.py       cancellable Docker isolation for agent/workflow code
       ├── structured.py    constrained-JSON reliability core
-      ├── context.py       per-model history budgeting + rolling summary
-      ├── registry.py      model id → LiteLLM kwargs (the model hub)
+      ├── grounding.py     Docs/Web context assembly for Chat/Council/Group
+      ├── rag.py           local Knowledge ingestion + retrieval
+      ├── context.py       per-model history budgeting + memory controls
+      ├── registry.py      local/cloud/custom/remote model hub → LiteLLM kwargs
+      ├── provider_profiles.py  declarative OpenAI-compatible provider JSON
+      ├── remote_nodes.py  authenticated LAN/server model routes
+      ├── mcp_client.py    external MCP tool discovery and calls
+      ├── diagnostics.py   first-run/dev service health status
       ├── secret_store.py  env-keyed encryption for saved provider API keys
-      └── providers/       ollama API + ollama.com library scraping
+      └── providers/       Ollama, OpenRouter, Hugging Face, library scraping
       │
       ▼
-LiteLLM ──► Ollama (local)  +  OpenAI / Anthropic / Gemini (cloud)
+LiteLLM ──► Ollama local/cloud + OpenAI/Anthropic/Gemini + OpenRouter/custom profiles
+      │
+      ├── Remote AI Directive nodes (model inference only)
+      ├── SearXNG / web fetch (grounding)
+      └── MCP stdio servers (tools, unsandboxed host processes)
       │
       ▼
-SQLite (backend/app/data/app.db)  — see docs/DATA_MODEL.md
+SQLite (conversations, messages, workflows/runs, agent sessions, Knowledge, settings)
 ```
 
-Planned: authenticated remote AI Directive nodes are designed in
-[REMOTE_NODES.md](REMOTE_NODES.md). They extend the model hub as inference-only
-remote providers while the initiating app keeps ownership of conversations,
-context, workflows, agents, and workspaces.
+Authenticated remote AI Directive nodes are implemented as inference-only model
+routes. The initiating app keeps ownership of conversations, context, workflows,
+agents, Knowledge, and workspaces; remote nodes only receive the model request
+for the selected remote model. See [REMOTE_NODES.md](REMOTE_NODES.md).
 
 ## The core idea: a pattern is a plugin
 
@@ -59,7 +69,8 @@ never a refactor. See [docs/backend/patterns.md](backend/patterns.md).
 asks a model for JSON, validates it against a JSON Schema, and retries with the
 error fed back on failure. This is what makes small local models dependable for:
 
-- **workflow `ai` steps** (typed output piped to the next step), and
+- **workflow `ai` steps** (typed output piped to the next step; AI-planned
+  workflows prefer explicit input/output schemas), and
 - **agent tool selection** (the `{thought, action, action_input}` decision).
 
 Reuse it instead of parsing model text by hand. See
@@ -72,13 +83,17 @@ Reuse it instead of parsing model text by hand. See
 | Who decides the steps | the **user** wires them | the **model** decides |
 | Shape | typed pipeline A→B→C | reason → act → observe loop |
 | File | `workflow.py` | `patterns/agent.py` |
-| Code execution | `code` step (subprocess or sandbox) | `run_command` tool (always sandboxed) |
+| Code execution | `code` step (cancellable subprocess or sandbox) | `run_command` tool (cancellable sandbox) |
 | Docs | [workflow.md](backend/workflow.md) | [agent.md](backend/agent.md) |
 
 Both share `tools.py` (the action space) and `structured.py` (reliability).
 Agent runs can also load reviewed SKILL.md instruction packs through
 `skills.py`; a skill adds focused guidance and can narrow, but never widen, the
 agent's current tool set.
+
+External MCP servers register into the same tool registry as `mcp__*` tools.
+They are managed from Settings, install disabled by default, and run as
+unsandboxed host stdio processes only after explicit user trust/enablement.
 
 ## Request flow — a chat turn (SSE)
 
@@ -87,10 +102,14 @@ agent's current tool set.
 2. `main.chat` persists the user message, builds history via `context.build`
    (budgeted to the model's window and the selected memory mode), and picks the
    pattern.
-3. The pattern streams `StreamEvent`s; `main.event_stream` serializes each as an
+3. If Docs/Web grounding is enabled, `grounding.py` fetches a shared context
+   block from Knowledge (`rag.py`) and/or SearXNG/web fetch, emits source chips,
+   and fails closed when web grounding was requested but no usable source exists.
+4. The pattern streams `StreamEvent`s; `main.event_stream` serializes each as an
    SSE `data:` frame and accumulates text per `source`.
-4. On completion it persists the assistant message(s) (the judge's answer for
-   council; each AI's turn for group chat).
+5. On completion it persists the assistant message(s), source metadata, and
+   usage telemetry (provider exact tokens when available, estimates otherwise).
+   Council persists the judge answer; Group persists every participant reply.
 
 ## Request flow — an agent run (background + poll)
 
@@ -103,11 +122,15 @@ Agent and workflow runs can take minutes, so they don't block the request:
 3. The frontend polls `GET /api/agent/{id}` (or `/api/runs/{id}`) ~every 1.5s to
    render live progress. Approve-mode agents pause at `await_approval` until
    `POST /api/agent/{id}/approve`.
+4. Cancellation marks the record cancelled and now terminates active workflow
+   code subprocesses or sandboxed `run_command` containers best-effort.
 
 ## Persistence
 
-One SQLite file, content-addressed Ollama models in a movable `./models` folder,
-agent build/run workspaces under `./workspaces/<session id>`. Full schema in
+One SQLite file for app state, encrypted provider/node secrets, declarative
+provider profiles, Knowledge documents/chunks, remote-node audit events,
+content-addressed Ollama models in a movable `./models` folder, and agent
+build/run workspaces under `./workspaces/<session id>`. Full schema in
 [docs/DATA_MODEL.md](DATA_MODEL.md).
 
 ## Deployment

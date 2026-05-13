@@ -112,18 +112,13 @@ behavior, docs, or safety model can mislead a normal user or future AI session.
   cancellable host subprocesses or named Docker containers that are terminated
   on cancel/timeout, and the shared `run_command` tool uses the same cancellable
   sandbox path for workflows and agents.
+- **Architecture and README drift**: top-level docs now describe implemented
+  remote nodes, provider-profile JSON, MCP, Knowledge/RAG, grounding,
+  diagnostics, usage telemetry, and cancellation hardening instead of older
+  planned/simple architecture language.
 
 ## Open Gaps
 
-### 1. Architecture and README docs lag newer subsystems
-
-Severity: low.
-
-Module-level docs are current, but the top-level architecture map and parts of
-README can lag newer systems such as MCP, RAG, grounding, diagnostics,
-observability, provider profiles, and remote nodes.
-
-Relevant files: `docs/ARCHITECTURE.md`, `README.md`.
-
-Recommended fix: refresh the architecture map and public README overview after
-the current hardening pass.
+No current logical gaps are open in this audit. The remaining work in
+[ROADMAP.md](ROADMAP.md) is product expansion rather than a known
+implemented-behavior gap.
