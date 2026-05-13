@@ -120,6 +120,9 @@ Already merged:
 - Run cancellation hardening: workflow code steps and shared `run_command`
   sandbox calls now use cancellable subprocess/container execution so cancel
   stops the underlying child process or Docker container best-effort.
+- Architecture and README refresh: top-level docs now describe implemented
+  remote nodes, provider profiles, MCP, RAG/grounding, diagnostics, usage
+  telemetry, and hardening status.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -143,17 +146,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Architecture And README Refresh
-
-Goal: make top-level docs match the current app after the hardening pass.
-
-Scope:
-
-- Refresh `docs/ARCHITECTURE.md` module map and data path references.
-- Update README's public feature/roadmap view for provider profiles, remote
-  nodes, MCP, RAG, diagnostics, and hardening status.
-
-### 2. RAG Phase 2: Tagged Knowledge Scopes
+### 1. RAG Phase 2: Tagged Knowledge Scopes
 
 Goal: improve retrieval coherence by letting users organize Knowledge with tags
 and force Chat/Council/Group/Agent retrieval to selected tags.
@@ -169,7 +162,7 @@ Scope:
   settings view for selecting tags, matching the compact OpenRouter-style
   settings pattern.
 
-### 3. Compare N Models Side By Side
+### 2. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -181,7 +174,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 4. Advanced Chat Tools Contracts
+### 3. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -193,7 +186,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 5. Faster Local Inference
+### 4. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -213,6 +206,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Architecture And README
-Refresh**, followed by **RAG Phase 2: Tagged Knowledge Scopes**. Use separate
-worktrees unless the user explicitly wants a grouped hardening pass.
+The next recommended implementation phase is **RAG Phase 2: Tagged Knowledge
+Scopes**, followed by **Compare N Models Side By Side**. Use separate worktrees
+unless the user explicitly wants a grouped feature pass.
