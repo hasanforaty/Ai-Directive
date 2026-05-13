@@ -158,6 +158,27 @@ def _consume_provider_usage(ev, provider_by_source: dict[str, dict]) -> bool:
     return True
 
 
+def _latest_user_text(messages: list[dict]) -> str:
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        content = message.get("content")
+        return content if isinstance(content, str) else json.dumps(content)
+    return ""
+
+
+def _with_grounded_latest_user(messages: list[dict], context_block: str) -> list[dict]:
+    out = [dict(message) for message in messages]
+    for i in range(len(out) - 1, -1, -1):
+        if out[i].get("role") != "user":
+            continue
+        content = out[i].get("content")
+        if isinstance(content, str):
+            out[i]["content"] = f"{context_block}\n\n---\n\nQuestion: {content}"
+        return out
+    return out
+
+
 @app.on_event("startup")
 async def _startup() -> None:
     db.init_db()
@@ -286,6 +307,9 @@ class CompleteBody(BaseModel):
     members: list[str] | None = None      # council panel
     judge: str | None = None              # council judge
     participants: list[str] | None = None  # group_chat speakers
+    use_web: bool = False
+    use_docs: bool = False
+    doc_tags: list[str] = []
 
 
 class NodeCompleteBody(BaseModel):
@@ -1716,8 +1740,18 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     pattern = get_pattern(body.pattern_id)
     if pattern is None:
         raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
+    messages = list(body.messages)
+    ground_sources: list[dict] = []
+    grounding_error: str | None = None
+    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
+        question = _latest_user_text(messages)
+        block, ground_sources = grounding.gather(question, body.use_web, body.use_docs, doc_tags=body.doc_tags)
+        if body.use_web:
+            grounding_error = grounding.web_failure_message(ground_sources)
+        if block:
+            messages = _with_grounded_latest_user(messages, block)
     req = ChatRequest(
-        messages=_apply_response_profile(body.messages),
+        messages=_apply_response_profile(messages),
         model_id=body.model_id,
         options={"members": body.members, "judge": body.judge,
                  "participants": body.participants},
@@ -1725,6 +1759,12 @@ async def complete(body: CompleteBody) -> StreamingResponse:
 
     async def event_stream() -> AsyncIterator[str]:
         started_at = time.perf_counter()
+        if ground_sources:
+            yield _sse({"type": "status", "source": "grounding", "text": "",
+                        "data": {"phase": "sources", "sources": ground_sources}})
+        if grounding_error:
+            yield _sse({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
+            return
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}
         async for ev in pattern.stream(req):

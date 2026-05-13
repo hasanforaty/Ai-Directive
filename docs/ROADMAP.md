@@ -126,6 +126,9 @@ Already merged:
 - RAG tagged Knowledge scopes: Knowledge documents can be tagged during
   paste/upload/URL ingestion, retagged later, searched by tag, and selected tag
   scopes flow through Chat, Council, Group, and the agent `rag_search` tool.
+- Compare N models side by side: the Compare workspace runs one stateless stream
+  per selected model in parallel, shows route/source/usage details, supports
+  Knowledge/Web grounding with tag scopes, and exports Markdown reports.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -149,19 +152,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Compare N Models Side By Side
-
-Goal: give users a direct model comparison surface outside Council's judged
-answer flow.
-
-Scope:
-
-- Create a comparison workspace where the same prompt runs against selected
-  models in parallel.
-- Show answers, latency, usage, provider route, grounding sources, and export.
-- Reuse the current provider filters/model picker and chat streaming contracts.
-
-### 2. Advanced Chat Tools Contracts
+### 1. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -173,7 +164,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 3. RAG Quality Pass
+### 2. RAG Quality Pass
 
 Goal: improve citation precision and retrieval quality after tagged scoping.
 
@@ -183,7 +174,7 @@ Scope:
 - Optional reranking for ambiguous Knowledge corpora.
 - Stronger inline citation rendering and source-title polish.
 
-### 4. Faster Local Inference
+### 3. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -203,6 +194,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Compare N Models Side By Side**,
-followed by **Advanced Chat Tools Contracts**. Use separate worktrees unless the
-user explicitly wants a grouped feature pass.
+The next recommended implementation phase is **Advanced Chat Tools Contracts**,
+followed by the **RAG Quality Pass**. Use separate worktrees unless the user
+explicitly wants a grouped feature pass.

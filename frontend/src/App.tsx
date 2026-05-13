@@ -18,6 +18,7 @@ import { ModelsPage } from './components/ModelsPage'
 import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
 import { RagPage } from './components/RagPage'
+import { ComparePage } from './components/ComparePage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
 import { DevPage } from './components/DevPage'
@@ -529,6 +530,8 @@ export default function App() {
         <WorkflowsPage />
       ) : view === 'agent' ? (
         <AgentPage />
+      ) : view === 'compare' ? (
+        <ComparePage models={chatModels} />
       ) : view === 'knowledge' ? (
         <RagPage onChanged={() => { void refreshRagTags() }} />
       ) : view === 'dev' ? (

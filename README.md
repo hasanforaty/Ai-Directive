@@ -23,6 +23,7 @@ workflow engine, and an autonomous agent that writes and runs code in a Docker s
 | **Chat** | Stream a reply from any one model — local or cloud — in a single window. |
 | **Council / Judge** | Fan a question out to N models in parallel; a judge model synthesizes the best answer. |
 | **Group chat** | Several AIs take turns in one thread, each responding to you *and* to each other. |
+| **Compare** | Run the same prompt against selected models side by side with route, source, usage, and export details. |
 | **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, tag Knowledge for scoped retrieval, use SearXNG/web fetch grounding, and keep source chips on answers. |
 | **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or let the planner draft typed input/output contracts. Schedule it with a friendly builder. |
 | **Agent** | A reason → act → observe loop that picks tools one at a time, can use SKILL.md packs, delegate to sub-agents by role, and writes/runs code in a cancellable sandbox — with an optional human approval gate. |
@@ -301,7 +302,7 @@ Open logical gaps from the latest audit live in
 - [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
 - [x] RAG phase 2: tagged Knowledge scopes for chat/council/group/agent retrieval
 - [ ] RAG quality pass: hybrid retrieval, reranking, stronger inline citations
-- [ ] Compare N models side-by-side
+- [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
