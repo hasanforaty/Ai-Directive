@@ -19,7 +19,7 @@ which decides its own — see [agent.md](agent.md)).
 | `ai` | model call constrained to `output_schema` via `structured.complete_json`; `raw_text:true` returns plain `{text}` (for OCR/transcription) | `{model_id, instruction, images_from?, raw_text?}` |
 | `council` | a panel + judge as one step (`_run_council`) | `{members, judge, instruction, images_from?}` |
 | `tool` | a built-in tool from `tools.REGISTRY` (read_file/write_file/list_dir/…). Tools with `mutates:true` are blocked unless the run explicitly trusts mutation, or a scheduled run sees `trust_mutation:true` on the step config. | `{tool, params, trust_mutation?}` |
-| `code` | Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else host subprocess for user-authored code. AI-planned code is tagged and blocked from host fallback unless the run explicitly allows it (`_run_code` → `sandbox.run_python_step` or `_run_code_subprocess`) | `{source, generated_by?}` |
+| `code` | Python `def run(data)`: JSON in/out, 30s timeout. Sandboxed when `AIDIR_SANDBOX_CODE_STEP=1` and Docker is available, else host subprocess for user-authored code. AI-planned code is tagged and blocked from host fallback unless the run explicitly allows it (`_run_code` → cancellable `sandbox.run_python_step_async` or `_run_code_subprocess`) | `{source, generated_by?}` |
 | `map` | run a sub-step once per item of a list, merging each source item into its result (`_run_map`) | `{over, step}` |
 | `loop` | evaluator-optimizer: generate → judge → revise until approved or `max_rounds` (`_run_loop`); a `structured.complete_json` verdict (`_VERDICT_SCHEMA`) decides. Returns `{result, approved, rounds, feedback}` | `{model_id, instruction, criteria, judge?, max_rounds?, content_schema?}` |
 
@@ -41,7 +41,11 @@ on the instruction/config/input/output payloads; code/tool steps do not. The DB
 accessors roll those per-step entries into a run-level `usage` summary for
 history and detail views. `on_progress(log)` is called after each change —
 `main.run_workflow_now` uses it to write `db.update_run_log` for the polling UI,
-and supports cancel via the `_run_tasks` task dict.
+and supports cancel via the `_run_tasks` task dict. Cancellation now propagates
+into workflow `code` steps: host subprocesses are started in their own process
+group and terminated on cancel, and sandboxed Docker runs use named containers
+that are killed on cancel/timeout. Tool steps use `tools.run_tool`; built-in
+`run_command` also takes the cancellable sandbox path.
 
 Workflow code posture is exposed through `code_safety_status()` and
 `GET /api/workflows/safety`. If the sandbox is inactive, user-authored `code`

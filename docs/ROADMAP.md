@@ -117,6 +117,9 @@ Already merged:
   top-level `input_schema` and `output_schema`, normalize misplaced schema
   fields out of `config`, preserve schemas through save/load and UI review, and
   prompt the planner to prefer typed step contracts where knowable.
+- Run cancellation hardening: workflow code steps and shared `run_command`
+  sandbox calls now use cancellable subprocess/container execution so cancel
+  stops the underlying child process or Docker container best-effort.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -140,19 +143,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. Run Cancellation Hardening
-
-Goal: cancellation should stop underlying process/container work, not just the
-async wrapper.
-
-Scope:
-
-- Track subprocess/container handles for workflow code steps and agent
-  `run_command`.
-- Kill the running process/container on cancel.
-- Add tests with long-running commands.
-
-### 2. Architecture And README Refresh
+### 1. Architecture And README Refresh
 
 Goal: make top-level docs match the current app after the hardening pass.
 
@@ -162,7 +153,7 @@ Scope:
 - Update README's public feature/roadmap view for provider profiles, remote
   nodes, MCP, RAG, diagnostics, and hardening status.
 
-### 3. RAG Phase 2: Tagged Knowledge Scopes
+### 2. RAG Phase 2: Tagged Knowledge Scopes
 
 Goal: improve retrieval coherence by letting users organize Knowledge with tags
 and force Chat/Council/Group/Agent retrieval to selected tags.
@@ -178,7 +169,7 @@ Scope:
   settings view for selecting tags, matching the compact OpenRouter-style
   settings pattern.
 
-### 4. Compare N Models Side By Side
+### 3. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -190,7 +181,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 5. Advanced Chat Tools Contracts
+### 4. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -202,7 +193,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 6. Faster Local Inference
+### 5. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -222,6 +213,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Run Cancellation Hardening**,
-followed by **Architecture And README Refresh**. Use separate worktrees unless
-the user explicitly wants a grouped hardening pass.
+The next recommended implementation phase is **Architecture And README
+Refresh**, followed by **RAG Phase 2: Tagged Knowledge Scopes**. Use separate
+worktrees unless the user explicitly wants a grouped hardening pass.

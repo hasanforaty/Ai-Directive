@@ -87,13 +87,16 @@ repositories and never executes repo code.
 One registry shared by the agent **and** the workflow `tool` step.
 ```python
 @dataclass
-class Tool: name; description; input_schema; run; mutates=False
+class Tool: name; description; input_schema; run; mutates=False; run_async=None
 @dataclass
 class ToolContext: data=None; workspace: Path|None=None
 ```
-`run(params, ctx)` returns a JSON dict. `input_schema` describes the tool to the
-model and validates the agent's call. `mutates=True` marks write/exec tools
-(gated by approve mode). `_resolve_in(workspace, path)` enforces **mandatory**
+`run(params, ctx)` returns a JSON dict; `run_async` is optional for tools with
+real async/cancellable I/O. Callers should use `tools.run_tool(...)` so async
+tools run directly and sync tools fall back to `asyncio.to_thread`.
+`input_schema` describes the tool to the model and validates the agent's call.
+`mutates=True` marks write/exec tools (gated by approve mode).
+`_resolve_in(workspace, path)` enforces **mandatory**
 path confinement: with a workspace (agent build/run) the path must stay inside
 it; without one (workflow `tool` steps) the resolved path must land inside an
 allowed root (`browse_roots()` + `/tmp`/tempdir + `WORKSPACES_DIR`) and must NOT
@@ -158,6 +161,12 @@ default — a forced uid can break `/work` writes on Linux). Returns
 unavailable (`available()` caches the check). `run_python_step` wraps the
 workflow `code` step. **The backend's API keys are never passed in (no `-e`), so
 they're invisible to sandboxed code.**
+
+`run_in_sandbox_async` and `run_python_step_async` are the cancellable variants.
+They give Docker runs unique container names and kill those containers on
+timeout or asyncio cancellation. Agent `run_command` and workflow `code` steps
+use these async paths, so user cancellation stops the underlying Docker command
+instead of only cancelling the API wrapper task.
 
 `default_image()` chooses the image when a caller passes none: an explicit
 `AIDIR_SANDBOX_IMAGE` wins; otherwise the data-capable `aidir-sandbox`

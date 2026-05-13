@@ -12,11 +12,12 @@ first (`mutates`). The input_schema doubles as validation for the agent's call.
 """
 
 import json
+import asyncio
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from . import config
 
@@ -40,6 +41,7 @@ class Tool:
     input_schema: dict        # JSON Schema for params — also validates agent calls
     run: Callable             # (params: dict, ctx: ToolContext) -> dict
     mutates: bool = False     # write/exec tools — gated behind approval in Approve mode
+    run_async: Callable[[dict, ToolContext], Awaitable[dict]] | None = None
 
 
 REGISTRY: dict[str, Tool] = {}
@@ -52,6 +54,12 @@ def register(tool: Tool) -> Tool:
 
 def get(name: str) -> Tool | None:
     return REGISTRY.get(name)
+
+
+async def run_tool(tool: Tool, params: dict, ctx: ToolContext) -> dict:
+    if tool.run_async is not None:
+        return await tool.run_async(params, ctx)
+    return await asyncio.to_thread(tool.run, params, ctx)
 
 
 def list_specs() -> list[dict]:
@@ -221,6 +229,21 @@ def _run_command(params: dict, ctx: ToolContext) -> dict:
     }
 
 
+async def _run_command_async(params: dict, ctx: ToolContext) -> dict:
+    if ctx.workspace is None:
+        raise ValueError("run_command requires a workspace (build/run session)")
+    from . import sandbox
+    cmd = params["command"]
+    res = await sandbox.run_in_sandbox_async(ctx.workspace, ["sh", "-c", cmd])
+    return {
+        "command": cmd,
+        "exit_code": res["exit_code"],
+        "stdout": res["stdout"][-4000:],
+        "stderr": res["stderr"][-2000:],
+        "timed_out": res["timed_out"],
+    }
+
+
 register(Tool(
     name="write_file",
     description="Write text to a file, creating parent directories as needed.",
@@ -247,6 +270,7 @@ register(Tool(
     },
     run=_run_command,
     mutates=True,
+    run_async=_run_command_async,
 ))
 
 

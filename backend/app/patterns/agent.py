@@ -293,7 +293,7 @@ class AgentPattern(base.Pattern):
             ctx = tools.ToolContext(data=scratchpad[-1]["observation"] if scratchpad else None,
                                     workspace=workspace)
             try:
-                obs = await asyncio.to_thread(tool.run, action_input, ctx)
+                obs = await tools.run_tool(tool, action_input, ctx)
             except Exception as exc:
                 obs = {"error": str(exc)}
             scratchpad.append({**decision, "observation": obs})
