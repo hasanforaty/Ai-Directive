@@ -270,6 +270,7 @@ class ChatBody(BaseModel):
     # grounding: retrieve from your docs / the web before answering (single+council+group).
     use_web: bool = False
     use_docs: bool = False
+    doc_tags: list[str] = []
     # context sent to the model: "auto" keeps the rolling summary behavior,
     # "last_n" sends only the last memory_turns messages, and "off" sends only
     # the current user turn.
@@ -342,11 +343,17 @@ class RagIngestBody(BaseModel):
     title: str | None = None
     text: str | None = None
     url: str | None = None
+    tags: list[str] = []
 
 
 class RagSearchBody(BaseModel):
     query: str
     k: int | None = None
+    tags: list[str] = []
+
+
+class RagTagsBody(BaseModel):
+    tags: list[str] = []
 
 
 def _default_rag_title(text: str) -> str:
@@ -860,6 +867,11 @@ async def rag_documents() -> dict:
     return {"documents": db.list_rag_documents()}
 
 
+@app.get("/api/rag/tags")
+async def rag_tags() -> dict:
+    return {"tags": db.list_rag_tags()}
+
+
 @app.post("/api/rag/documents")
 async def rag_ingest(body: RagIngestBody) -> dict:
     """Ingest a document from raw `text` or a fetched `url`. Returns counts."""
@@ -876,13 +888,14 @@ async def rag_ingest(body: RagIngestBody) -> dict:
     if not text or not text.strip():
         raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
     try:
-        return rag.ingest(title or _default_rag_title(text), text, source)
+        return rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
 
 @app.post("/api/rag/files")
-async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form(None)) -> dict:
+async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form(None),
+                          tags: str | None = Form(None)) -> dict:
     """Ingest an uploaded local file into the persistent Knowledge/RAG corpus."""
     from . import rag, embeddings
 
@@ -902,7 +915,8 @@ async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form
         if not text.strip():
             raise HTTPException(400, "nothing to ingest (empty extracted text)")
         doc_title = (title or "").strip() or Path(name).stem or _default_rag_title(text)
-        return rag.ingest(doc_title, text, source=name)
+        tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+        return rag.ingest(doc_title, text, source=name, tags=tag_list)
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
@@ -916,9 +930,17 @@ async def rag_search(body: RagSearchBody) -> dict:
     """Retrieve the most relevant chunks for a query (each with its source)."""
     from . import rag, embeddings
     try:
-        return {"results": rag.retrieve(body.query, body.k)}
+        return {"results": rag.retrieve(body.query, body.k, tags=body.tags)}
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+@app.put("/api/rag/documents/{doc_id}/tags")
+async def rag_set_tags(doc_id: int, body: RagTagsBody) -> dict:
+    try:
+        return {"tags": db.set_rag_document_tags(doc_id, body.tags)}
+    except KeyError:
+        raise HTTPException(404, "document not found") from None
 
 
 @app.delete("/api/rag/documents/{doc_id}")
@@ -2321,7 +2343,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     ground_sources: list[dict] = []
     grounding_error: str | None = None
     if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
-        block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs)
+        block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags)
         if body.use_web:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:

@@ -110,11 +110,14 @@ The persistent, user-editable model list for the "Add AI" page. Seeded once from
 `catalog.CATALOG`; `source` is `seed` | `user`. Columns mirror a catalog entry
 (name, label, params, size_gb, min_ram_gb, family, tags JSON, description).
 
-### rag_documents / rag_chunks
+### rag_documents / rag_chunks / rag_tags / rag_document_tags
 The RAG corpus (see `rag.py`). `rag_documents(id, title, source, created_at)` is
 one ingested document; `rag_chunks(id, doc_id→documents, ordinal, text,
 embedding, dims)` holds its overlapping text chunks, each with its embedding as a
 **JSON float array** in `embedding` (vectors live in the existing SQLite — no
-second datastore). Retrieval loads chunks and ranks by cosine in Python; the
-sqlite-vec scale path would replace the `embedding` column with a vec0 virtual
-table. `delete_rag_document` removes a doc and its chunks.
+second datastore). `rag_tags(id, name, created_at)` stores normalized tag names,
+and `rag_document_tags(doc_id, tag_id)` is the many-to-many assignment table.
+Retrieval loads chunks and ranks by cosine in Python, optionally filtering to
+documents with selected tags; the sqlite-vec scale path would replace the
+`embedding` column with a vec0 virtual table. `delete_rag_document` removes a doc
+and its chunks/tag assignments.

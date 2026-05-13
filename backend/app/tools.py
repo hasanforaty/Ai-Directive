@@ -314,7 +314,7 @@ register(Tool(
 
 def _rag_search(params: dict, ctx: ToolContext) -> dict:
     from . import rag  # lazy: avoids importing embeddings/db at module load
-    return {"results": rag.retrieve(params["query"], params.get("k"))}
+    return {"results": rag.retrieve(params["query"], params.get("k"), tags=params.get("tags"))}
 
 
 register(Tool(
@@ -327,6 +327,8 @@ register(Tool(
         "properties": {
             "query": {"type": "string", "description": "what to look up"},
             "k": {"type": "integer", "description": "how many passages (default 5)"},
+            "tags": {"type": "array", "items": {"type": "string"},
+                     "description": "optional Knowledge tag names to restrict retrieval"},
         },
         "required": ["query"],
     },

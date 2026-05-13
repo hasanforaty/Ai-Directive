@@ -123,6 +123,9 @@ Already merged:
 - Architecture and README refresh: top-level docs now describe implemented
   remote nodes, provider profiles, MCP, RAG/grounding, diagnostics, usage
   telemetry, and hardening status.
+- RAG tagged Knowledge scopes: Knowledge documents can be tagged during
+  paste/upload/URL ingestion, retagged later, searched by tag, and selected tag
+  scopes flow through Chat, Council, Group, and the agent `rag_search` tool.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -146,23 +149,7 @@ the same change.
 
 ## Recommended Order
 
-### 1. RAG Phase 2: Tagged Knowledge Scopes
-
-Goal: improve retrieval coherence by letting users organize Knowledge with tags
-and force Chat/Council/Group/Agent retrieval to selected tags.
-
-Scope:
-
-- Add normalized Knowledge tags and document-tag assignment.
-- Let paste/upload/URL ingestion assign tags and let existing documents be
-  retagged from Knowledge.
-- Add tag-constrained RAG search and pass selected tag scopes through grounded
-  chat, Council, Group, and agent `rag_search`.
-- Update the composer Tools popover so Knowledge has a toggle plus a drill-in
-  settings view for selecting tags, matching the compact OpenRouter-style
-  settings pattern.
-
-### 2. Compare N Models Side By Side
+### 1. Compare N Models Side By Side
 
 Goal: give users a direct model comparison surface outside Council's judged
 answer flow.
@@ -174,7 +161,7 @@ Scope:
 - Show answers, latency, usage, provider route, grounding sources, and export.
 - Reuse the current provider filters/model picker and chat streaming contracts.
 
-### 3. Advanced Chat Tools Contracts
+### 2. Advanced Chat Tools Contracts
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -185,6 +172,16 @@ Scope:
   defined.
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
+
+### 3. RAG Quality Pass
+
+Goal: improve citation precision and retrieval quality after tagged scoping.
+
+Scope:
+
+- Hybrid lexical + vector retrieval.
+- Optional reranking for ambiguous Knowledge corpora.
+- Stronger inline citation rendering and source-title polish.
 
 ### 4. Faster Local Inference
 
@@ -206,6 +203,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **RAG Phase 2: Tagged Knowledge
-Scopes**, followed by **Compare N Models Side By Side**. Use separate worktrees
-unless the user explicitly wants a grouped feature pass.
+The next recommended implementation phase is **Compare N Models Side By Side**,
+followed by **Advanced Chat Tools Contracts**. Use separate worktrees unless the
+user explicitly wants a grouped feature pass.

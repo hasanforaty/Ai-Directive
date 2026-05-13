@@ -57,16 +57,20 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | PUT | `/api/remote-nodes/{node_id}` | update name, slug, base URL, token, enabled flag, timeout, or request-size limit; token updates are encrypted |
 | DELETE | `/api/remote-nodes/{node_id}` | delete a configured remote node |
 | POST | `/api/remote-nodes/{node_id}/check` | probe a configured node's `/api/node/health` + `/api/node/models`, persist `last_status` / `last_error` / latency / model count, add an audit event, and return `{ok,node,check?}` or `{ok:false,node,error}` |
-| GET | `/api/rag/documents` | list ingested RAG docs with chunk counts (ingestion observability) |
-| POST | `/api/rag/documents` | ingest from `{text}` or `{url}` (fetched SSRF-safe) → `{id,title,chunks,dims}`; blank pasted-text titles fall back to the first non-empty line; 503 if the embed model isn't installed |
-| POST | `/api/rag/files` | multipart `{file,title?}` upload into persistent Knowledge; supports the same text-like/PDF/DOCX/XLSX extraction path as chat attachments, titles default to the filename stem, and unsupported/empty/oversized files fail before embedding |
-| POST | `/api/rag/search` | `{query, k?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready) |
+| GET | `/api/rag/documents` | list ingested RAG docs with chunk counts and assigned `tags` (ingestion observability) |
+| GET | `/api/rag/tags` | list normalized Knowledge tags with document counts |
+| POST | `/api/rag/documents` | ingest from `{text}` or `{url}` plus optional `tags:string[]` (fetched SSRF-safe) → `{id,title,chunks,dims,tags}`; blank pasted-text titles fall back to the first non-empty line; 503 if the embed model isn't installed |
+| POST | `/api/rag/files` | multipart `{file,title?,tags?}` upload into persistent Knowledge; `tags` is a comma-separated form field; supports the same text-like/PDF/DOCX/XLSX extraction path as chat attachments, titles default to the filename stem, and unsupported/empty/oversized files fail before embedding |
+| POST | `/api/rag/search` | `{query, k?, tags?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready); `tags` restricts retrieval to matching Knowledge documents |
+| PUT | `/api/rag/documents/{doc_id}/tags` | replace a document's tags with `{tags:string[]}` and return the normalized list |
 | DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
 
-`POST /api/chat` also accepts `use_web` / `use_docs` (single + council + group):
+`POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` (single + council + group):
 the backend retrieves context for the question, prepends a cited block to the
 model's input, emits a `status {phase:"sources", sources:[…]}` SSE event before
 tokens, and stores the sources in the assistant message `meta` (so they reload).
+When `use_docs:true` and `doc_tags` is non-empty, document retrieval is limited
+to those normalized Knowledge tags.
 When `use_web:true` has no usable web source, the stream emits the source/error
 status and an `error` event, then stops before model generation.
 
@@ -107,7 +111,7 @@ status and an `error` event, then stops before model generation.
 | POST | `/api/complete` | stateless completion for the CLI: `{messages, model_id, pattern_id, members?, judge?, participants?}` (council uses members+judge; group_chat uses participants) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?, attachments?, use_web?, use_docs?, memory_mode?,
+judge?, participants?, attachments?, use_web?, use_docs?, doc_tags?, memory_mode?,
 memory_turns?}` where `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
