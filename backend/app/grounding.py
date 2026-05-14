@@ -24,7 +24,7 @@ def web_failure_message(sources: list[dict]) -> str | None:
 
 
 def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
-           doc_tags: list[str] | None = None) -> tuple[str, list[dict]]:
+           doc_tags: list[str] | None = None, fetch_urls: list[str] | None = None) -> tuple[str, list[dict]]:
     """Return (context_block, sources). `context_block` is "" when nothing was
     retrieved; `sources` lists what was found (and any provider errors)."""
     k = k or config.RAG_TOP_K
@@ -66,6 +66,28 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
                                 "text": "The configured search service returned an empty result set."})
         except Exception as exc:  # no SearXNG configured / unreachable — degrade
             sources.append({"kind": "error", "title": "Web search failed", "text": str(exc)})
+
+    urls = [url.strip() for url in (fetch_urls or []) if url.strip()]
+    if urls:
+        from . import web
+        fetched: list[dict] = []
+        for url in urls[:5]:
+            try:
+                page = web.fetch(url)
+                number = len(sources) + 1
+                title = page.get("title") or page.get("url") or url
+                text = str(page.get("text") or "")
+                sources.append({
+                    "kind": "web", "n": number, "title": title, "url": page.get("url") or url,
+                    "snippet": text[:300], "text": text[:1000], "fetched": True,
+                })
+                fetched.append({"n": number, "title": title, "url": page.get("url") or url, "text": text[:5000]})
+            except Exception as exc:
+                sources.append({"kind": "error", "title": "Web fetch failed", "text": f"{url}: {exc}"})
+        if fetched:
+            blocks.append("Fetched web pages:\n" + "\n\n".join(
+                f"[{item['n']}] {item['title']} ({item['url']}): {item['text']}" for item in fetched
+            ))
 
     if not blocks:
         return "", sources

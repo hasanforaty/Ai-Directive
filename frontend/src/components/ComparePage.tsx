@@ -22,6 +22,15 @@ interface CompareResult {
   usage?: UsageTelemetry
 }
 
+function parseUrls(value: string): string[] {
+  const seen = new Set<string>()
+  return value.split(/[\n,]/).map((url) => url.trim()).filter((url) => {
+    if (!url || seen.has(url)) return false
+    seen.add(url)
+    return true
+  })
+}
+
 function sourceLabel(source: GroundingSource) {
   if (source.kind === 'error') return source.title
   return `${source.n ? `[${source.n}] ` : ''}${source.title}`
@@ -113,6 +122,7 @@ export function ComparePage({ models }: { models: Model[] }) {
   const [prompt, setPrompt] = useState('')
   const [useDocs, setUseDocs] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
+  const [fetchUrlText, setFetchUrlText] = useState('')
   const [ragTags, setRagTags] = useState<string[]>([])
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [running, setRunning] = useState(false)
@@ -164,6 +174,7 @@ export function ComparePage({ models }: { models: Model[] }) {
         use_docs: useDocs || undefined,
         use_web: useWeb || undefined,
         doc_tags: useDocs && selectedTags.length ? selectedTags : undefined,
+        fetch_urls: parseUrls(fetchUrlText).length ? parseUrls(fetchUrlText) : undefined,
       }, (ev: StreamEvent) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
           updateResult(modelId, { sources: ev.data.sources as GroundingSource[] })
@@ -289,6 +300,12 @@ export function ComparePage({ models }: { models: Model[] }) {
                 <span className="flex items-center gap-2"><Globe className="size-4 text-primary" /> Web search</span>
                 <Switch checked={useWeb} onCheckedChange={setUseWeb} />
               </label>
+              <Textarea
+                value={fetchUrlText}
+                onChange={(event) => setFetchUrlText(event.target.value)}
+                placeholder="Fetch URLs (optional, one per line)"
+                className="min-h-[58px] resize-y text-sm"
+              />
             </div>
           </div>
         </header>

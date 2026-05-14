@@ -43,6 +43,22 @@ def test_web_and_docs_numbering_continues(monkeypatch):
     assert "copy it exactly from the retrieved source" in block
 
 
+def test_web_fetch_builds_block_and_sources(monkeypatch):
+    monkeypatch.setattr(web, "fetch", lambda url: {
+        "title": "Fetched Page",
+        "url": "https://example.test/final",
+        "text": "Fetched alpha body",
+        "truncated": False,
+    })
+
+    block, sources = grounding.gather("q", use_web=False, use_docs=False, fetch_urls=["https://example.test"])
+
+    assert "Fetched web pages" in block
+    assert "[1] Fetched Page (https://example.test/final): Fetched alpha body" in block
+    assert sources[0]["kind"] == "web"
+    assert sources[0]["fetched"] is True
+
+
 def test_web_failure_degrades_to_error_source(monkeypatch):
     def boom(*a, **k):
         raise web.WebError("no search provider configured")

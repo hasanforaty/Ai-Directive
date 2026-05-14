@@ -24,7 +24,7 @@ workflow engine, and an autonomous agent that writes and runs code in a Docker s
 | **Council / Judge** | Fan a question out to N models in parallel; a judge model synthesizes the best answer. |
 | **Group chat** | Several AIs take turns in one thread, each responding to you *and* to each other. |
 | **Compare** | Run the same prompt against selected models side by side with route, source, usage, and export details. |
-| **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, tag Knowledge for scoped retrieval, use SearXNG/web fetch grounding, and keep source chips on answers. |
+| **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, tag Knowledge for scoped retrieval, use SearXNG search or exact URL web-fetch grounding, and keep source chips on answers. |
 | **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or let the planner draft typed input/output contracts. Schedule it with a friendly builder. |
 | **Agent** | A reason → act → observe loop that picks tools one at a time, can use SKILL.md packs, delegate to sub-agents by role, and writes/runs code in a cancellable sandbox — with an optional human approval gate. |
 | **Model manager** | Browse a curated catalog, search Ollama's library and Hugging Face GGUFs, pull/import/download with hardening, load/unload models, and manage cloud/custom provider routes. |
@@ -297,6 +297,7 @@ Open logical gaps from the latest audit live in
 - [x] Dev status + live provider smoke checks with classified provider failures
 - [x] Workflow mutating-tool trust gate for manual and scheduled runs
 - [x] Web-grounding failure semantics: no silent ungrounded answer when web retrieval was requested
+- [x] Web Fetch chat tool: exact public URLs can be fetched into Chat/Council/Group/Compare turns
 - [x] Mobile UI polish for composer controls and the Models memory summary
 - [x] Workflow planner typed step contracts: AI plans prefer input/output schemas and preserve them through review
 - [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
