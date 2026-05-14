@@ -129,6 +129,9 @@ Already merged:
 - Compare N models side by side: the Compare workspace runs one stateless stream
   per selected model in parallel, shows route/source/usage details, supports
   Knowledge/Web grounding with tag scopes, and exports Markdown reports.
+- Advanced chat Tools contract, Web Fetch: Chat/Council/Group and Compare can
+  pass exact public URLs through `fetch_urls`; the backend fetches them with the
+  existing SSRF-safe web fetcher and returns normal source chips.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -152,15 +155,13 @@ the same change.
 
 ## Recommended Order
 
-### 1. Advanced Chat Tools Contracts
+### 1. Advanced Chat Tools Contracts: Remaining Designs
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
 Scope:
 
-- Web Fetch toggle for explicit URL retrieval.
-- Fusion/compare/advisor/subagent controls once their backend behavior is
-  defined.
+- Fusion/advisor/subagent controls once their backend behavior is defined.
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 

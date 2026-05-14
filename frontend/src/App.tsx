@@ -8,7 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, ChevronLeft, ChevronRight, Globe, SlidersHorizontal } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Globe, Link2, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -32,6 +32,15 @@ const CHAT_MEMORY_TURNS_KEY = 'ai-directive:chat-memory-turns'
 type ChatMemoryMode = 'auto' | 'last_n' | 'off'
 type QueuedChatMessage = { id: number; content: string; attachments: ChatAttachment[] }
 
+function normalizeUrls(value: string): string[] {
+  const seen = new Set<string>()
+  return value.split(/[\n,]/).map((url) => url.trim()).filter((url) => {
+    if (!url || seen.has(url)) return false
+    seen.add(url)
+    return true
+  })
+}
+
 function ChatToolsPopover({
   useDocs,
   setUseDocs,
@@ -40,6 +49,8 @@ function ChatToolsPopover({
   setSelectedDocTags,
   useWeb,
   setUseWeb,
+  fetchUrls,
+  setFetchUrls,
   memoryMode,
   setMemoryMode,
   memoryTurns,
@@ -52,18 +63,27 @@ function ChatToolsPopover({
   setSelectedDocTags: (value: string[]) => void
   useWeb: boolean
   setUseWeb: (value: boolean) => void
+  fetchUrls: string[]
+  setFetchUrls: (value: string[]) => void
   memoryMode: ChatMemoryMode
   setMemoryMode: (value: ChatMemoryMode) => void
   memoryTurns: number
   setMemoryTurns: (value: number) => void
 }) {
-  const [panel, setPanel] = useState<'main' | 'documents'>('main')
-  const activeCount = Number(useDocs) + Number(useWeb) + Number(memoryMode !== 'auto')
+  const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch'>('main')
+  const [urlInput, setUrlInput] = useState('')
+  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(memoryMode !== 'auto')
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
   const toggleTag = (tag: string) => {
     setSelectedDocTags(selectedDocTags.includes(tag)
       ? selectedDocTags.filter((item) => item !== tag)
       : [...selectedDocTags, tag])
+  }
+  const addFetchUrls = () => {
+    const urls = normalizeUrls(urlInput)
+    if (!urls.length) return
+    setFetchUrls([...fetchUrls, ...urls.filter((url) => !fetchUrls.includes(url))])
+    setUrlInput('')
   }
   return (
     <Popover>
@@ -126,6 +146,62 @@ function ChatToolsPopover({
               </div>
             )}
           </div>
+        ) : panel === 'web-fetch' ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPanel('main')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-1 flex items-center gap-2">
+                <Link2 className="size-4 text-primary" />
+                <div className="text-sm font-medium">Web fetch settings</div>
+              </div>
+              <div className="text-xs text-muted-foreground">Fetch exact public URLs into this turn.</div>
+            </div>
+            <div className="flex gap-2 px-2">
+              <Input
+                value={urlInput}
+                onChange={(event) => setUrlInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addFetchUrls()
+                  }
+                }}
+                placeholder="https://example.com/page"
+                className="h-8"
+              />
+              <Button type="button" size="sm" onClick={addFetchUrls} aria-label="Add URL">
+                <Plus className="size-4" />
+              </Button>
+            </div>
+            {fetchUrls.length === 0 ? (
+              <div className="rounded-md border border-dashed border-border px-2 py-3 text-sm text-muted-foreground">
+                No URLs added.
+              </div>
+            ) : (
+              <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+                {fetchUrls.map((url) => (
+                  <div key={url} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
+                    <span className="min-w-0 flex-1 truncate">{url}</span>
+                    <button
+                      type="button"
+                      className="rounded-sm text-muted-foreground hover:text-foreground"
+                      onClick={() => setFetchUrls(fetchUrls.filter((item) => item !== url))}
+                      aria-label={`Remove ${url}`}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-accent">
@@ -160,6 +236,22 @@ function ChatToolsPopover({
               </span>
               <Switch checked={useWeb} onCheckedChange={setUseWeb} />
             </label>
+            <button
+              type="button"
+              onClick={() => setPanel('web-fetch')}
+              className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-accent"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Link2 className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Web fetch</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {fetchUrls.length ? `${fetchUrls.length} URL${fetchUrls.length === 1 ? '' : 's'}` : 'Retrieve exact URLs'}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </button>
             <div className="rounded-md px-2 py-2">
               <div className="mb-2 flex min-w-0 items-center gap-2">
                 <Brain className="size-4 shrink-0 text-primary" />
@@ -212,6 +304,7 @@ export default function App() {
   const [showParticipants, setShowParticipants] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
   const [useDocs, setUseDocs] = useState(false)
+  const [fetchUrls, setFetchUrls] = useState<string[]>([])
   const [ragTags, setRagTags] = useState<string[]>([])
   const [selectedDocTags, setSelectedDocTags] = useState<string[]>([])
   const [memoryMode, setMemoryModeState] = useState<ChatMemoryMode>(() => {
@@ -432,6 +525,7 @@ export default function App() {
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
+        fetch_urls: fetchUrls.length ? fetchUrls : undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -461,6 +555,7 @@ export default function App() {
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
+        fetch_urls: fetchUrls.length ? fetchUrls : undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -503,6 +598,8 @@ export default function App() {
       setSelectedDocTags={setSelectedDocTags}
       useWeb={useWeb}
       setUseWeb={setUseWeb}
+      fetchUrls={fetchUrls}
+      setFetchUrls={setFetchUrls}
       memoryMode={memoryMode}
       setMemoryMode={setMemoryMode}
       memoryTurns={memoryTurns}

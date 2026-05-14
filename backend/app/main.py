@@ -292,6 +292,7 @@ class ChatBody(BaseModel):
     use_web: bool = False
     use_docs: bool = False
     doc_tags: list[str] = []
+    fetch_urls: list[str] = []
     # context sent to the model: "auto" keeps the rolling summary behavior,
     # "last_n" sends only the last memory_turns messages, and "off" sends only
     # the current user turn.
@@ -310,6 +311,7 @@ class CompleteBody(BaseModel):
     use_web: bool = False
     use_docs: bool = False
     doc_tags: list[str] = []
+    fetch_urls: list[str] = []
 
 
 class NodeCompleteBody(BaseModel):
@@ -1743,10 +1745,12 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     messages = list(body.messages)
     ground_sources: list[dict] = []
     grounding_error: str | None = None
-    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
+    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
         question = _latest_user_text(messages)
-        block, ground_sources = grounding.gather(question, body.use_web, body.use_docs, doc_tags=body.doc_tags)
-        if body.use_web:
+        block, ground_sources = grounding.gather(
+            question, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
+        )
+        if body.use_web or body.fetch_urls:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
             messages = _with_grounded_latest_user(messages, block)
@@ -2382,9 +2386,11 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     grounded_content = model_content
     ground_sources: list[dict] = []
     grounding_error: str | None = None
-    if (body.use_web or body.use_docs) and body.pattern_id in ("single_chat", "council", "group_chat"):
-        block, ground_sources = grounding.gather(body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags)
-        if body.use_web:
+    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
+        block, ground_sources = grounding.gather(
+            body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
+        )
+        if body.use_web or body.fetch_urls:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
             grounded_content = f"{block}\n\n---\n\nQuestion: {model_content}"

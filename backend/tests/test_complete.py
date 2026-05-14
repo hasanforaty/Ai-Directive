@@ -124,7 +124,7 @@ def test_complete_supports_grounded_doc_tags(monkeypatch):
             yield _TokenEv()
             yield _Ev()
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None):
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         captured["query"] = query
         captured["doc_tags"] = doc_tags
         return "From your documents tagged project-x:\n[1] Note: alpha", [
@@ -147,6 +147,36 @@ def test_complete_supports_grounded_doc_tags(monkeypatch):
     assert "From your documents tagged project-x" in captured["messages"][-1]["content"]
     assert '"phase": "sources"' in resp.text
     assert '"title": "Note"' in resp.text
+
+
+def test_complete_passes_fetch_urls_to_grounding(monkeypatch):
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _Ev()
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        captured["fetch_urls"] = fetch_urls
+        return "Fetched web pages:\n[1] Example: alpha", [
+            {"kind": "web", "n": 1, "title": "Example", "url": "https://example.test", "snippet": "alpha"},
+        ]
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
+    monkeypatch.setattr(grounding, "gather", fake_gather)
+    with TestClient(main.app) as client:
+        resp = client.post("/api/complete", json={
+            "messages": [{"role": "user", "content": "read url"}],
+            "model_id": "ollama/x",
+            "fetch_urls": ["https://example.test"],
+        })
+        assert resp.status_code == 200
+
+    assert captured["fetch_urls"] == ["https://example.test"]
+    assert "Fetched web pages" in captured["messages"][-1]["content"]
+    assert '"phase": "sources"' in resp.text
 
 
 def test_complete_web_failure_stops_before_model(monkeypatch):

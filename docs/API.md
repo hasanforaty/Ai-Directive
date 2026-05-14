@@ -65,14 +65,16 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | PUT | `/api/rag/documents/{doc_id}/tags` | replace a document's tags with `{tags:string[]}` and return the normalized list |
 | DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
 
-`POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` (single + council + group):
+`POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` / `fetch_urls`
+(single + council + group):
 the backend retrieves context for the question, prepends a cited block to the
 model's input, emits a `status {phase:"sources", sources:[…]}` SSE event before
 tokens, and stores the sources in the assistant message `meta` (so they reload).
 When `use_docs:true` and `doc_tags` is non-empty, document retrieval is limited
-to those normalized Knowledge tags.
-When `use_web:true` has no usable web source, the stream emits the source/error
-status and an `error` event, then stops before model generation.
+to those normalized Knowledge tags. `fetch_urls` retrieves exact public http(s)
+URLs through the SSRF-safe web fetcher and adds them as cited web sources. When
+`use_web:true` or `fetch_urls` has no usable web source, the stream emits the
+source/error status and an `error` event, then stops before model generation.
 
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
@@ -108,11 +110,11 @@ status and an `error` event, then stops before model generation.
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
-| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, doc_tags?}` (council uses members+judge; group_chat uses participants; grounding flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`) |
+| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, doc_tags?, fetch_urls?}` (council uses members+judge; group_chat uses participants; grounding flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?, attachments?, use_web?, use_docs?, doc_tags?, memory_mode?,
-memory_turns?}` where `attachments` is a list of uploaded attachment ids from
+judge?, participants?, attachments?, use_web?, use_docs?, doc_tags?, fetch_urls?,
+memory_mode?, memory_turns?}` where `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
 only); `memory_turns` is clamped from 1-200 and defaults to 24. Text-like

@@ -535,6 +535,7 @@ export const api = {
       use_web?: boolean
       use_docs?: boolean
       doc_tags?: string[]
+      fetch_urls?: string[]
       memory_mode?: 'auto' | 'last_n' | 'off'
       memory_turns?: number
     },
@@ -577,6 +578,7 @@ export const api = {
       use_web?: boolean
       use_docs?: boolean
       doc_tags?: string[]
+      fetch_urls?: string[]
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {
