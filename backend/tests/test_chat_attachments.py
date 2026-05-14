@@ -164,7 +164,7 @@ def test_group_chat_transcript_receives_shared_grounding(tmp_path: Path, monkeyp
     monkeypatch.setattr(
         grounding,
         "gather",
-        lambda query, use_web, use_docs: (
+        lambda query, use_web, use_docs, **_kwargs: (
             "From your documents:\n[1] Team Notes: GROUP_GROUNDING_VALUE",
             [{"kind": "doc", "n": 1, "title": "Team Notes", "text": "GROUP_GROUNDING_VALUE"}],
         ),
@@ -195,7 +195,7 @@ def test_web_grounding_failure_stops_before_model_call(tmp_path: Path, monkeypat
     monkeypatch.setattr(
         grounding,
         "gather",
-        lambda query, use_web, use_docs: (
+        lambda query, use_web, use_docs, **_kwargs: (
             "",
             [{"kind": "error", "title": "Web search failed", "text": "no search provider configured"}],
         ),
