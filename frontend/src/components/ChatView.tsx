@@ -205,6 +205,23 @@ function buildItems(messages: Message[]): MessageItem[] {
   return items
 }
 
+function messageHasError(message: Message) {
+  if (message.model_id === '__error__') return true
+  if (!message.council) return false
+  if (message.council.judge.status === 'error') return true
+  return Object.values(message.council.members).some((member) => member.status === 'error')
+}
+
+function activeTurnHasError(messages: Message[]) {
+  const lastUserIndex = messages.findLastIndex((message) => message.role === 'user')
+  const activeMessages = lastUserIndex >= 0 ? messages.slice(lastUserIndex + 1) : messages
+  return activeMessages.some((message) => message.role === 'assistant' && messageHasError(message))
+}
+
+function pluralMessages(count: number) {
+  return `${count} message${count === 1 ? '' : 's'}`
+}
+
 function GroupRound({ messages, streaming }: { messages: { message: Message; index: number }[]; streaming: boolean }) {
   const [compare, setCompare] = useState(false)
 
@@ -282,12 +299,16 @@ export function ChatView({
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastCountRef = useRef(0)
+  const wasStreamingRef = useRef(false)
+  const [liveStatus, setLiveStatus] = useState('Ready to start a conversation.')
   const messages = conversation?.messages ?? []
   const items = buildItems(messages)
   const canExport = Boolean(conversation && messages.length > 0)
   const dragging = dragDepth > 0
   const attachmentError = attachments.find((a) => a.status === 'error')?.error
   const waitingOnAttachments = attachments.some((a) => a.status !== 'ready')
+  const queuedCount = queuedMessages.length
+  const hasActiveError = activeTurnHasError(messages)
 
   // Keep the latest message in view. Token streaming uses instant scrolling so
   // frequent updates do not queue smooth-scroll animations.
@@ -299,6 +320,31 @@ export function ChatView({
       behavior: streaming || !countChanged ? 'auto' : 'smooth',
     })
   }, [messages, streaming])
+
+  useEffect(() => {
+    if (hasActiveError) {
+      setLiveStatus(streaming ? 'Response error while generating.' : 'Response error.')
+      wasStreamingRef.current = streaming
+      return
+    }
+    if (streaming) {
+      const queued = queuedCount > 0 ? ` ${pluralMessages(queuedCount)} queued.` : ''
+      setLiveStatus(`Generating response.${queued}`)
+      wasStreamingRef.current = true
+      return
+    }
+    if (queuedCount > 0) {
+      setLiveStatus(`${pluralMessages(queuedCount)} queued.`)
+      wasStreamingRef.current = false
+      return
+    }
+    if (wasStreamingRef.current) {
+      setLiveStatus('Response complete.')
+      wasStreamingRef.current = false
+      return
+    }
+    setLiveStatus(messages.length > 0 ? 'Conversation ready.' : 'Ready to start a conversation.')
+  }, [hasActiveError, messages.length, queuedCount, streaming])
 
   function addFiles(files: FileList | File[]) {
     const next = Array.from(files)
@@ -383,12 +429,13 @@ export function ChatView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {liveStatus}
+      </div>
       <div
         ref={scrollRef}
-        role="log"
-        aria-live="polite"
-        aria-relevant="additions text"
-        aria-busy={streaming}
+        role="region"
+        aria-label="Conversation transcript"
         className="flex flex-1 flex-col gap-6 overflow-y-auto p-6 max-lg:p-4"
       >
         {messages.length === 0 && (
