@@ -322,16 +322,19 @@ actionable message → endpoints surface it as HTTP 503.
 breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `ingest(title, text, source,
 tags?)` chunks → embeds → stores via `db.create_rag_document`, returning
 ingestion observability counts `{title, id, chunks, dims, tags}`.
-`retrieve(query, k, tags?)` embeds the query and ranks chunks by **cosine
-similarity in plain Python** (no numpy/second datastore — fine for local
-single-user scale), optionally limiting candidates to documents with selected
-Knowledge tags, returning
-`[{doc_id, title, source, ordinal, text, score}]` so answers can cite the source.
-Scale path (documented, isolated to this module): swap cosine for `sqlite-vec`
-KNN and add lexical/BM25 for hybrid search. Exposed as the read-only `rag_search`
-tool and the `/api/rag/*` endpoints; URL ingest reuses `web.fetch` (SSRF-safe),
-and file ingest accepts multipart uploads for text-like files, PDF, DOCX, and
-XLSX using the shared extraction helper.
+`retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
+vector + lexical score in plain Python** (no numpy/second datastore — fine for
+local single-user scale). The lexical side is BM25-style term saturation over
+title/source/text plus a small exact-phrase boost, so rare project names, IDs,
+and filenames can win even when embeddings miss them. Retrieval optionally limits
+candidates to documents with selected Knowledge tags and returns
+`[{doc_id, title, source, ordinal, text, score, vector_score, lexical_score}]` so
+answers can cite the source and debugging can see which signal won. Scale path
+(documented, isolated to this module): swap vector ranking for `sqlite-vec` KNN
+and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
+Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
+ingest reuses `web.fetch` (SSRF-safe), and file ingest accepts multipart uploads
+for text-like files, PDF, DOCX, and XLSX using the shared extraction helper.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 

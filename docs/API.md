@@ -61,7 +61,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/rag/tags` | list normalized Knowledge tags with document counts |
 | POST | `/api/rag/documents` | ingest from `{text}` or `{url}` plus optional `tags:string[]` (fetched SSRF-safe) → `{id,title,chunks,dims,tags}`; blank pasted-text titles fall back to the first non-empty line; 503 if the embed model isn't installed |
 | POST | `/api/rag/files` | multipart `{file,title?,tags?}` upload into persistent Knowledge; `tags` is a comma-separated form field; supports the same text-like/PDF/DOCX/XLSX extraction path as chat attachments, titles default to the filename stem, and unsupported/empty/oversized files fail before embedding |
-| POST | `/api/rag/search` | `{query, k?, tags?}` → `{results:[{doc_id,title,source,ordinal,text,score}]}` (citation-ready); `tags` restricts retrieval to matching Knowledge documents |
+| POST | `/api/rag/search` | `{query, k?, tags?}` → `{results:[{doc_id,title,source,ordinal,text,score,vector_score,lexical_score}]}` (citation-ready hybrid rank); `tags` restricts retrieval to matching Knowledge documents |
 | PUT | `/api/rag/documents/{doc_id}/tags` | replace a document's tags with `{tags:string[]}` and return the normalized list |
 | DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
 

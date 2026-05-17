@@ -132,6 +132,10 @@ Already merged:
 - Advanced chat Tools contract, Web Fetch: Chat/Council/Group and Compare can
   pass exact public URLs through `fetch_urls`; the backend fetches them with the
   existing SSRF-safe web fetcher and returns normal source chips.
+- RAG quality pass, hybrid retrieval: `rag.retrieve()` now combines embedding
+  cosine similarity with a lightweight lexical scorer over title/source/text, so
+  exact project terms, IDs, and filenames can outrank semantically similar but
+  textually irrelevant chunks.
 
 The only untracked project file currently expected in the main checkout is
 `DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
@@ -165,14 +169,13 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 2. RAG Quality Pass
+### 2. RAG Quality Follow-Up
 
-Goal: improve citation precision and retrieval quality after tagged scoping.
+Goal: improve citation precision beyond the first hybrid retrieval pass.
 
 Scope:
 
-- Hybrid lexical + vector retrieval.
-- Optional reranking for ambiguous Knowledge corpora.
+- Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.
 - Stronger inline citation rendering and source-title polish.
 
 ### 3. Faster Local Inference
