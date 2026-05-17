@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # aidir CLI
@@ -36,7 +36,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`agent.py`** — runs an agent in the terminal: `POST /api/agent/run`, then
   polls `GET /api/agent/{sid}` and prints the growing `steps[]` append-only.
   Pauses on `await_approval` to ask (yes / no / always-allow-this-tool) and
-  `POST …/approve`; Ctrl-C → `POST …/cancel`. Used by `/agent` and `/team`.
+  `POST …/approve`; Ctrl-C → `POST …/cancel`. Approval panels render a bounded
+  Rich syntax-highlighted diff preview when a mutating action supplies a unified
+  diff/patch payload, and render a synthetic new-content diff for `write_file`.
+  Malformed, non-text, or absent diff data falls back to the compact argument
+  summary. Used by `/agent` and `/team`.
 - **`repl.py`** — the prompt-toolkit `PromptSession` loop + completer
   (`/commands` with `COMMAND_META` descriptions, model ids after `/model `,
   `@paths`). `complete_while_typing=True` pops the menu as you type (e.g. `/he`
@@ -72,7 +76,9 @@ Agent (Phase 2):
   as `▸ n action(args) — status` with thought/observation; sub-agents render inline.
 - `/team <goal>` — run the planner→coder→reviewer team (forces a workspace).
 - `/mode auto|approve` — `approve` pauses before each mutating tool (yes / no /
-  always-allow-this-tool); `auto` runs free (safe because the agent is sandboxed).
+  always-allow-this-tool); when diff-like payloads are present, the approval prompt
+  includes a capped syntax-highlighted diff preview. `auto` runs free (safe
+  because the agent is sandboxed).
 - `/workspace on|off` — give the agent a sandboxed build/run folder (write/run tools).
 - `/tools` — pick which tools the agent may use (builtin + MCP, from `GET /api/tools`).
 

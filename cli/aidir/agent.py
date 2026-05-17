@@ -12,17 +12,23 @@ from __future__ import annotations
 import json
 import time
 
+from rich.console import Group
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.syntax import Syntax
+from rich.text import Text
 
 from . import backend
 from .render import console as _console
 
 _POLL_SECONDS = 1.0
+_DIFF_PREVIEW_MAX_CHARS = 12_000
+_DIFF_PREVIEW_MAX_LINES = 220
 _STATUS_COLOR = {
     "done": "green", "ok": "green", "error": "red",
     "await_approval": "yellow", "running": "cyan", "cancelled": "yellow",
 }
+_DIFF_KEYS = ("diff", "patch", "unified_diff")
 
 
 def _args_preview(action: str, args) -> str:
@@ -47,6 +53,91 @@ def _obs_text(obs) -> str:
     return str(obs)[:300]
 
 
+def _safe_text(value) -> str | None:
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    return value
+
+
+def _looks_like_diff(text: str) -> bool:
+    lines = text.splitlines()
+    if not lines:
+        return False
+    head = lines[:40]
+    return (
+        any(line.startswith(("diff --git ", "--- ", "+++ ", "@@ ")) for line in head)
+        and any(line.startswith(("+", "-")) and not line.startswith(("+++", "---")) for line in lines)
+    )
+
+
+def _truncate_diff(text: str) -> tuple[str, bool]:
+    out: list[str] = []
+    used = 0
+    truncated = False
+    for line in text.splitlines():
+        projected = used + len(line) + 1
+        if len(out) >= _DIFF_PREVIEW_MAX_LINES or projected > _DIFF_PREVIEW_MAX_CHARS:
+            truncated = True
+            break
+        out.append(line)
+        used = projected
+    if truncated:
+        out.append("[... diff preview truncated ...]")
+    return "\n".join(out), truncated
+
+
+def _write_file_diff(path: str, content: str) -> str:
+    lines = content.splitlines()
+    count = len(lines)
+    target_range = f"+1,{count}" if count else "+0,0"
+    header = [
+        "--- /dev/null",
+        f"+++ {path or 'write_file content'}",
+        f"@@ -0,0 {target_range} @@",
+    ]
+    return "\n".join(header + [f"+{line}" for line in lines])
+
+
+def _diff_preview(action: str | None, args) -> tuple[str, bool] | None:
+    """Return a bounded display-only unified diff preview, if one is available."""
+    if not isinstance(args, dict):
+        return None
+
+    for key in _DIFF_KEYS:
+        text = _safe_text(args.get(key))
+        if text and _looks_like_diff(text):
+            return _truncate_diff(text)
+
+    if action == "write_file":
+        content = _safe_text(args.get("content"))
+        if content is None:
+            return None
+        return _truncate_diff(_write_file_diff(str(args.get("path") or "?"), content))
+
+    return None
+
+
+def _approval_panel(action: str, args) -> Panel:
+    summary = Text.assemble(
+        (str(action), "bold"), "\n",
+        (_args_preview(action, args), "dim"),
+    )
+    preview = _diff_preview(action, args)
+    if not preview:
+        return Panel(summary, title="approve this action?", border_style="yellow")
+
+    diff_text, _truncated = preview
+    return Panel(
+        Group(
+            summary,
+            Text("\nDiff preview", style="bold cyan"),
+            Syntax(diff_text, "diff", theme="ansi_dark", word_wrap=False),
+        ),
+        title="approve this action?",
+        border_style="yellow",
+    )
+
+
 def _render_new(steps: list[dict], shown: dict[int, set], console) -> None:
     """Append-only: print each step's head + observation exactly once."""
     for i, st in enumerate(steps):
@@ -68,8 +159,7 @@ def _render_new(steps: list[dict], shown: dict[int, set], console) -> None:
 
 
 def _ask_approval(action: str, args, console) -> str:
-    console.print(Panel(f"[bold]{action}[/]\n[dim]{_args_preview(action, args)}[/]",
-                        title="approve this action?", border_style="yellow"))
+    console.print(_approval_panel(action, args))
     try:
         import questionary
         choice = questionary.select(

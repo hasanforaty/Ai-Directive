@@ -1,6 +1,8 @@
 """Pure-logic tests for the aidir CLI (no backend, no prompt-toolkit, no TTY)."""
 
 import io
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -157,3 +159,76 @@ def test_render_new_prints_each_step_once():
     agent._render_new(steps, shown, console)                  # idempotent on re-poll
     out = console.file.getvalue()
     assert out.count("read_file") == 1
+
+
+def test_approval_panel_renders_write_file_diff_preview():
+    from aidir import agent
+    console = Console(file=io.StringIO(), force_terminal=False, width=120)
+    console.print(agent._approval_panel("write_file", {"path": "app.py", "content": "print('hi')\n"}))
+    out = console.file.getvalue()
+    assert "Diff preview" in out
+    assert "--- /dev/null" in out
+    assert "+++ app.py" in out
+    assert "+print('hi')" in out
+
+
+def test_approval_panel_uses_existing_diff_payload():
+    from aidir import agent
+    diff = "--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+    console = Console(file=io.StringIO(), force_terminal=False, width=120)
+    console.print(agent._approval_panel("mcp__fs__edit", {"diff": diff}))
+    out = console.file.getvalue()
+    assert "-old" in out and "+new" in out
+
+
+def test_approval_panel_no_diff_fallback():
+    from aidir import agent
+    console = Console(file=io.StringIO(), force_terminal=False, width=120)
+    console.print(agent._approval_panel("run_command", {"command": "pytest"}))
+    out = console.file.getvalue()
+    assert "pytest" in out
+    assert "Diff preview" not in out
+
+
+def test_diff_preview_truncates_huge_payload():
+    from aidir import agent
+    huge = "".join(f"line {i}\n" for i in range(1000))
+    preview = agent._diff_preview("write_file", {"path": "big.txt", "content": huge})
+    assert preview is not None
+    text, truncated = preview
+    assert truncated is True
+    assert "[... diff preview truncated ...]" in text
+    assert len(text.splitlines()) <= agent._DIFF_PREVIEW_MAX_LINES + 1
+    assert len(text) <= agent._DIFF_PREVIEW_MAX_CHARS + 80
+
+
+def test_diff_preview_ignores_malformed_or_non_text_payloads():
+    from aidir import agent
+    assert agent._diff_preview("mcp__fs__edit", {"diff": {"not": "text"}}) is None
+    assert agent._diff_preview("mcp__fs__edit", {"diff": "not a unified diff"}) is None
+    assert agent._diff_preview("write_file", {"path": "bin.dat", "content": "abc\x00def"}) is None
+
+
+def test_ask_approval_keeps_questionary_choices(monkeypatch):
+    from aidir import agent
+
+    class FakeSelect:
+        def __init__(self, choices):
+            self.choices = choices
+
+        def ask(self):
+            assert self.choices == ["yes", "no", "always allow this tool"]
+            return "always allow this tool"
+
+    fake_questionary = types.SimpleNamespace(
+        select=lambda _prompt, choices: FakeSelect(choices)
+    )
+    monkeypatch.setitem(sys.modules, "questionary", fake_questionary)
+    assert agent._ask_approval("write_file", {"path": "x", "content": "y"}, _console()) == "always allow this tool"
+
+
+def test_ask_approval_fallback_input_choices(monkeypatch):
+    from aidir import agent
+    monkeypatch.setitem(sys.modules, "questionary", None)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "a")
+    assert agent._ask_approval("run_command", {"command": "echo ok"}, _console()) == "always allow this tool"
