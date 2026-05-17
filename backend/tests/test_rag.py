@@ -111,7 +111,32 @@ def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     hits = rag.retrieve("tell me about the cat", k=2)
     assert hits[0]["title"] == "Cats"              # most similar first
     assert hits[0]["score"] >= hits[-1]["score"]
+    assert hits[0]["vector_score"] > 0
+    assert hits[0]["lexical_score"] > 0
     assert "source" in hits[0] and "text" in hits[0]   # citation info present
+
+
+def test_retrieve_uses_lexical_signal_for_rare_exact_terms(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("Architecture", "General architecture notes without the release code.", source="a")
+    rag.ingest("Launch brief", "The customer launch code is ZX-991-BETA.", source="launch.md")
+
+    hits = rag.retrieve("ZX-991-BETA", k=5)
+
+    assert [h["title"] for h in hits] == ["Launch brief"]
+    assert hits[0]["vector_score"] == 0
+    assert hits[0]["lexical_score"] > 0
+
+
+def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("General notes", "No named token here.", source="notes.md")
+    rag.ingest("Project Cobalt", "The launch details are internal.", source="cobalt-plan.md")
+
+    hits = rag.retrieve("cobalt", k=5)
+
+    assert [h["title"] for h in hits] == ["Project Cobalt"]
+    assert hits[0]["lexical_score"] > 0
 
 
 def test_retrieve_can_be_limited_to_tags(monkeypatch):

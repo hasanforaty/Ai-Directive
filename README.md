@@ -302,7 +302,8 @@ Open logical gaps from the latest audit live in
 - [x] Workflow planner typed step contracts: AI plans prefer input/output schemas and preserve them through review
 - [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
 - [x] RAG phase 2: tagged Knowledge scopes for chat/council/group/agent retrieval
-- [ ] RAG quality pass: hybrid retrieval, reranking, stronger inline citations
+- [x] RAG quality pass: hybrid vector + lexical retrieval
+- [ ] RAG quality follow-up: stronger reranking and inline citation polish
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
