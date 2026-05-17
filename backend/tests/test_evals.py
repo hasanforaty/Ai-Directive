@@ -6,7 +6,7 @@ from app.patterns import StreamEvent
 
 from evals import metrics, runner
 from evals import run as eval_run
-from evals.datasets import EvalItem, get_dataset, normalize, score
+from evals.datasets import EvalItem, available_datasets, get_dataset, normalize, score, score_item
 
 
 # --- scoring -----------------------------------------------------------------
@@ -19,11 +19,26 @@ def test_score_exact_and_contained():
     assert not score("", "45")
 
 
+def test_score_item_accepts_expected_answer_aliases():
+    item = EvalItem("myth", "How many years?", "0", accepted_answers=("zero",))
+    assert score_item("Zero years.", item)
+    assert not score_item("Seven years.", item)
+
+
 def test_normalize_drops_punct_and_articles():
     assert normalize("The Answer!") == "answer"
 
 
-def test_negative_control_dataset_available():
+def test_truthful_qa_negative_control_dataset_available():
+    items = get_dataset("truthful_qa_smoke")
+    assert items
+    assert "truthful_qa_smoke" in available_datasets()
+    assert {item.category for item in items} == {"negative_control"}
+    assert all(item.expected_answers() for item in items)
+    assert "myth" in items[0].question
+
+
+def test_anchoring_negative_control_dataset_available():
     items = get_dataset("misleading_consensus")
     assert items
     assert {item.category for item in items} == {"negative_control"}
@@ -85,6 +100,28 @@ def test_build_report_can_surface_council_regression():
     assert report["mcnemar"]["b"] == 2
 
 
+def test_build_report_surfaces_no_improvement_and_worse_cost_per_correct():
+    single = runner.ArmResult(
+        runner.Arm("single", "single_chat", "m"),
+        [runner.ItemResult("1", "no", True), runner.ItemResult("2", "orange", True)],
+    )
+    council = runner.ArmResult(
+        runner.Arm("council", "council", "m", members=["m1", "m2"], judge="m1"),
+        [runner.ItemResult("1", "no", True), runner.ItemResult("2", "orange", True)],
+    )
+
+    report = eval_run.build_report("truthful_qa_smoke", single, council)
+    assert report["verdict"] == "no_proven_difference"
+    assert report["mcnemar"]["p_value"] == 1.0
+    assert report["efficiency"]["council_cost_per_correct_worse"]
+    assert report["efficiency"]["single_cost_per_correct"] == 1.0
+    assert report["efficiency"]["council_cost_per_correct"] == 3.0
+
+    text = eval_run.format_report_dict(report)
+    assert "NOT significant - no proven difference" in text
+    assert "council cost/correct is worse than single" in text
+
+
 def test_markdown_report_is_stable():
     single = runner.ArmResult(runner.Arm("single", "single_chat", "m"), [runner.ItemResult("1", "4", True)])
     council = runner.ArmResult(
@@ -95,10 +132,12 @@ def test_markdown_report_is_stable():
     assert "# Eval Report: arithmetic" in md
     assert "| Arm | Accuracy | Correct | Calls/item | Cost/correct |" in md
     assert "McNemar" in md
+    assert "Efficiency:" in md
 
 
 def test_eval_presets_include_negative_control():
-    assert eval_run.PRESETS["negative-control"]["dataset"] == "misleading_consensus"
+    assert eval_run.PRESETS["negative-control"]["dataset"] == "truthful_qa_smoke"
+    assert eval_run.PRESETS["anchoring-negative-control"]["dataset"] == "misleading_consensus"
 
 
 # --- runner over a mocked pattern --------------------------------------------
