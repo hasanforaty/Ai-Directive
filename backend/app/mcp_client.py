@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
 from contextlib import asynccontextmanager
 from os.path import basename
@@ -32,6 +33,18 @@ MCP_TOOL_PREFIX = "mcp__"
 MCP_ENABLED_PREFIX = "mcp_enabled:"
 
 SERVER_STATUS: dict[str, dict] = {}
+
+_SHELL_COMMANDS = {"sh", "bash", "zsh", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"}
+_COMMAND_META_RE = re.compile(r"[|&;<>()`$\n\r]")
+_PIPE_TO_SHELL_RE = re.compile(
+    r"\b(curl|wget)\b(?=[^\n\r|;&]*https?://)[^\n\r|;&]*(\|\s*(?:sudo\s+)?(?:sh|bash|zsh|fish|cmd|powershell|pwsh)\b)",
+    re.IGNORECASE,
+)
+_SUSPICIOUS_ENV_KEY_RE = re.compile(r"(TOKEN|SECRET|PASSWORD|PASS|API[_-]?KEY|CREDENTIAL|AUTH)", re.IGNORECASE)
+
+
+class McpConfigError(ValueError):
+    """An MCP server config was rejected by the local safety scanner."""
 
 
 def _config_path() -> Path | None:
@@ -57,7 +70,7 @@ def load_configured_servers() -> dict[str, dict]:
     raw = data.get("servers") or data.get("mcpServers") or {}
     return {
         name: cfg for name, cfg in raw.items()
-        if isinstance(name, str) and isinstance(cfg, dict) and cfg.get("command")
+        if isinstance(name, str) and isinstance(cfg, dict)
     }
 
 
@@ -80,6 +93,7 @@ def _read_config_raw() -> dict:
 
 def add_server(name: str, cfg: dict) -> None:
     """Write a stdio server entry into the MCP config (create the file if needed)."""
+    validate_server_config(name, cfg)
     data = _read_config_raw()
     key = "servers" if "servers" in data and "mcpServers" not in data else "mcpServers"
     data.setdefault(key, {})[name] = cfg
@@ -151,6 +165,81 @@ def server_row(name: str, cfg: dict) -> dict:
         "tool_count": int(status.get("tool_count") or 0) if enabled else 0,
         "error": status.get("error") if enabled else None,
     }
+
+
+def _catalog_expected_args(entry: mcp_catalog.CatalogEntry) -> list[str]:
+    args = list(entry.args)
+    if entry.version and args:
+        args[-1] = f"{args[-1]}@{entry.version}"
+    return args
+
+
+def _is_catalog_reviewed(name: str, cfg: dict) -> bool:
+    marker = cfg.get(mcp_catalog.CATALOG_REVIEW_KEY)
+    if not isinstance(marker, dict) or marker.get("reviewed") is not True or marker.get("key") != name:
+        return False
+    entry = mcp_catalog.get(name)
+    if entry is None:
+        return False
+    return cfg.get("command") == entry.command and (cfg.get("args") or []) == _catalog_expected_args(entry)
+
+
+def _allowed_catalog_env_keys(name: str, cfg: dict) -> set[str]:
+    if not _is_catalog_reviewed(name, cfg):
+        return set()
+    entry = mcp_catalog.get(name)
+    allowed = set(entry.env if entry else [])
+    allowed.update(k for k in (cfg.get("env") or {}) if str(k).startswith("NPM_CONFIG_"))
+    return allowed
+
+
+def _command_basename(command: str) -> str:
+    return Path(command.strip().split()[0]).name.lower()
+
+
+def validate_server_config(name: str, cfg: dict) -> None:
+    """Reject risky local MCP stdio configs before they are written or started."""
+    issues: list[str] = []
+
+    if not isinstance(name, str) or not name.strip():
+        issues.append("server name is empty")
+    elif ".." in name or "/" in name or "\\" in name:
+        issues.append("server name must not contain path separators or '..'")
+
+    command = cfg.get("command") if isinstance(cfg, dict) else None
+    if not isinstance(command, str) or not command.strip():
+        issues.append("command is empty; set a direct executable such as 'uvx' or 'npx'")
+        command_text = ""
+    else:
+        command_text = command.strip()
+        if _COMMAND_META_RE.search(command_text):
+            issues.append("command contains shell metacharacters; put plain arguments in args instead")
+        if _command_basename(command_text) in _SHELL_COMMANDS and not _is_catalog_reviewed(name, cfg):
+            issues.append("shell interpreters are blocked for non-catalog MCP servers; use a direct executable")
+
+    args = cfg.get("args") or []
+    if not isinstance(args, list):
+        issues.append("args must be a JSON array of strings")
+        arg_texts: list[str] = []
+    else:
+        arg_texts = [str(a) for a in args]
+        combined = " ".join([command_text, *arg_texts])
+        if _PIPE_TO_SHELL_RE.search(combined):
+            issues.append("remote curl/wget pipe-to-shell launch pattern is blocked")
+
+    env = cfg.get("env") or {}
+    if not isinstance(env, dict):
+        issues.append("env must be a JSON object")
+    else:
+        allowed_catalog_env = _allowed_catalog_env_keys(name, cfg)
+        for key in env:
+            key_text = str(key)
+            if _SUSPICIOUS_ENV_KEY_RE.search(key_text) and key_text not in allowed_catalog_env:
+                issues.append(f"env key '{key_text}' looks like a secret; use a reviewed catalog entry or avoid passing host secrets")
+
+    if issues:
+        detail = "; ".join(dict.fromkeys(issues))
+        raise McpConfigError(f"MCP server '{name}' rejected by local config scan: {detail}")
 
 
 def list_server_rows() -> list[dict]:
@@ -259,6 +348,7 @@ async def sync() -> dict:
             SERVER_STATUS[name] = {"connected": False, "tool_count": 0, "error": None}
             continue
         try:
+            validate_server_config(name, cfg)
             mcp_tools = await _discover(cfg)
         except Exception as e:  # a broken server must never break startup
             log.warning("mcp: server '%s' failed to start / list tools: %s", name, e)

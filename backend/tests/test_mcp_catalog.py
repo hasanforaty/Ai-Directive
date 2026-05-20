@@ -8,7 +8,11 @@ from app import mcp_catalog, mcp_client
 def test_to_config_plain_entry():
     git = mcp_catalog.get("git")
     cfg = mcp_catalog.to_config(git)
-    assert cfg == {"command": "uvx", "args": ["mcp-server-git"]}
+    assert cfg == {
+        "command": "uvx",
+        "args": ["mcp-server-git"],
+        "_aidir_catalog_review": {"key": "git", "reviewed": True},
+    }
     assert "env" not in cfg
 
 
@@ -46,6 +50,7 @@ def test_add_then_remove_server_roundtrip(tmp_path, monkeypatch):
     assert "git" in mcp_client.load_configured_servers()          # discoverable now
     data = json.loads(cfg_path.read_text())
     assert data["mcpServers"]["git"]["command"] == "uvx"
+    assert data["mcpServers"]["git"]["_aidir_catalog_review"]["reviewed"] is True
 
     # a second add doesn't clobber the first
     mcp_client.add_server("time", mcp_catalog.to_config(mcp_catalog.get("time")))

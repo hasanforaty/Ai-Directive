@@ -128,6 +128,13 @@ servers and registers each tool as `mcp__<server>__<tool>` with `mutates=True`
 (so the approval gate covers them — an external tool's side effects are unknown).
 It tracks per-server status (`connected`, `tool_count`, `error`) for
 `GET /api/mcp/servers`; a disabled server stays disconnected with zero tools.
+Before an enabled server starts, `validate_server_config()` runs a deterministic
+local scan over the server name, command, args, and env. It rejects empty
+commands, path-traversal names, shell interpreters for non-catalog configs,
+shell metacharacters in the command string, remote `curl`/`wget | sh` launch
+patterns, malformed `args`/`env`, and suspicious secret-looking env keys unless
+they are explicitly required by a reviewed catalog entry. Rejections are surfaced
+as the server status `error`; startup/refresh continues for other servers.
 Each call opens a short-lived stdio session (`asyncio.run` inside the threaded
 sync `run`); the subprocess gets the MCP client's default environment plus only
 the server's declared safe `env` entries, never the app's full secrets
@@ -146,9 +153,11 @@ stdio entry (pinned `version`, required `env`, and `npx` cache env); `GET /api/m
 add/remove. `POST /api/mcp/install` requires explicit trust confirmation and
 writes catalog servers with `enabled:false`, so install itself never starts
 `npx`/`uvx`; the user must review the configured command and enable the server
-separately. SECURITY: MCP servers run **unsandboxed on the host** — the catalog is
-a seed (verify/pin against the official registry), and a future scan gate can add
-package verification before enabling.
+separately. Catalog configs include an explicit `_aidir_catalog_review` marker
+that the scanner accepts only when the server key and reviewed command/args still
+match the curated entry. SECURITY: MCP servers run **unsandboxed on the host** —
+the catalog is a seed (verify/pin against the official registry), and the scan
+gate is a local trust check, not a package audit.
 
 ## Sandbox (`sandbox.py`)
 `run_in_sandbox(mount, cmd, stdin?, timeout?, image?, network=False)` runs a
