@@ -14,16 +14,26 @@ import json
 import sqlite3
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 from . import usage
 from .config import DB_PATH
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+SCHEMA_VERSION = 1
+BACKUP_DIR_NAME = "backups"
+
+
+class DatabaseIntegrityError(RuntimeError):
+    """Raised when SQLite reports a corrupt or unreadable database."""
+
+
+class UnsupportedSchemaVersion(RuntimeError):
+    """Raised when the DB was created by newer code than this checkout."""
+
+
+def _configure_connection(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     # Concurrency hardening: several SSE patterns + the scheduler write at once.
     # WAL lets readers and a writer coexist; busy_timeout makes a contending
@@ -32,6 +42,35 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA synchronous = NORMAL")
+
+
+def _user_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _ensure_supported_version(conn: sqlite3.Connection) -> None:
+    version = _user_version(conn)
+    if version > SCHEMA_VERSION:
+        raise UnsupportedSchemaVersion(
+            f"SQLite schema version {version} is newer than this code supports "
+            f"({SCHEMA_VERSION}); refusing to open {DB_PATH}"
+        )
+
+
+def _connect(*, validate_version: bool = True,
+             configure_pragmas: bool = True) -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    if validate_version:
+        try:
+            _ensure_supported_version(conn)
+        except Exception:
+            conn.close()
+            raise
+    if configure_pragmas:
+        _configure_connection(conn)
     return conn
 
 
@@ -45,180 +84,242 @@ def _cursor() -> Iterator[sqlite3.Cursor]:
         conn.close()
 
 
-def init_db() -> None:
-    with _cursor() as cur:
-        cur.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS conversations (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
-                title           TEXT NOT NULL DEFAULT 'New chat',
-                model_id        TEXT,
-                kind            TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
-                summary         TEXT,           -- rolling summary of old turns
-                summary_through INTEGER DEFAULT 0,  -- last message id folded into summary
-                created_at      REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS messages (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
-                conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-                role            TEXT NOT NULL,
-                content         TEXT NOT NULL,
-                model_id        TEXT,
-                meta            TEXT,           -- JSON: council panel for council turns
-                created_at      REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS settings (
-                key   TEXT PRIMARY KEY,
-                value TEXT
-            );
-            CREATE TABLE IF NOT EXISTS provider_secrets (
-                provider   TEXT PRIMARY KEY,
-                env_name   TEXT NOT NULL,
-                ciphertext TEXT NOT NULL,
-                updated_at REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS provider_profiles (
-                provider     TEXT PRIMARY KEY,
-                label        TEXT NOT NULL,
-                profile_json TEXT NOT NULL,
-                created_at   REAL NOT NULL,
-                updated_at   REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS remote_nodes (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                slug             TEXT NOT NULL UNIQUE,
-                name             TEXT NOT NULL,
-                base_url         TEXT NOT NULL,
-                token_ciphertext TEXT NOT NULL,
-                enabled          INTEGER NOT NULL DEFAULT 1,
-                timeout_seconds  REAL NOT NULL DEFAULT 120,
-                max_request_bytes INTEGER NOT NULL DEFAULT 1048576,
-                last_status      TEXT,
-                last_error       TEXT,
-                last_checked_at  REAL,
-                last_latency_ms  INTEGER,
-                last_model_count INTEGER,
-                created_at       REAL NOT NULL,
-                updated_at       REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS remote_node_events (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                node_id     INTEGER REFERENCES remote_nodes(id) ON DELETE SET NULL,
-                node_slug   TEXT,
-                event       TEXT NOT NULL,
-                status      TEXT NOT NULL,
-                error       TEXT,
-                latency_ms  INTEGER,
-                model_count INTEGER,
-                created_at  REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS workflows (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                name        TEXT NOT NULL DEFAULT 'New workflow',
-                schedule    TEXT,            -- cron string, or NULL for manual-only
-                created_at  REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS workflow_steps (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                workflow_id   INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
-                position      INTEGER NOT NULL,
-                type          TEXT NOT NULL,   -- 'ai' | 'code' | 'tool'
-                label         TEXT,
-                config        TEXT,            -- JSON: ai={model_id,instruction} code={source} tool={tool,params}
-                input_schema  TEXT,            -- JSON schema documenting this step's expected input (or NULL)
-                output_schema TEXT             -- JSON schema for this step's output (or NULL)
-            );
-            CREATE TABLE IF NOT EXISTS workflow_runs (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                workflow_id  INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
-                status       TEXT NOT NULL,    -- 'running' | 'ok' | 'error'
-                log          TEXT,             -- JSON: per-step {label,type,input,output,error}
-                error        TEXT,
-                started_at   REAL NOT NULL,
-                finished_at  REAL
-            );
-            CREATE TABLE IF NOT EXISTS schemas (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                name       TEXT NOT NULL,
-                schema     TEXT NOT NULL,   -- JSON schema
-                created_at REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS agent_sessions (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                goal        TEXT NOT NULL,
-                model_id    TEXT NOT NULL,
-                mode        TEXT NOT NULL,    -- 'auto' | 'approve'
-                workspace   TEXT,             -- workspace dir (build/run sessions)
-                status      TEXT NOT NULL,    -- 'running'|'await_approval'|'ok'|'error'|'cancelled'
-                steps       TEXT,             -- JSON: [{thought,action,action_input,observation,...}]
-                answer      TEXT,             -- final answer when finished
-                error       TEXT,
-                started_at  REAL NOT NULL,
-                finished_at REAL
-            );
-            CREATE TABLE IF NOT EXISTS library (
-                name        TEXT PRIMARY KEY,
-                label       TEXT,
-                params      TEXT,
-                size_gb     REAL,
-                min_ram_gb  INTEGER,
-                family      TEXT,
-                tags        TEXT,           -- JSON array
-                description TEXT,
-                source      TEXT,           -- 'seed' | 'user'
-                created_at  REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS rag_documents (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                title       TEXT NOT NULL,
-                source      TEXT,           -- url / file path / 'text'
-                created_at  REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS rag_tags (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                name        TEXT NOT NULL UNIQUE,
-                created_at  REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS rag_document_tags (
-                doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
-                tag_id      INTEGER NOT NULL REFERENCES rag_tags(id) ON DELETE CASCADE,
-                PRIMARY KEY(doc_id, tag_id)
-            );
-            CREATE TABLE IF NOT EXISTS rag_chunks (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
-                ordinal     INTEGER NOT NULL,   -- chunk index within the document
-                text        TEXT NOT NULL,
-                embedding   TEXT NOT NULL,      -- JSON float array (cosine KNN in Python)
-                dims        INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
-            CREATE INDEX IF NOT EXISTS idx_rag_document_tags_tag ON rag_document_tags(tag_id);
-            """
+def _quick_check(conn: sqlite3.Connection) -> None:
+    try:
+        rows = conn.execute("PRAGMA quick_check").fetchall()
+    except sqlite3.DatabaseError as exc:
+        raise DatabaseIntegrityError(f"SQLite quick_check failed for {DB_PATH}: {exc}") from exc
+    problems = [str(row[0]) for row in rows if str(row[0]).lower() != "ok"]
+    if problems:
+        detail = "; ".join(problems[:3])
+        raise DatabaseIntegrityError(f"SQLite quick_check failed for {DB_PATH}: {detail}")
+
+
+def _backup_path(from_version: int, to_version: int) -> Path:
+    backup_dir = DB_PATH.parent / BACKUP_DIR_NAME
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    base = f"{DB_PATH.stem}.schema-v{from_version}-to-v{to_version}.{timestamp}.sqlite3"
+    candidate = backup_dir / base
+    if not candidate.exists():
+        return candidate
+    for i in range(1, 10_000):
+        candidate = backup_dir / (
+            f"{DB_PATH.stem}.schema-v{from_version}-to-v{to_version}."
+            f"{timestamp}-{i}.sqlite3"
         )
-        # Migrations: add newer columns to a pre-existing conversations table.
-        cols = [r[1] for r in cur.execute("PRAGMA table_info(conversations)").fetchall()]
-        if "kind" not in cols:
-            cur.execute("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
-        if "summary" not in cols:
-            cur.execute("ALTER TABLE conversations ADD COLUMN summary TEXT")
-        if "summary_through" not in cols:
-            cur.execute("ALTER TABLE conversations ADD COLUMN summary_through INTEGER DEFAULT 0")
-        mcols = [r[1] for r in cur.execute("PRAGMA table_info(messages)").fetchall()]
-        if "meta" not in mcols:
-            cur.execute("ALTER TABLE messages ADD COLUMN meta TEXT")
-        rncols = [r[1] for r in cur.execute("PRAGMA table_info(remote_nodes)").fetchall()]
-        if "timeout_seconds" not in rncols:
-            cur.execute("ALTER TABLE remote_nodes ADD COLUMN timeout_seconds REAL NOT NULL DEFAULT 120")
-        if "max_request_bytes" not in rncols:
-            cur.execute("ALTER TABLE remote_nodes ADD COLUMN max_request_bytes INTEGER NOT NULL DEFAULT 1048576")
-        if "last_latency_ms" not in rncols:
-            cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_latency_ms INTEGER")
-        if "last_model_count" not in rncols:
-            cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_model_count INTEGER")
-        wcols = [r[1] for r in cur.execute("PRAGMA table_info(workflow_steps)").fetchall()]
-        if "input_schema" not in wcols:
-            cur.execute("ALTER TABLE workflow_steps ADD COLUMN input_schema TEXT")
+        if not candidate.exists():
+            return candidate
+    raise RuntimeError(f"Could not find a free SQLite backup path under {backup_dir}")
+
+
+def _backup_before_upgrade(conn: sqlite3.Connection, from_version: int,
+                           to_version: int) -> Path:
+    target = _backup_path(from_version, to_version)
+    conn.execute("VACUUM INTO ?", (str(target),))
+    return target
+
+
+def init_db() -> None:
+    existed = DB_PATH.exists() and DB_PATH.stat().st_size > 0
+    conn = _connect(validate_version=False, configure_pragmas=False)
+    try:
+        if existed:
+            _quick_check(conn)
+        version = _user_version(conn)
+        if version > SCHEMA_VERSION:
+            raise UnsupportedSchemaVersion(
+                f"SQLite schema version {version} is newer than this code supports "
+                f"({SCHEMA_VERSION}); refusing to open {DB_PATH}"
+            )
+        if existed and version < SCHEMA_VERSION:
+            _backup_before_upgrade(conn, version, SCHEMA_VERSION)
+        _configure_connection(conn)
+        cur = conn.cursor()
+        _apply_schema(cur)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _apply_schema(cur: sqlite3.Cursor) -> None:
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS conversations (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            title           TEXT NOT NULL DEFAULT 'New chat',
+            model_id        TEXT,
+            kind            TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
+            summary         TEXT,           -- rolling summary of old turns
+            summary_through INTEGER DEFAULT 0,  -- last message id folded into summary
+            created_at      REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS messages (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            role            TEXT NOT NULL,
+            content         TEXT NOT NULL,
+            model_id        TEXT,
+            meta            TEXT,           -- JSON: council panel for council turns
+            created_at      REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+            key   TEXT PRIMARY KEY,
+            value TEXT
+        );
+        CREATE TABLE IF NOT EXISTS provider_secrets (
+            provider   TEXT PRIMARY KEY,
+            env_name   TEXT NOT NULL,
+            ciphertext TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_profiles (
+            provider     TEXT PRIMARY KEY,
+            label        TEXT NOT NULL,
+            profile_json TEXT NOT NULL,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remote_nodes (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug             TEXT NOT NULL UNIQUE,
+            name             TEXT NOT NULL,
+            base_url         TEXT NOT NULL,
+            token_ciphertext TEXT NOT NULL,
+            enabled          INTEGER NOT NULL DEFAULT 1,
+            timeout_seconds  REAL NOT NULL DEFAULT 120,
+            max_request_bytes INTEGER NOT NULL DEFAULT 1048576,
+            last_status      TEXT,
+            last_error       TEXT,
+            last_checked_at  REAL,
+            last_latency_ms  INTEGER,
+            last_model_count INTEGER,
+            created_at       REAL NOT NULL,
+            updated_at       REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remote_node_events (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            node_id     INTEGER REFERENCES remote_nodes(id) ON DELETE SET NULL,
+            node_slug   TEXT,
+            event       TEXT NOT NULL,
+            status      TEXT NOT NULL,
+            error       TEXT,
+            latency_ms  INTEGER,
+            model_count INTEGER,
+            created_at  REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS workflows (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL DEFAULT 'New workflow',
+            schedule    TEXT,            -- cron string, or NULL for manual-only
+            created_at  REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS workflow_steps (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            workflow_id   INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+            position      INTEGER NOT NULL,
+            type          TEXT NOT NULL,   -- 'ai' | 'code' | 'tool'
+            label         TEXT,
+            config        TEXT,            -- JSON: ai={model_id,instruction} code={source} tool={tool,params}
+            input_schema  TEXT,            -- JSON schema documenting this step's expected input (or NULL)
+            output_schema TEXT             -- JSON schema for this step's output (or NULL)
+        );
+        CREATE TABLE IF NOT EXISTS workflow_runs (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            workflow_id  INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+            status       TEXT NOT NULL,    -- 'running' | 'ok' | 'error'
+            log          TEXT,             -- JSON: per-step {label,type,input,output,error}
+            error        TEXT,
+            started_at   REAL NOT NULL,
+            finished_at  REAL
+        );
+        CREATE TABLE IF NOT EXISTS schemas (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL,
+            schema     TEXT NOT NULL,   -- JSON schema
+            created_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS agent_sessions (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            goal        TEXT NOT NULL,
+            model_id    TEXT NOT NULL,
+            mode        TEXT NOT NULL,    -- 'auto' | 'approve'
+            workspace   TEXT,             -- workspace dir (build/run sessions)
+            status      TEXT NOT NULL,    -- 'running'|'await_approval'|'ok'|'error'|'cancelled'
+            steps       TEXT,             -- JSON: [{thought,action,action_input,observation,...}]
+            answer      TEXT,             -- final answer when finished
+            error       TEXT,
+            started_at  REAL NOT NULL,
+            finished_at REAL
+        );
+        CREATE TABLE IF NOT EXISTS library (
+            name        TEXT PRIMARY KEY,
+            label       TEXT,
+            params      TEXT,
+            size_gb     REAL,
+            min_ram_gb  INTEGER,
+            family      TEXT,
+            tags        TEXT,           -- JSON array
+            description TEXT,
+            source      TEXT,           -- 'seed' | 'user'
+            created_at  REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rag_documents (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            title       TEXT NOT NULL,
+            source      TEXT,           -- url / file path / 'text'
+            created_at  REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rag_tags (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL UNIQUE,
+            created_at  REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rag_document_tags (
+            doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+            tag_id      INTEGER NOT NULL REFERENCES rag_tags(id) ON DELETE CASCADE,
+            PRIMARY KEY(doc_id, tag_id)
+        );
+        CREATE TABLE IF NOT EXISTS rag_chunks (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+            ordinal     INTEGER NOT NULL,   -- chunk index within the document
+            text        TEXT NOT NULL,
+            embedding   TEXT NOT NULL,      -- JSON float array (cosine KNN in Python)
+            dims        INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
+        CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
+        CREATE INDEX IF NOT EXISTS idx_rag_document_tags_tag ON rag_document_tags(tag_id);
+        """
+    )
+    # Migrations: add newer columns to a pre-existing conversations table.
+    cols = [r[1] for r in cur.execute("PRAGMA table_info(conversations)").fetchall()]
+    if "kind" not in cols:
+        cur.execute("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
+    if "summary" not in cols:
+        cur.execute("ALTER TABLE conversations ADD COLUMN summary TEXT")
+    if "summary_through" not in cols:
+        cur.execute("ALTER TABLE conversations ADD COLUMN summary_through INTEGER DEFAULT 0")
+    mcols = [r[1] for r in cur.execute("PRAGMA table_info(messages)").fetchall()]
+    if "meta" not in mcols:
+        cur.execute("ALTER TABLE messages ADD COLUMN meta TEXT")
+    rncols = [r[1] for r in cur.execute("PRAGMA table_info(remote_nodes)").fetchall()]
+    if "timeout_seconds" not in rncols:
+        cur.execute("ALTER TABLE remote_nodes ADD COLUMN timeout_seconds REAL NOT NULL DEFAULT 120")
+    if "max_request_bytes" not in rncols:
+        cur.execute("ALTER TABLE remote_nodes ADD COLUMN max_request_bytes INTEGER NOT NULL DEFAULT 1048576")
+    if "last_latency_ms" not in rncols:
+        cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_latency_ms INTEGER")
+    if "last_model_count" not in rncols:
+        cur.execute("ALTER TABLE remote_nodes ADD COLUMN last_model_count INTEGER")
+    wcols = [r[1] for r in cur.execute("PRAGMA table_info(workflow_steps)").fetchall()]
+    if "input_schema" not in wcols:
+        cur.execute("ALTER TABLE workflow_steps ADD COLUMN input_schema TEXT")
 
 
 # --- library (the editable model list) --------------------------------------

@@ -12,15 +12,28 @@ through `db.py` — a thin function-per-query layer, no ORM. `init_db()` runs ev
 startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns are
 stored as `TEXT` and (de)serialized in the helpers.
 
+`PRAGMA user_version` is the schema guard. This checkout supports schema version
+`1`; `init_db()` upgrades older DBs to that version and both startup and normal
+connections refuse a DB whose `user_version` is newer than the code supports.
+Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
+or unreadable DB fails clearly instead of being modified.
+
+Before upgrading an existing older DB, `init_db()` writes a SQLite-native backup
+with `VACUUM INTO` under `backend/app/data/backups/`. Backup names include the
+source/target schema versions and a timestamp; if that path already exists, a
+numeric suffix is added rather than overwriting it. Fresh DB creation does not
+create a backup.
+
 `_connect()` opens each connection with `foreign_keys=ON` and concurrency
 PRAGMAs — `journal_mode=WAL`, `busy_timeout=5000`, `synchronous=NORMAL` — so the
 several SSE patterns and the scheduler can read/write at once without hitting
 "database is locked". WAL adds `app.db-wal` / `app.db-shm` sidecar files next to
 the DB (both under the gitignored `data/` dir).
 
-> **Migrations:** there is no migration tool. New columns are added by editing
-> the `CREATE TABLE` and relying on fresh installs, or by a manual `ALTER`.
-> Adding a brand-new table is safe (the `IF NOT EXISTS` create picks it up).
+> **Migrations:** there is no external migration tool. Schema changes stay
+> explicit in `init_db()`: update the `CREATE TABLE`/index script for fresh DBs,
+> add any needed `ALTER` or backfill logic for existing DBs, then bump
+> `SCHEMA_VERSION` so older DBs are backed up and marked upgraded.
 
 ## Tables
 
@@ -40,6 +53,10 @@ with estimated input/output/total tokens, optional provider-reported exact token
 fields, `usage_source`, source-level usage slices, and duration for replayable
 cost visibility. Cascades on conversation delete; the API deletes now-unreferenced
 uploaded files separately.
+
+Indexed by `conversation_id` (`idx_messages_conversation_id`) because conversation
+loads, context building, attachment cleanup, and deletes all traverse messages by
+conversation.
 
 ### settings
 Key/value store. Notably `ollama_host` (UI-overridable Ollama URL) and
