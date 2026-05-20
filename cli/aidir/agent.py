@@ -18,7 +18,7 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.text import Text
 
-from . import backend
+from . import backend, session_index
 from .render import console as _console
 
 _POLL_SECONDS = 1.0
@@ -190,8 +190,49 @@ def run_agent(goal: str, session, console=None, team: bool = False) -> None:
         return
 
     sid = row["id"]
+    session_index.record_started(
+        int(sid), goal, mode=session.agent_mode, team=team,
+        workspace=body["workspace"], tools=session.tools, status=row.get("status"),
+    )
     console.print(f"[dim]{'team' if team else 'agent'} #{sid} · {session.model_id} · "
                   f"mode={session.agent_mode}{' · workspace' if body['workspace'] else ''}[/]")
+    _poll_agent(int(sid), row, console)
+
+
+def resume_agent(arg: str, console=None) -> bool:
+    """Resume/poll a locally indexed agent session without starting a new run."""
+    console = console or _console
+    arg = arg.strip()
+    if not arg:
+        console.print("[yellow]usage:[/] /resume <sid>")
+        return False
+    try:
+        sid = int(arg)
+    except ValueError:
+        console.print(f"[yellow]invalid session id:[/] {arg}")
+        return False
+
+    loaded = session_index.load()
+    if loaded.warning:
+        console.print(f"[yellow]{loaded.warning}[/]")
+    rec = next((r for r in loaded.records if r.sid == sid), None)
+    if rec is None:
+        console.print(f"[yellow]unknown session id {sid}[/]  [dim]run /sessions to see known runs[/]")
+        return False
+
+    try:
+        row = backend.get_agent(sid)
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
+        return False
+    session_index.update_status(sid, row.get("status"))
+    kind = "team" if rec.team else "agent"
+    console.print(f"[dim]resuming {kind} #{sid} · {rec.summary}[/]")
+    _poll_agent(sid, row, console)
+    return True
+
+
+def _poll_agent(sid: int, row: dict, console) -> None:
     shown: dict[int, set] = {}
     auto_approve: set[str] = set()
 
@@ -214,9 +255,11 @@ def run_agent(goal: str, session, console=None, team: bool = False) -> None:
                         backend.approve_agent(sid, False)
                         console.print("   [yellow]rejected[/]")
                 row = backend.get_agent(sid)
+                session_index.update_status(sid, row.get("status"))
                 continue
             time.sleep(_POLL_SECONDS)
             row = backend.get_agent(sid)
+            session_index.update_status(sid, row.get("status"))
     except KeyboardInterrupt:
         console.print("[yellow]— canceling —[/]")
         try:
@@ -224,11 +267,13 @@ def run_agent(goal: str, session, console=None, team: bool = False) -> None:
         except backend.BackendError:
             pass
         row = backend.get_agent(sid)
+        session_index.update_status(sid, row.get("status"))
     except backend.BackendError as exc:
         console.print(f"[red]{exc}[/]")
         return
 
     _render_new(row.get("steps") or [], shown, console)
+    session_index.update_status(sid, row.get("status"))
     _outcome(row, console)
 
 

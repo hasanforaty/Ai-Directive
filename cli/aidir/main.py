@@ -24,7 +24,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
-from . import backend
+from . import backend, commands
 
 API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
@@ -211,6 +211,21 @@ def models() -> None:
     for m in _get("/api/models")["models"]:
         flag = "[green]●[/]" if m.get("available") else "[dim]○[/]"
         console.print(f"  {flag} {m['id']}  [dim]({m['type']})[/]")
+
+
+@app.command()
+def sessions() -> None:
+    """List recent agent/team runs remembered by this machine."""
+    commands._list_sessions(console)
+
+
+@app.command()
+def resume(sid: int) -> None:
+    """Resume/poll a known agent/team run id without starting a new run."""
+    from . import agent
+
+    if not agent.resume_agent(str(sid), console):
+        raise typer.Exit(1)
 
 
 @app.command()

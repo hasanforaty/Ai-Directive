@@ -1,6 +1,7 @@
 """Pure-logic tests for the aidir CLI (no backend, no prompt-toolkit, no TTY)."""
 
 import io
+import json
 import sys
 import types
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from aidir import backend, commands
+from aidir import backend, commands, session_index
 
 
 def _console() -> Console:
@@ -91,6 +92,101 @@ def test_group_and_team_are_phase2_and_dont_switch():
 def test_unknown_command_continues():
     s = commands.Session(model_id="m")
     assert commands.handle_command("/bogus", s, _console()) is True
+
+
+# --- local agent session index ----------------------------------------------
+
+def test_session_index_path_env_override(monkeypatch, tmp_path: Path):
+    target = tmp_path / "custom-sessions.json"
+    monkeypatch.setenv(session_index.ENV_PATH, str(target))
+    assert session_index.index_path() == target
+
+
+def test_empty_session_list_command(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    console = _console()
+    commands._list_sessions(console)
+    assert "no agent sessions remembered yet" in console.file.getvalue()
+
+
+def test_recording_agent_run_sid(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    monkeypatch.setattr(agent.backend, "start_agent", lambda _body: {
+        "id": 42, "status": "done", "answer": "finished", "steps": [],
+    })
+    session = commands.Session(
+        model_id="m", agent_mode="approve", workspace=True, tools=["read_file", "write_file"]
+    )
+
+    agent.run_agent("build the small thing", session, _console())
+
+    loaded = session_index.load()
+    assert loaded.warning is None
+    assert [r.sid for r in loaded.records] == [42]
+    rec = loaded.records[0]
+    assert rec.summary == "build the small thing"
+    assert rec.mode == "approve"
+    assert rec.team is False
+    assert rec.workspace is True
+    assert rec.tools == ["read_file", "write_file"]
+    assert rec.status == "done"
+
+
+def test_resume_known_sid_polls_without_starting(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    session_index.record_started(
+        7, "resume me", mode="auto", team=True, workspace=True,
+        tools=["run_command"], status="running",
+    )
+    calls = []
+
+    def fake_get_agent(sid):
+        calls.append(sid)
+        return {"id": sid, "status": "done", "answer": "ok", "steps": []}
+
+    monkeypatch.setattr(agent.backend, "get_agent", fake_get_agent)
+    monkeypatch.setattr(agent.backend, "start_agent", lambda _body: pytest.fail("started a new run"))
+    console = _console()
+
+    assert agent.resume_agent("7", console) is True
+
+    assert calls == [7]
+    assert "resuming team #7" in console.file.getvalue()
+    assert session_index.get(7).status == "done"
+
+
+def test_resume_unknown_sid_errors_without_backend(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    monkeypatch.setattr(agent.backend, "get_agent", lambda _sid: pytest.fail("backend should not be called"))
+    console = _console()
+
+    assert agent.resume_agent("404", console) is False
+
+    assert "unknown session id 404" in console.file.getvalue()
+
+
+def test_corrupted_session_index_warns_and_recovers(monkeypatch, tmp_path: Path):
+    target = tmp_path / "sessions.json"
+    target.write_text("{not json")
+    monkeypatch.setenv(session_index.ENV_PATH, str(target))
+
+    loaded = session_index.load()
+    assert loaded.records == []
+    assert "unreadable" in loaded.warning
+
+    session_index.record_started(
+        9, "recover index", mode="approve", team=False, workspace=False,
+        tools=[], status="running",
+    )
+
+    raw = json.loads(target.read_text())
+    assert raw["sessions"][0]["sid"] == 9
 
 
 # --- repl completer (autocomplete menu) --------------------------------------
