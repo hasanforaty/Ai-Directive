@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from app.patterns import ChatRequest, get_pattern
 
-from .datasets import EvalItem, score
+from .datasets import EvalItem, score_item
 
 
 @dataclass
@@ -75,5 +75,5 @@ async def run_arm(arm: Arm, items: list[EvalItem]) -> ArmResult:
             answer = await _collect_answer(pattern.stream(req))
         except Exception as exc:                       # a model/network failure scores as wrong
             answer = f"[error: {exc}]"
-        results.append(ItemResult(item.id, answer, score(answer, item.answer)))
+        results.append(ItemResult(item.id, answer, score_item(answer, item)))
     return ArmResult(arm, results)

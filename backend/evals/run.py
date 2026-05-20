@@ -18,13 +18,14 @@ from pathlib import Path
 
 from app import db, registry
 
-from .datasets import get_dataset
+from .datasets import available_datasets, get_dataset
 from .metrics import accuracy, cost_per_correct, mcnemar
 from .runner import Arm, ArmResult, run_arm
 
 PRESETS: dict[str, dict] = {
     "local-smoke": {"dataset": "arithmetic", "limit": 5, "member_count": 2},
-    "negative-control": {"dataset": "misleading_consensus", "limit": None, "member_count": 2},
+    "negative-control": {"dataset": "truthful_qa_smoke", "limit": None, "member_count": 2},
+    "anchoring-negative-control": {"dataset": "misleading_consensus", "limit": None, "member_count": 2},
     "council-3": {"dataset": "arithmetic", "limit": None, "member_count": 3},
 }
 
@@ -60,17 +61,31 @@ def build_report(dataset: str, single: ArmResult, council: ArmResult) -> dict:
     single_summary = _arm_summary(single)
     council_summary = _arm_summary(council)
     mc = mcnemar(single.correct_flags, council.correct_flags)
+    single_cost = single_summary["cost_per_correct"]
+    council_cost = council_summary["cost_per_correct"]
+    cost_worsened = council_cost > single_cost
     verdict = "no_proven_difference"
     if council_summary["accuracy"] > single_summary["accuracy"] and mc.p_value < 0.05:
         verdict = "council_win"
     elif council_summary["accuracy"] < single_summary["accuracy"]:
         verdict = "council_regression"
+    cost_note = "council cost/correct matches single"
+    if cost_worsened:
+        cost_note = "council cost/correct is worse than single"
+    elif council_cost < single_cost:
+        cost_note = "council cost/correct is better than single"
     return {
         "dataset": dataset,
         "items": len(single.results),
-        "scoring": "normalized gold containment",
+        "scoring": "normalized expected-answer containment",
         "arms": {"single": single_summary, "council": council_summary},
         "mcnemar": {"b": mc.b, "c": mc.c, "p_value": mc.p_value, "note": mc.note},
+        "efficiency": {
+            "single_cost_per_correct": single_cost,
+            "council_cost_per_correct": council_cost,
+            "council_cost_per_correct_worse": cost_worsened,
+            "note": cost_note,
+        },
         "verdict": verdict,
     }
 
@@ -78,7 +93,7 @@ def build_report(dataset: str, single: ArmResult, council: ArmResult) -> dict:
 def format_report_dict(report: dict) -> str:
     single = report["arms"]["single"]
     council = report["arms"]["council"]
-    out = [f"\nEval: {report['dataset']}  ({report['items']} items, verifiable/exact-match)\n"]
+    out = [f"\nEval: {report['dataset']}  ({report['items']} items, verifiable/expected-answer)\n"]
     out.append(f"{'arm':<10} {'model(s)':<40} {'acc':>6} {'calls/item':>11} {'cost/correct':>13}")
     for arm in (single, council):
         models = arm["model_id"] if arm["pattern_id"] != "council" else f"{len(arm['members'])} + judge"
@@ -89,6 +104,13 @@ def format_report_dict(report: dict) -> str:
                f"p={mc['p_value']:.3f}")
     out.append(f"  -> {mc['note']}; "
                + ("significant at 0.05" if mc["p_value"] < 0.05 else "NOT significant - no proven difference"))
+    efficiency = report["efficiency"]
+    out.append(
+        "Cost/correct: "
+        f"{efficiency['note']} "
+        f"({efficiency['council_cost_per_correct']:.2f} vs "
+        f"{efficiency['single_cost_per_correct']:.2f})."
+    )
     out.append(f"\nVerdict: {report['verdict']}")
     out.append("\nNote: verifiable set only. Council costs more calls; only claim a win when it is "
                "BOTH more accurate AND the McNemar p is significant. Run the negative-control preset "
@@ -116,6 +138,9 @@ def format_markdown_report(report: dict) -> str:
         f"- Scoring: {report['scoring']}",
         f"- Verdict: `{report['verdict']}`",
         f"- McNemar: b={mc['b']}, c={mc['c']}, p={mc['p_value']:.3f}",
+        f"- Efficiency: {report['efficiency']['note']} "
+        f"({report['efficiency']['council_cost_per_correct']:.2f} vs "
+        f"{report['efficiency']['single_cost_per_correct']:.2f} cost/correct)",
         "",
         *rows,
         "",
@@ -147,7 +172,7 @@ def _split(csv: str | None) -> list[str]:
 async def _amain() -> None:
     ap = argparse.ArgumentParser(description="Compare single vs council on a verifiable dataset.")
     ap.add_argument("--preset", choices=sorted(PRESETS), help="repeatable eval setup")
-    ap.add_argument("--dataset", default="arithmetic")
+    ap.add_argument("--dataset", choices=available_datasets(), default="arithmetic")
     ap.add_argument("--single", help="single-arm model id (default: first local model)")
     ap.add_argument("--members", help="comma-separated council member model ids")
     ap.add_argument("--judge", help="council judge model id")
