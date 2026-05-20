@@ -40,7 +40,17 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   Rich syntax-highlighted diff preview when a mutating action supplies a unified
   diff/patch payload, and render a synthetic new-content diff for `write_file`.
   Malformed, non-text, or absent diff data falls back to the compact argument
-  summary. Used by `/agent` and `/team`.
+  summary. Used by `/agent` and `/team`; `resume_agent` polls a locally remembered
+  `sid` without starting a new backend run.
+- **`session_index.py`** — local JSON index for agent/team runs. It stores only
+  resumability metadata (`sid`, created/updated time, prompt summary, mode,
+  team/workspace/tools, and last known status); the backend remains the source of
+  truth for steps and answers. The path defaults to the platform user-data area
+  (`XDG_DATA_HOME/aidir/sessions.json`, macOS Application Support, Windows
+  `%APPDATA%`, or `~/.local/share/aidir`) and can be overridden with
+  `AIDIR_SESSION_INDEX` for tests or scripts. Writes use a lock file plus atomic
+  replace; missing and corrupted JSON indexes are handled as empty with a warning,
+  and the next successful write recreates valid JSON.
 - **`repl.py`** — the prompt-toolkit `PromptSession` loop + completer
   (`/commands` with `COMMAND_META` descriptions, model ids after `/model `,
   `@paths`). `complete_while_typing=True` pops the menu as you type (e.g. `/he`
@@ -51,6 +61,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 ## Commands (`cli/aidir/main.py`)
 - **`aidir`** (no args) / **`aidir chat`** — the interactive REPL.
 - **`aidir models`** — list available models (`GET /api/models`).
+- **`aidir sessions`** — list recent locally remembered agent/team run ids.
+- **`aidir resume <sid>`** — poll a known local run id via `GET /api/agent/{sid}`
+  without calling `POST /api/agent/run`.
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
@@ -81,12 +94,17 @@ Agent (Phase 2):
   because the agent is sandboxed).
 - `/workspace on|off` — give the agent a sandboxed build/run folder (write/run tools).
 - `/tools` — pick which tools the agent may use (builtin + MCP, from `GET /api/tools`).
+- `/sessions` — list recent agent/team runs remembered in the local JSON index.
+- `/resume <sid>` — resume/poll a known run id without starting a new backend run.
+  Unknown ids are rejected locally; backend-offline errors are shown without
+  modifying the saved run metadata.
 
 Session: `/status` (model · pattern · panel · agent config) · `/clear` · `/help` · `/quit`.
 
 ## Conventions
 The CLI must not reimplement orchestration — route everything through the backend
-(`/api/complete` for completions, `/api/models` for discovery). Add HTTP calls to
-`backend.py`, new slash commands to `commands.py` (+ `COMMANDS` for completion),
-and one-shot commands as Typer `@app.command()`s. Document new commands here.
+(`/api/complete` for completions, `/api/models` for discovery, `/api/agent/*` for
+agent runs). Add HTTP calls to `backend.py`, new slash commands to `commands.py`
+(+ `COMMANDS` for completion), one-shot commands as Typer `@app.command()`s, and
+local-only resumability metadata to `session_index.py`. Document new commands here.
 Tests: `cd cli && uv run pytest` (pure logic — no backend/TTY needed).
