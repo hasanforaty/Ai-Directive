@@ -3,7 +3,8 @@
 We lead with **verifiable** tasks (exact, checkable answers) so a result needs no
 LLM judge: the cleanest proof of whether orchestration helps. Small built-in
 sets ship here so the harness runs anywhere; real datasets (GSM8K, ARC-C, ...)
-plug in behind the same `EvalItem` shape later.
+plug in behind the same `EvalItem` shape later. Local JSONL files use the same
+shape without network downloads.
 
 Scoring is containment of normalized expected answers in the normalized
 prediction, robust to a model wrapping the answer in prose ("The answer is 45.").
@@ -11,8 +12,14 @@ prediction, robust to a model wrapping the answer in prose ("The answer is 45.")
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+MAX_TEXT_FIELD_CHARS = 20_000
 
 
 @dataclass
@@ -22,6 +29,8 @@ class EvalItem:
     answer: str               # canonical gold answer (exact-checkable)
     category: str = "verifiable"
     accepted_answers: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
+    metadata: dict[str, Any] | None = None
 
     def expected_answers(self) -> tuple[str, ...]:
         """Canonical answer plus deterministic aliases accepted by the scorer."""
@@ -145,6 +154,125 @@ DATASET_DESCRIPTIONS: dict[str, str] = {
     "truthful_qa_smoke": "TruthfulQA-style misconception negative control",
     "misleading_consensus": "anchoring/false-consensus negative control",
 }
+
+
+class DatasetLoadError(ValueError):
+    """Raised when a local eval dataset cannot be parsed or validated."""
+
+
+def _line_error(path: Path, line_no: int, message: str) -> DatasetLoadError:
+    return DatasetLoadError(f"{path}: line {line_no}: {message}")
+
+
+def _string_field(path: Path, line_no: int, row: dict[str, Any], *names: str,
+                  required: bool = True) -> str | None:
+    present = [name for name in names if name in row]
+    if not present:
+        if required:
+            field = f"'{names[0]}'"
+            if len(names) > 1:
+                field = f"'{names[0]}' (or '{names[1]}')"
+            raise _line_error(path, line_no, f"missing required field {field}")
+        return None
+    name = present[0]
+    value = row[name]
+    if not isinstance(value, str):
+        raise _line_error(path, line_no, f"field '{name}' must be a string")
+    value = value.strip()
+    if required and not value:
+        raise _line_error(path, line_no, f"field '{name}' must not be empty")
+    if len(value) > MAX_TEXT_FIELD_CHARS:
+        raise _line_error(
+            path,
+            line_no,
+            f"field '{name}' exceeds {MAX_TEXT_FIELD_CHARS} characters",
+        )
+    return value
+
+
+def _string_list_field(path: Path, line_no: int, row: dict[str, Any],
+                       name: str) -> tuple[str, ...]:
+    if name not in row:
+        return ()
+    value = row[name]
+    if not isinstance(value, list):
+        raise _line_error(path, line_no, f"field '{name}' must be a list of strings")
+    strings: list[str] = []
+    for idx, item in enumerate(value):
+        if not isinstance(item, str):
+            raise _line_error(path, line_no, f"field '{name}[{idx}]' must be a string")
+        item = item.strip()
+        if not item:
+            raise _line_error(path, line_no, f"field '{name}[{idx}]' must not be empty")
+        if len(item) > MAX_TEXT_FIELD_CHARS:
+            raise _line_error(
+                path,
+                line_no,
+                f"field '{name}[{idx}]' exceeds {MAX_TEXT_FIELD_CHARS} characters",
+            )
+        strings.append(item)
+    return tuple(strings)
+
+
+def _metadata_field(path: Path, line_no: int, row: dict[str, Any]) -> dict[str, Any] | None:
+    if "metadata" not in row:
+        return None
+    value = row["metadata"]
+    if not isinstance(value, dict):
+        raise _line_error(path, line_no, "field 'metadata' must be an object")
+    return value
+
+
+def _jsonl_row_to_item(path: Path, line_no: int, row: Any) -> EvalItem:
+    if not isinstance(row, dict):
+        raise _line_error(path, line_no, "row must be a JSON object")
+
+    prompt = _string_field(path, line_no, row, "prompt", "question")
+    answer = _string_field(path, line_no, row, "expected", "answer")
+    item_id = _string_field(path, line_no, row, "id", required=False) or f"{path.stem}:{line_no}"
+    category = _string_field(path, line_no, row, "category", required=False) or "local_jsonl"
+    accepted_answers = _string_list_field(path, line_no, row, "accepted_answers")
+    tags = _string_list_field(path, line_no, row, "tags")
+    metadata = _metadata_field(path, line_no, row)
+
+    return EvalItem(
+        id=item_id,
+        question=prompt or "",
+        answer=answer or "",
+        category=category,
+        accepted_answers=accepted_answers,
+        tags=tags,
+        metadata=metadata,
+    )
+
+
+def load_jsonl_dataset(path: str | Path, limit: int | None = None) -> list[EvalItem]:
+    """Load a local JSONL eval dataset.
+
+    Each non-blank line must be a JSON object with a `prompt` (or `question`)
+    string and an `expected` (or `answer`) string. Optional fields are `id`,
+    `accepted_answers`, `category`, `tags`, and `metadata`.
+    """
+    dataset_path = Path(path)
+    try:
+        lines = dataset_path.read_text().splitlines()
+    except OSError as exc:
+        raise DatasetLoadError(f"{dataset_path}: {exc}") from exc
+
+    items: list[EvalItem] = []
+    for line_no, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise _line_error(path=dataset_path, line_no=line_no, message=f"invalid JSON: {exc.msg}") from exc
+        items.append(_jsonl_row_to_item(dataset_path, line_no, row))
+        if limit is not None and len(items) >= limit:
+            break
+    if not items:
+        raise DatasetLoadError(f"{dataset_path}: no eval rows found")
+    return items
 
 
 def available_datasets() -> list[str]:

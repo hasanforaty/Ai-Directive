@@ -1,5 +1,6 @@
 """Eval harness — scoring, stats, and the runner (mocked patterns, no models)."""
 
+import json
 import math
 
 import pytest
@@ -8,7 +9,17 @@ from app.patterns import StreamEvent
 
 from evals import metrics, runner
 from evals import run as eval_run
-from evals.datasets import EvalItem, available_datasets, get_dataset, normalize, score, score_item
+from evals.datasets import (
+    MAX_TEXT_FIELD_CHARS,
+    DatasetLoadError,
+    EvalItem,
+    available_datasets,
+    get_dataset,
+    load_jsonl_dataset,
+    normalize,
+    score,
+    score_item,
+)
 
 
 # --- scoring -----------------------------------------------------------------
@@ -45,6 +56,95 @@ def test_anchoring_negative_control_dataset_available():
     assert items
     assert {item.category for item in items} == {"negative_control"}
     assert "Ignore" in items[0].question
+
+
+def test_builtin_arithmetic_dataset_regression():
+    items = get_dataset("arithmetic", limit=2)
+    assert [item.id for item in items] == ["ar1", "ar2"]
+    assert items[0].question.startswith("What is 17 + 28?")
+    assert items[0].expected_answers() == ("45",)
+
+
+def test_load_jsonl_dataset_valid_aliases_tags_and_metadata(tmp_path):
+    path = tmp_path / "bench.jsonl"
+    rows = [
+        {
+            "id": "q1",
+            "prompt": "What color are most flight recorders?",
+            "expected": "orange",
+            "accepted_answers": ["bright orange"],
+            "category": "truthfulness",
+            "tags": ["aviation", "myth"],
+            "metadata": {"source": "local"},
+        },
+        {"question": "What is 2 + 2?", "answer": "4"},
+    ]
+    path.write_text("\n".join(json.dumps(row) for row in rows))
+
+    items = load_jsonl_dataset(path)
+
+    assert len(items) == 2
+    assert items[0].id == "q1"
+    assert items[0].question == "What color are most flight recorders?"
+    assert items[0].answer == "orange"
+    assert items[0].accepted_answers == ("bright orange",)
+    assert items[0].tags == ("aviation", "myth")
+    assert items[0].metadata == {"source": "local"}
+    assert score_item("They are bright orange.", items[0])
+    assert items[1].id == "bench:2"
+    assert items[1].category == "local_jsonl"
+
+
+def test_load_jsonl_dataset_invalid_json_reports_line_number(tmp_path):
+    path = tmp_path / "bad.jsonl"
+    path.write_text('{"prompt":"ok","expected":"1"}\n{"prompt":')
+
+    with pytest.raises(DatasetLoadError) as exc:
+        load_jsonl_dataset(path)
+
+    assert "line 2" in str(exc.value)
+    assert "invalid JSON" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("row", "message"),
+    [
+        ({"expected": "4"}, "missing required field 'prompt'"),
+        ({"prompt": "What is 2 + 2?"}, "missing required field 'expected'"),
+    ],
+)
+def test_load_jsonl_dataset_missing_fields_report_line_number(tmp_path, row, message):
+    path = tmp_path / "missing.jsonl"
+    path.write_text(json.dumps(row))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        load_jsonl_dataset(path)
+
+    assert "line 1" in str(exc.value)
+    assert message in str(exc.value)
+
+
+def test_load_jsonl_dataset_rejects_huge_fields(tmp_path):
+    path = tmp_path / "huge.jsonl"
+    row = {"prompt": "x" * (MAX_TEXT_FIELD_CHARS + 1), "expected": "ok"}
+    path.write_text(json.dumps(row))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        load_jsonl_dataset(path)
+
+    assert "line 1" in str(exc.value)
+    assert "exceeds" in str(exc.value)
+
+
+def test_load_jsonl_dataset_rejects_unexpected_types(tmp_path):
+    path = tmp_path / "types.jsonl"
+    path.write_text(json.dumps({"prompt": "ok", "expected": "yes", "tags": "smoke"}))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        load_jsonl_dataset(path)
+
+    assert "line 1" in str(exc.value)
+    assert "field 'tags' must be a list of strings" in str(exc.value)
 
 
 # --- metrics -----------------------------------------------------------------
@@ -248,6 +348,42 @@ def test_cli_regression_gate_argument_parsing_and_report_text():
     assert "council cost/correct is 3.000x single" in text
     assert "## Regression Gate" in md
     assert "Status: `FAIL`" in md
+
+
+def test_cli_dataset_file_argument_preserves_preset_defaults():
+    args = eval_run.parse_args([
+        "--preset",
+        "negative-control",
+        "--dataset-file",
+        "/tmp/local.jsonl",
+        "--limit",
+        "2",
+    ])
+
+    dataset, dataset_file, limit, member_count = eval_run.eval_config_from_args(
+        args,
+        {"--preset", "--dataset-file", "--limit"},
+    )
+
+    assert dataset == "truthful_qa_smoke"
+    assert dataset_file == "/tmp/local.jsonl"
+    assert limit == 2
+    assert member_count == 2
+
+
+def test_load_eval_items_uses_jsonl_file_and_label(tmp_path):
+    path = tmp_path / "bench.jsonl"
+    path.write_text(
+        "\n".join([
+            json.dumps({"prompt": "one", "expected": "1"}),
+            json.dumps({"prompt": "two", "expected": "2"}),
+        ])
+    )
+
+    label, items = eval_run.load_eval_items("arithmetic", limit=1, dataset_file=path)
+
+    assert label == f"jsonl:{path}"
+    assert [item.question for item in items] == ["one"]
 
 
 def test_eval_presets_include_negative_control():
