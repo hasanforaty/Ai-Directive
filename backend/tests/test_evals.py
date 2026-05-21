@@ -2,6 +2,8 @@
 
 import math
 
+import pytest
+
 from app.patterns import StreamEvent
 
 from evals import metrics, runner
@@ -83,6 +85,15 @@ def test_calls_per_item():
 
 # --- stable reports ----------------------------------------------------------
 
+def _arm_result(name: str, pattern_id: str, flags: list[bool], calls_members: int = 0) -> runner.ArmResult:
+    members = [f"m{i}" for i in range(calls_members)]
+    arm = runner.Arm(name, pattern_id, "m", members=members, judge="m0" if members else "")
+    return runner.ArmResult(
+        arm,
+        [runner.ItemResult(str(i), "ok" if correct else "bad", correct) for i, correct in enumerate(flags)],
+    )
+
+
 def test_build_report_can_surface_council_regression():
     single = runner.ArmResult(
         runner.Arm("single", "single_chat", "m"),
@@ -133,6 +144,110 @@ def test_markdown_report_is_stable():
     assert "| Arm | Accuracy | Correct | Calls/item | Cost/correct |" in md
     assert "McNemar" in md
     assert "Efficiency:" in md
+
+
+def test_regression_gate_min_accuracy_passes_when_threshold_met():
+    report = eval_run.build_report(
+        "arithmetic",
+        _arm_result("single", "single_chat", [True, True, False]),
+        _arm_result("council", "council", [True, True, True], calls_members=2),
+        eval_run.GateConfig(min_accuracy={"council": 1.0}),
+    )
+
+    assert report["regression_gate"]["passed"]
+    eval_run.enforce_regression_gates(report)
+    assert "Regression gate: PASS" in eval_run.format_report_dict(report)
+
+
+def test_regression_gate_min_accuracy_fails_when_threshold_missed():
+    report = eval_run.build_report(
+        "arithmetic",
+        _arm_result("single", "single_chat", [True, True, True]),
+        _arm_result("council", "council", [True, False, True], calls_members=2),
+        eval_run.GateConfig(min_accuracy={"council": 0.90}),
+    )
+
+    assert not report["regression_gate"]["passed"]
+    with pytest.raises(eval_run.RegressionError) as exc:
+        eval_run.enforce_regression_gates(report)
+    assert "council accuracy" in str(exc.value)
+    assert "below minimum" in str(exc.value)
+
+
+def test_regression_gate_cost_per_correct_fails():
+    report = eval_run.build_report(
+        "arithmetic",
+        _arm_result("single", "single_chat", [True, True]),
+        _arm_result("council", "council", [True, True], calls_members=2),
+        eval_run.GateConfig(max_cost_per_correct={"council": 2.0}),
+    )
+
+    assert not report["regression_gate"]["passed"]
+    failure = report["regression_gate"]["failures"][0]
+    assert failure["metric"] == "cost_per_correct"
+    assert failure["actual"] == 3.0
+    assert "exceeds ceiling" in failure["message"]
+
+
+def test_regression_gate_relative_cost_fails_on_no_accuracy_gain_negative_control():
+    report = eval_run.build_report(
+        "truthful_qa_smoke",
+        _arm_result("single", "single_chat", [True, True]),
+        _arm_result("council", "council", [True, True], calls_members=2),
+        eval_run.GateConfig(max_relative_cost={"council": 1.0}),
+    )
+
+    assert not report["regression_gate"]["passed"]
+    failure = report["regression_gate"]["failures"][0]
+    assert failure["metric"] == "relative_cost"
+    assert failure["actual"] == 3.0
+    assert "no accuracy gain over baseline" in failure["message"]
+
+
+def test_build_report_default_has_no_regression_gate():
+    report = eval_run.build_report(
+        "arithmetic",
+        _arm_result("single", "single_chat", [True]),
+        _arm_result("council", "council", [True], calls_members=2),
+    )
+
+    assert "regression_gate" not in report
+
+
+def test_cli_regression_gate_argument_parsing_and_report_text():
+    args = eval_run.parse_args([
+        "--dataset",
+        "truthful_qa_smoke",
+        "--single",
+        "ollama/a",
+        "--members",
+        "ollama/a,ollama/b",
+        "--min-accuracy",
+        "council=0.8",
+        "--max-cost-per-correct",
+        "council=2.5",
+        "--max-relative-cost",
+        "council=1.1",
+    ])
+    config = eval_run.gate_config_from_args(args)
+
+    assert config.min_accuracy == {"council": 0.8}
+    assert config.max_cost_per_correct == {"council": 2.5}
+    assert config.max_relative_cost == {"council": 1.1}
+
+    report = eval_run.build_report(
+        "truthful_qa_smoke",
+        _arm_result("single", "single_chat", [True, True]),
+        _arm_result("council", "council", [True, True], calls_members=2),
+        config,
+    )
+    text = eval_run.format_report_dict(report)
+    md = eval_run.format_markdown_report(report)
+
+    assert "Regression gate: FAIL" in text
+    assert "council cost/correct is 3.000x single" in text
+    assert "## Regression Gate" in md
+    assert "Status: `FAIL`" in md
 
 
 def test_eval_presets_include_negative_control():
