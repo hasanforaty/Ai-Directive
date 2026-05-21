@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db, main, structured
+from app import config, db, main, structured, tools, web
 from app.patterns.agent import AgentPattern, run_and_collect
 from app.patterns.base import ChatRequest
 
@@ -72,6 +72,137 @@ async def test_agent_rejects_unknown_tool_and_continues(monkeypatch):
     obs = [e for e in events if e.data.get("phase") == "observation"]
     assert "error" in obs[0].data["result"]          # unknown tool surfaced as observation
     assert events[-1].type == "done"                  # loop recovered and finished
+
+
+def test_sensitive_read_tool_metadata_is_explicit():
+    assert tools.get("read_file").sensitive_read is True
+    assert "local file" in tools.get("read_file").sensitive_reason
+    assert tools.get("list_dir").sensitive_read is True
+    assert tools.get("rag_search").sensitive_read is True
+    assert tools.get("web_search").sensitive_read is False
+
+
+async def test_agent_allows_non_sensitive_tool_without_approval(monkeypatch):
+    monkeypatch.setattr(web, "search", lambda query, max_results: [
+        {"title": "Example", "url": "https://example.test", "snippet": query}
+    ])
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "search", "action": "web_search", "action_input": {"query": "news"}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy",
+                      options={"goal": "search", "tools": ["web_search"]})
+
+    events = await _collect(req)
+
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert obs[0].data["result"]["results"][0]["title"] == "Example"
+    assert not [e for e in events if e.data.get("phase") == "await_approval"]
+
+
+async def test_agent_blocks_sensitive_read_without_approval_or_allowlist(monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "read", "action": "read_file", "action_input": {"path": str(secret)}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy",
+                      options={"goal": "read", "tools": ["read_file"]})
+
+    events = await _collect(req)
+
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert "outside a narrowed safe context" in obs[0].data["result"]["error"]
+    assert "private" not in str(obs[0].data["result"])
+
+
+async def test_agent_allows_approved_sensitive_read(monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    approvals = []
+
+    async def approver(decision):
+        approvals.append(decision["action"])
+        return True
+
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "read", "action": "read_file", "action_input": {"path": str(secret)}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy", options={
+        "goal": "read", "tools": ["read_file"], "mode": "approve", "approver": approver,
+    })
+
+    events = await _collect(req)
+
+    waits = [e for e in events if e.data.get("phase") == "await_approval"]
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert waits[0].data["sensitive_read"] is True
+    assert approvals == ["read_file"]
+    assert obs[0].data["result"]["content"] == "private"
+
+
+async def test_agent_allows_sensitive_read_with_explicit_allowlist(monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "read", "action": "read_file", "action_input": {"path": str(secret)}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy", options={
+        "goal": "read", "tools": ["read_file"], "sensitive_tool_allowlist": ["read_file"],
+    })
+
+    events = await _collect(req)
+
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert obs[0].data["result"]["content"] == "private"
+    assert not [e for e in events if e.data.get("phase") == "await_approval"]
+
+
+async def test_agent_unknown_tool_fails_closed_before_tool_run(monkeypatch):
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("unknown tool should not run")
+
+    monkeypatch.setattr(tools, "run_tool", fail_if_called)
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "bad", "action": "not_a_tool", "action_input": {}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy",
+                      options={"goal": "x", "tools": ["web_search"]})
+
+    events = await _collect(req)
+
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert "unknown tool 'not_a_tool'" in obs[0].data["result"]["error"]
+    assert events[-1].type == "done"
+
+
+async def test_agent_mutating_approval_behavior_unchanged(monkeypatch, tmp_path):
+    approvals = []
+
+    async def approver(decision):
+        approvals.append(decision["action"])
+        return True
+
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "write", "action": "write_file", "action_input": {"path": "out.txt", "content": "hi"}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy", options={
+        "goal": "write", "tools": ["write_file"], "workspace": tmp_path,
+        "mode": "approve", "approver": approver,
+    })
+
+    events = await _collect(req)
+
+    waits = [e for e in events if e.data.get("phase") == "await_approval"]
+    assert approvals == ["write_file"]
+    assert waits[0].data["tool"] == "write_file"
+    assert "sensitive_read" not in waits[0].data
+    assert (tmp_path / "out.txt").read_text() == "hi"
 
 
 async def test_agent_use_skill_narrows_available_tools(monkeypatch, tmp_path):

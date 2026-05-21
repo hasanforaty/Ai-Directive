@@ -8,13 +8,14 @@ returns a JSON-serializable dict. The same registry powers two callers:
 
 Each tool carries the metadata the agent needs to *describe* itself to a model
 (description + input_schema) and to decide whether a call must be approved
-first (`mutates`). The input_schema doubles as validation for the agent's call.
+first (`mutates`, plus sensitive-read metadata). The input_schema doubles as
+validation for the agent's call.
 """
 
-import json
 import asyncio
+import json
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -34,6 +35,9 @@ class ToolContext:
     workspace: Path | None = None
 
 
+SafeReadContext = Callable[[dict, ToolContext], bool]
+
+
 @dataclass
 class Tool:
     name: str
@@ -42,6 +46,9 @@ class Tool:
     run: Callable             # (params: dict, ctx: ToolContext) -> dict
     mutates: bool = False     # write/exec tools — gated behind approval in Approve mode
     run_async: Callable[[dict, ToolContext], Awaitable[dict]] | None = None
+    sensitive_read: bool = False
+    sensitive_reason: str = "reads sensitive or broad local data"
+    safe_read_context: SafeReadContext | None = None
 
 
 REGISTRY: dict[str, Tool] = {}
@@ -76,6 +83,23 @@ def list_specs() -> list[dict]:
             "server": name.split("__")[1] if is_mcp else None,
         })
     return sorted(out, key=lambda s: (s["source"], s["name"]))
+
+
+def sensitive_read_issue(tool: Tool, params: dict, ctx: ToolContext) -> str | None:
+    """Return a deterministic block reason for an unsafe sensitive read.
+
+    Approval and explicit allowlists live in the agent loop; this helper only
+    decides whether the tool call is already constrained to a narrow context.
+    """
+    if not tool.sensitive_read:
+        return None
+    if tool.safe_read_context and tool.safe_read_context(params, ctx):
+        return None
+    return (
+        f"tool '{tool.name}' {tool.sensitive_reason} outside a narrowed safe context. "
+        "Run in approve mode and approve this step, add the tool to "
+        "sensitive_tool_allowlist, or constrain the request to a workspace/tag scope."
+    )
 
 
 # --- path safety ------------------------------------------------------------
@@ -142,6 +166,15 @@ def _resolve_in(workspace: Path | None, raw: str) -> Path:
     return candidate
 
 
+def _workspace_scoped(params: dict, ctx: ToolContext) -> bool:
+    return ctx.workspace is not None
+
+
+def _rag_tag_scoped(params: dict, ctx: ToolContext) -> bool:
+    tags = params.get("tags")
+    return isinstance(tags, list) and any(isinstance(tag, str) and tag.strip() for tag in tags)
+
+
 # --- built-in tools ---------------------------------------------------------
 
 def _read_file(params: dict, ctx: ToolContext) -> dict:
@@ -193,6 +226,9 @@ register(Tool(
         "required": ["path"],
     },
     run=_read_file,
+    sensitive_read=True,
+    sensitive_reason="can read local file contents",
+    safe_read_context=_workspace_scoped,
 ))
 
 register(Tool(
@@ -207,6 +243,9 @@ register(Tool(
         "required": ["path"],
     },
     run=_list_dir,
+    sensitive_read=True,
+    sensitive_reason="can enumerate broad local filesystem paths",
+    safe_read_context=_workspace_scoped,
 ))
 
 def _run_command(params: dict, ctx: ToolContext) -> dict:
@@ -333,6 +372,9 @@ register(Tool(
         "required": ["query"],
     },
     run=_rag_search,
+    sensitive_read=True,
+    sensitive_reason="can retrieve across the local Knowledge corpus",
+    safe_read_context=_rag_tag_scoped,
 ))
 
 

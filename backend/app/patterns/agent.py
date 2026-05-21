@@ -15,6 +15,7 @@ Run modes (via req.options):
   mode="auto"     run tools without asking (read-only tools, or sandboxed)
   mode="approve"  pause before every mutating tool call for user approval
   workspace=Path  confine file tools / route run_command through the sandbox
+  sensitive_tool_allowlist=list[str]  let specific sensitive reads run without approval
   approver=async fn(step_info)->bool  how to ask for approval (set by the API)
 """
 
@@ -162,6 +163,7 @@ class AgentPattern(base.Pattern):
         mode = opts.get("mode", "auto")
         workspace = opts.get("workspace")
         approver = opts.get("approver")
+        sensitive_tool_allowlist = set(opts.get("sensitive_tool_allowlist") or [])
         max_steps = int(opts.get("max_steps", MAX_STEPS))
         max_seconds = float(opts.get("max_seconds", MAX_SECONDS))
         depth = int(opts.get("depth", 0))
@@ -292,6 +294,23 @@ class AgentPattern(base.Pattern):
 
             ctx = tools.ToolContext(data=scratchpad[-1]["observation"] if scratchpad else None,
                                     workspace=workspace)
+            sensitive_issue = tools.sensitive_read_issue(tool, action_input, ctx)
+            if sensitive_issue and action not in sensitive_tool_allowlist:
+                if mode == "approve":
+                    yield StreamEvent("status", "agent", data={
+                        "phase": "await_approval", "step": step, "tool": action,
+                        "action_input": action_input, "sensitive_read": True,
+                        "reason": sensitive_issue,
+                    })
+                    ok = await approver(decision) if approver else False
+                    if ok:
+                        sensitive_issue = None
+                if sensitive_issue:
+                    obs = {"error": sensitive_issue}
+                    scratchpad.append({**decision, "observation": obs})
+                    yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
+                                                               "tool": action, "result": obs})
+                    continue
             try:
                 obs = await tools.run_tool(tool, action_input, ctx)
             except Exception as exc:

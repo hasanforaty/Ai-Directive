@@ -41,6 +41,7 @@ mutating tools.
 
 `req.options`: `goal`, `tools` (allowed names), `mode` (`auto`|`approve`),
 `workspace` (a `Path` or `None`), `approver` (async fn, set by the API),
+`sensitive_tool_allowlist` (internal exact-name allowlist for sensitive reads),
 `max_steps`, `max_seconds`.
 
 Persisted agent steps include estimated usage for each decision call
@@ -87,7 +88,7 @@ repositories and never executes repo code.
 One registry shared by the agent **and** the workflow `tool` step.
 ```python
 @dataclass
-class Tool: name; description; input_schema; run; mutates=False; run_async=None
+class Tool: name; description; input_schema; run; mutates=False; run_async=None; sensitive_read=False; safe_read_context=None
 @dataclass
 class ToolContext: data=None; workspace: Path|None=None
 ```
@@ -96,6 +97,17 @@ real async/cancellable I/O. Callers should use `tools.run_tool(...)` so async
 tools run directly and sync tools fall back to `asyncio.to_thread`.
 `input_schema` describes the tool to the model and validates the agent's call.
 `mutates=True` marks write/exec tools (gated by approve mode).
+`sensitive_read=True` marks tools that can expose sensitive or broad local data.
+The agent calls `sensitive_read_issue(tool, params, ctx)` before running those
+tools. A sensitive read is allowed automatically only when the tool declares a
+deterministic `safe_read_context` and the current call satisfies it, such as file
+tools confined to a workspace or `rag_search` restricted to explicit Knowledge
+tags. Outside that narrowed context, the call is fail-closed unless the run is
+in approve mode and the user approves the step, or the exact tool name appears
+in the internal `sensitive_tool_allowlist`. Approval uses the existing
+`await_approval` phase and includes `sensitive_read:true` plus a clear `reason`.
+This does not replace path confinement: `_resolve_in` still runs inside the tool
+and tool output remains untrusted model input.
 `_resolve_in(workspace, path)` enforces **mandatory**
 path confinement: with a workspace (agent build/run) the path must stay inside
 it; without one (workflow `tool` steps) the resolved path must land inside an
@@ -103,12 +115,13 @@ allowed root (`browse_roots()` + `/tmp`/tempdir + `WORKSPACES_DIR`) and must NOT
 touch the app's own tree (`BACKEND_DIR` — source/DB/.env/venv) or credential
 files (`.ssh`/`.aws`/`.env`/`*.pem`…). This closes a CWE-22 traversal where a
 workflow tool could read the DB or overwrite source (RCE under `--reload`).
-Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`,
-`list_dir`, `write_file` (mutates), `run_command` (mutates, sandbox-only),
+Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`
+(sensitive read), `list_dir` (sensitive read), `write_file` (mutates),
+`run_command` (mutates, sandbox-only),
 `web_search` + `web_fetch` (read-only network, via `web.py` — SSRF-guarded,
 size-capped, timeout'd; **not** in the default tool set, so an agent only gets
 web access when the user selects it). See [core.md](core.md) → `web.py`.
-`rag_search` (read-only retrieval over ingested documents, via `rag.py` —
+`rag_search` (sensitive read-only retrieval over ingested documents, via `rag.py` —
 returns hybrid-ranked passages with their source for citation, including
 `score`/`vector_score`/`lexical_score`, and accepts optional `tags` to limit
 retrieval to selected Knowledge scopes; also opt-in, not a default).
