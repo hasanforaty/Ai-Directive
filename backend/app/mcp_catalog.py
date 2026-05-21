@@ -20,6 +20,7 @@ from . import config
 
 
 NPM_CACHE_ENV = "NPM_CONFIG_CACHE"
+CATALOG_REVIEW_KEY = "_aidir_catalog_review"
 
 
 def default_npm_cache_dir() -> str:
@@ -108,7 +109,11 @@ def to_config(entry: CatalogEntry, env_values: dict | None = None, *, enabled: b
     args = list(entry.args)
     if entry.version and args:
         args[-1] = f"{args[-1]}@{entry.version}"   # pin the package spec
-    cfg: dict = {"command": entry.command, "args": args}
+    cfg: dict = {
+        "command": entry.command,
+        "args": args,
+        CATALOG_REVIEW_KEY: {"key": entry.key, "reviewed": True},
+    }
     if enabled is not None:
         cfg["enabled"] = enabled
     env: dict[str, str] = {}
