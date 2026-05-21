@@ -12,6 +12,7 @@ import type { ChatAttachment, Conversation, GroundingSource, Message, UsageTelem
 import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
+import { CitationSourcesProvider } from './Markdown'
 
 interface Props {
   conversation: Conversation | null
@@ -66,14 +67,25 @@ function AttachmentList({ attachments }: { attachments?: ChatAttachment[] }) {
 }
 
 // User text and error notices stay plain; assistant answers render as markdown.
-function renderBody(role: string, modelId: string | null | undefined, content: string, streamingLast: boolean, pending: boolean) {
+function renderBody(
+  role: string,
+  modelId: string | null | undefined,
+  content: string,
+  streamingLast: boolean,
+  pending: boolean,
+  sources?: GroundingSource[],
+) {
   if (!content) {
     if (pending) return <span className="text-muted-foreground">◌ thinking…</span>
     return streamingLast ? <span className="animate-pulse text-primary">▍</span> : null
   }
   if (role === 'user' || modelId === '__error__') return content
   // Long answers collapse once finished; the streaming one stays open.
-  return <Collapsible text={content} active={streamingLast} />
+  return (
+    <CitationSourcesProvider sources={sources}>
+      <Collapsible text={content} active={streamingLast} />
+    </CitationSourcesProvider>
+  )
 }
 
 type MessageItem =
@@ -239,7 +251,7 @@ function GroupRound({ messages, streaming }: { messages: { message: Message; ind
           {m.model_id && !isError ? m.model_id : 'assistant'}
         </div>
         <div className={cn('leading-relaxed', compact && 'text-sm')}>
-          {renderBody(m.role, m.model_id, m.content, active, Boolean(m.pending))}
+          {renderBody(m.role, m.model_id, m.content, active, Boolean(m.pending), m.sources)}
         </div>
         <SourcesStrip sources={m.sources} />
         <UsageStrip usage={m.usage} />
@@ -474,7 +486,7 @@ export function ChatView({
                     !isError && !isUser && 'border border-border bg-card',
                   )}
                 >
-                  <div>{renderBody(m.role, m.model_id, m.content, streaming && i === messages.length - 1, Boolean(m.pending))}</div>
+                  <div>{renderBody(m.role, m.model_id, m.content, streaming && i === messages.length - 1, Boolean(m.pending), m.sources)}</div>
                   <AttachmentList attachments={m.attachments} />
                 </div>
               )}
