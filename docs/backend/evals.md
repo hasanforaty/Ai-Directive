@@ -34,7 +34,12 @@ no existing module.
   gives repeatable defaults; `--json-out` and `--markdown-out` write stable
   reports. `db.init_db()` first so registry can read the Ollama host. Prints
   accuracy, call cost, cost-per-correct, the single→council McNemar test, an
-  efficiency note, and a verdict.
+  efficiency note, and a verdict. Optional regression-gate flags keep default
+  behavior unchanged unless supplied: `--min-accuracy ARM=FLOAT`,
+  `--max-cost-per-correct ARM=FLOAT`, and `--max-relative-cost ARM=FLOAT`
+  (`--relative-cost-baseline single` by default). When enabled, `run.py`
+  attaches a `regression_gate` block to JSON/Markdown reports and exits non-zero
+  via `RegressionError` if any configured gate fails.
 
 ## Principles (from Research R6)
 - **Verifiable-first**: exact-checkable answers → no LLM judge in the loop.
@@ -50,10 +55,17 @@ no existing module.
 - **Cost honesty**: reports include an `efficiency` block and printed note when
   council cost-per-correct is worse than single. A tied accuracy result with
   higher council cost remains `no_proven_difference`.
+- **Regression gates**: gate mode is hermetic and report-based, so unit tests do
+  not need live models. Accuracy gates fail when an arm is below its configured
+  threshold. Cost-per-correct gates fail when an arm exceeds a configured calls
+  per correct answer ceiling. Relative-cost gates compare an arm's
+  cost-per-correct multiplier against a baseline arm; this is the negative-control
+  efficiency check for "higher cost with no accuracy gain" when enabled.
 
 ## Tests
 `backend/tests/test_evals.py` — hermetic (mocked patterns, no models): scoring
 and answer aliases, datasets, McNemar exactness, cost proxy, structured reports,
-no-improvement/cost-worse reporting, and the runner over a fake pattern. Run
-with the normal `uv run pytest`. A live run
+no-improvement/cost-worse reporting, regression-gate pass/fail behavior,
+cost-per-correct and relative-cost failures, CLI flag parsing/report text, and
+the runner over a fake pattern. Run with the normal `uv run pytest`. A live run
 (`python -m evals.run --preset negative-control`) needs local Ollama.
