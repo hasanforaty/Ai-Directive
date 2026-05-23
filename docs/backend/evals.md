@@ -14,12 +14,12 @@ no existing module.
 
 ## Pieces
 - **`datasets.py`** — `EvalItem(id, question, answer, category,
-  accepted_answers)` + `score()`/`score_item()` (containment of normalized
-  expected answers in the prediction, so prose like "The answer is 45." still
-  matches) + built-in exact-checkable datasets: `arithmetic`, the
+  accepted_answers, tags, metadata)` + `score()`/`score_item()` (containment of
+  normalized expected answers in the prediction, so prose like "The answer is
+  45." still matches) + built-in exact-checkable datasets: `arithmetic`, the
   TruthfulQA-style negative-control smoke set `truthful_qa_smoke`, and the
-  anchoring negative-control `misleading_consensus`. Real datasets (GSM8K,
-  ARC-C…) plug in behind the same shape later.
+  anchoring negative-control `misleading_consensus`. `load_jsonl_dataset()` adds
+  local JSONL benchmark plugs behind the same shape with no network downloads.
 - **`runner.py`** — an `Arm` (name, pattern_id, model_id, members/judge) with
   `options()` and a `calls_per_item()` cost proxy (single=1; council=members+1).
   `run_arm(arm, items)` drives `get_pattern(...).stream(req)`, collects the final
@@ -30,6 +30,9 @@ no existing module.
 - **`run.py`** — entrypoint: `cd backend && uv run python -m evals.run`
   (auto-picks local chat models; `--single/--members/--judge/--dataset/--limit`
   to override). `--dataset` is constrained to built-in dataset names.
+  `--dataset-file path/to/file.jsonl` loads a local JSONL file instead while
+  preserving preset defaults for limit/member count and all regression-gate
+  flags.
   `--preset local-smoke|negative-control|anchoring-negative-control|council-3`
   gives repeatable defaults; `--json-out` and `--markdown-out` write stable
   reports. `db.init_db()` first so registry can read the Ollama host. Prints
@@ -40,6 +43,25 @@ no existing module.
   (`--relative-cost-baseline single` by default). When enabled, `run.py`
   attaches a `regression_gate` block to JSON/Markdown reports and exits non-zero
   via `RegressionError` if any configured gate fails.
+
+## Local JSONL schema
+Each non-blank line must be one JSON object. Required fields:
+- `prompt` (or `question`) — string prompt sent to the pattern.
+- `expected` (or `answer`) — canonical deterministic answer.
+
+Optional fields:
+- `id` — stable string id; defaults to `<filename-stem>:<line-number>`.
+- `accepted_answers` — list of accepted-answer aliases, scored
+  deterministically alongside `expected`.
+- `category` — string category; defaults to `local_jsonl`.
+- `tags` — list of string tags for later slicing/reporting.
+- `metadata` — object with dataset-specific provenance or benchmark fields.
+
+Validation is deliberately strict and local: no downloads, no external harness,
+and no dependency on `lm-evaluation-harness`. Errors include the file path and
+line number for invalid JSON, missing prompt/answer, wrong field types, and text
+fields over 20,000 characters. Blank lines are ignored; an empty file is an
+error.
 
 ## Principles (from Research R6)
 - **Verifiable-first**: exact-checkable answers → no LLM judge in the loop.
@@ -64,7 +86,8 @@ no existing module.
 
 ## Tests
 `backend/tests/test_evals.py` — hermetic (mocked patterns, no models): scoring
-and answer aliases, datasets, McNemar exactness, cost proxy, structured reports,
+and answer aliases, built-in datasets, local JSONL loading/validation, metadata
+and tags, McNemar exactness, cost proxy, structured reports,
 no-improvement/cost-worse reporting, regression-gate pass/fail behavior,
 cost-per-correct and relative-cost failures, CLI flag parsing/report text, and
 the runner over a fake pattern. Run with the normal `uv run pytest`. A live run

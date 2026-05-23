@@ -21,7 +21,7 @@ from typing import Sequence
 
 from app import db, registry
 
-from .datasets import available_datasets, get_dataset
+from .datasets import DatasetLoadError, EvalItem, available_datasets, get_dataset, load_jsonl_dataset
 from .metrics import accuracy, cost_per_correct, mcnemar
 from .runner import Arm, ArmResult, run_arm
 
@@ -343,14 +343,23 @@ def format_markdown_report(report: dict) -> str:
     return "\n".join(body)
 
 
+def load_eval_items(dataset: str, limit: int | None = None,
+                    dataset_file: str | Path | None = None) -> tuple[str, list[EvalItem]]:
+    if dataset_file:
+        label = f"jsonl:{dataset_file}"
+        return label, load_jsonl_dataset(dataset_file, limit)
+    return dataset, get_dataset(dataset, limit)
+
+
 async def run_comparison_report(dataset: str, single_model: str, members: list[str],
                                 judge: str, limit: int | None,
-                                gate_config: GateConfig | None = None) -> dict:
-    items = get_dataset(dataset, limit)
+                                gate_config: GateConfig | None = None,
+                                dataset_file: str | Path | None = None) -> dict:
+    dataset_label, items = load_eval_items(dataset, limit, dataset_file)
     single = await run_arm(Arm("single", "single_chat", single_model), items)
     council = await run_arm(
         Arm("council", "council", members[0], members=members, judge=judge), items)
-    return build_report(dataset, single, council, gate_config)
+    return build_report(dataset_label, single, council, gate_config)
 
 
 async def run_comparison(dataset: str, single_model: str, members: list[str],
@@ -382,6 +391,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Compare single vs council on a verifiable dataset.")
     ap.add_argument("--preset", choices=sorted(PRESETS), help="repeatable eval setup")
     ap.add_argument("--dataset", choices=available_datasets(), default="arithmetic")
+    ap.add_argument("--dataset-file", help="local JSONL dataset path (overrides --dataset/preset dataset)")
     ap.add_argument("--single", help="single-arm model id (default: first local model)")
     ap.add_argument("--members", help="comma-separated council member model ids")
     ap.add_argument("--judge", help="council judge model id")
@@ -434,12 +444,19 @@ def gate_config_from_args(args: argparse.Namespace) -> GateConfig:
     )
 
 
-async def _amain() -> None:
-    args = parse_args()
+def eval_config_from_args(args: argparse.Namespace, raw_args: set[str] | None = None
+                          ) -> tuple[str, str | None, int | None, int]:
+    raw = raw_args if raw_args is not None else _raw_args()
     preset = PRESETS.get(args.preset or "", {})
-    dataset = args.dataset if "--dataset" in _raw_args() else preset.get("dataset", args.dataset)
+    dataset = args.dataset if "--dataset" in raw else preset.get("dataset", args.dataset)
     limit = args.limit if args.limit is not None else preset.get("limit")
     member_count = args.member_count or preset.get("member_count") or 3
+    return dataset, args.dataset_file, limit, member_count
+
+
+async def _amain() -> None:
+    args = parse_args()
+    dataset, dataset_file, limit, member_count = eval_config_from_args(args)
     gate_config = gate_config_from_args(args)
 
     db.init_db()        # ensure the settings table exists (registry reads the Ollama host)
@@ -449,7 +466,18 @@ async def _amain() -> None:
     judge = args.judge or (members[0] if members else single)
     if not single or not members:
         raise SystemExit("No models available — install a local model or pass --single/--members.")
-    report = await run_comparison_report(dataset, single, members, judge, limit, gate_config)
+    try:
+        report = await run_comparison_report(
+            dataset,
+            single,
+            members,
+            judge,
+            limit,
+            gate_config,
+            dataset_file=dataset_file,
+        )
+    except DatasetLoadError as exc:
+        raise SystemExit(str(exc)) from exc
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(report, indent=2, sort_keys=True))
     if args.markdown_out:
