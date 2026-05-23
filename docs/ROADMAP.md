@@ -137,9 +137,9 @@ Already merged:
   exact project terms, IDs, and filenames can outrank semantically similar but
   textually irrelevant chunks.
 
-The only untracked project file currently expected in the main checkout is
-`DEBUG_ORCHESTRATOR_REPORT.md`, produced outside this lane. Do not stage it
-unless the user explicitly asks.
+The untracked report files currently expected in the main checkout are
+`DEBUG_ORCHESTRATOR_REPORT.md` and `STABILIZATION_REAL_USECASE_REPORT.md`,
+produced outside this lane. Do not stage them unless the user explicitly asks.
 
 ## Provider Namespace Policy
 
@@ -159,7 +159,106 @@ the same change.
 
 ## Recommended Order
 
-### 1. Advanced Chat Tools Contracts: Remaining Designs
+### 1. Stabilization Report Intake And Fix Queue
+
+Goal: consume external AI tester/debugger reports before expanding the product
+surface further.
+
+Scope:
+
+- Read `DEBUG_ORCHESTRATOR_REPORT.md` and
+  `STABILIZATION_REAL_USECASE_REPORT.md` when the user says they are ready.
+- Classify findings as functional bugs, UX gaps, provider/config failures,
+  missing automated tests, or future enhancements.
+- Convert validated findings into ordered fix phases with owners/worktrees.
+- Add or update automated tests for every fixed regression where practical.
+
+### 2. Second Mind Memory Design
+
+Goal: define durable, inspectable memory before implementation starts.
+
+Scope:
+
+- Split memory into app/user memory and project memory.
+- Store project memory in visible project-local files such as
+  `.aidir/memory/*.md`; keep SQLite/vector indexes as derived caches.
+- Define how Chat, Council, Group, Compare, Agent, Workflows, and CLI may recall
+  memory.
+- Treat recalled memory as untrusted context, never as instructions.
+- Define user controls for search, add, edit, pin, forget, disable, export, and
+  per-project opt-in.
+
+### 3. Second Mind Memory P1: Backend MVP
+
+Goal: create the storage and API foundation without silent prompt injection.
+
+Scope:
+
+- Add file-backed app/project memory stores plus derived SQLite metadata.
+- Add create/list/search/update/delete endpoints.
+- Add lightweight retrieval over memory title/body/tags/source/project.
+- Add tests for storage, project isolation, tag filtering, and deletion.
+- Do not automatically inject memory into model prompts in this phase.
+
+### 4. Second Mind Memory P2: Recall Integration
+
+Goal: make memory useful in real runs while keeping it visible and controllable.
+
+Scope:
+
+- Add memory recall to Chat, Council, Group, Compare, Agent, and CLI paths.
+- Show recalled memories as chips/source blocks, similar to Knowledge.
+- Add per-run memory toggles and tag/project scopes.
+- Ensure CLI detects project memory from the current working directory.
+- Keep memory disabled for a run when the user explicitly turns it off.
+
+### 5. Second Mind Memory P3: Inspector UI And CLI Commands
+
+Goal: let users understand and manage what the app remembers.
+
+Scope:
+
+- Add a Memory inspector page/panel with search, tags, backlinks/usages, edit,
+  pin, forget, and export.
+- Add CLI commands: `/memory`, `/memory search <query>`, `/memory add`,
+  `/memory off`, `/memory project on`, and `/memory forget <id>`.
+- Add clear indicators such as `Memory: project + app` or `Memory: off`.
+
+### 6. Second Mind Memory P4: Reviewed Auto-Extraction
+
+Goal: help users create memory without making hidden irreversible changes.
+
+Scope:
+
+- Use structured extraction to propose ADD/UPDATE/DELETE/NOOP memory changes
+  from completed conversations or agent runs.
+- Require review/undo for automatic memory changes.
+- De-duplicate and consolidate related memories.
+- Never store secrets, one-off task text, or transient provider errors by
+  default.
+
+### 7. Second Mind Memory P5: Eval And Safety Hardening
+
+Goal: prove memory improves useful recall without corrupting unrelated tasks.
+
+Scope:
+
+- Add memory-on/off eval fixtures for app and project memory.
+- Add prompt-injection tests where retrieved memory tries to override user or
+  system instructions.
+- Add audit logs for recalled memory ids without storing prompt bodies.
+- Add regression tests for forgetting and project isolation.
+
+### 8. RAG Quality Follow-Up
+
+Goal: improve citation precision beyond the first hybrid retrieval pass.
+
+Scope:
+
+- Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.
+- Stronger inline citation rendering, hovercards, and source-title polish.
+
+### 9. Advanced Chat Tools Contracts: Remaining Designs
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -169,16 +268,18 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 2. RAG Quality Follow-Up
+### 10. No-Docker / Desktop Launcher Follow-Up
 
-Goal: improve citation precision beyond the first hybrid retrieval pass.
+Goal: finish the first-run experience so users do not manually assemble local
+services.
 
 Scope:
 
-- Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.
-- Stronger inline citation rendering and source-title polish.
+- Keep SearXNG/Ollama/service health clear in Dev.
+- Keep first-run launch paths simple for non-developer installs.
+- Continue reducing required manual configuration.
 
-### 3. Faster Local Inference
+### 11. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -198,6 +299,7 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Advanced Chat Tools Contracts**,
-followed by the **RAG Quality Pass**. Use separate worktrees unless the user
-explicitly wants a grouped feature pass.
+The next recommended implementation phase is **Stabilization Report Intake And
+Fix Queue**, followed by **Second Mind Memory Design**. Do not start memory
+implementation until the external reports have been read and the memory design
+doc is agreed, unless the user explicitly asks for a narrower worktree.
