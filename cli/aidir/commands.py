@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import backend, session_index
+from . import approval_policy, backend, session_index
 
 # Chat patterns set by /single, /council, /group (applied to typed messages).
 _PATTERNS = {"/single": "single_chat", "/council": "council", "/group": "group_chat"}
@@ -19,7 +19,8 @@ _PATTERNS = {"/single": "single_chat", "/council": "council", "/group": "group_c
 COMMANDS = [
     "/help", "/model", "/models", "/single", "/council", "/group",
     "/agent", "/team", "/mode", "/workspace", "/tools",
-    "/panel", "/members", "/sessions", "/resume", "/status", "/clear", "/quit", "/exit",
+    "/panel", "/members", "/sessions", "/resume", "/approvals",
+    "/status", "/clear", "/quit", "/exit",
 ]
 
 # Short descriptions shown beside each command in the autocomplete menu.
@@ -39,6 +40,7 @@ COMMAND_META = {
     "/members": "choose council/group members (+ judge)",
     "/sessions": "list locally remembered agent/team runs",
     "/resume": "resume/poll a known agent/team run id",
+    "/approvals": "list or reset local approval policy",
     "/status": "show current model / pattern / agent config",
     "/clear": "forget the conversation so far",
     "/quit": "leave",
@@ -116,6 +118,8 @@ def handle_command(line: str, session: Session, console) -> bool:
         configure_panel(session, console)
     elif cmd == "/sessions":
         _list_sessions(console)
+    elif cmd == "/approvals":
+        _approval_policy(arg, console)
     elif cmd == "/status":
         _status(session, console)
     elif cmd == "/clear":
@@ -172,6 +176,7 @@ def _help(console) -> None:
         "  /tools               choose which tools the agent may use\n"
         "  /sessions            list recent agent/team runs remembered locally\n"
         "  /resume <sid>        poll a known run without starting a new one\n"
+        "  /approvals [reset]   list or clear the local approval policy\n"
         "[bold]Session[/]\n"
         "  /status   show config    ·   /clear   forget conversation\n"
         "  /help     this help      ·   /quit    leave\n"
@@ -205,6 +210,28 @@ def _list_sessions(console, limit: int = 12) -> None:
             f"mode={rec.mode} · workspace={'on' if rec.workspace else 'off'} · "
             f"tools={tools}[/]\n"
             f"     {rec.summary}"
+        )
+
+
+def _approval_policy(arg: str, console) -> None:
+    if arg == "reset":
+        approval_policy.reset()
+        console.print("[dim]approval policy reset[/]")
+        return
+    if arg:
+        console.print("[yellow]usage:[/] /approvals [reset]")
+        return
+    loaded = approval_policy.load()
+    if loaded.warning:
+        console.print(f"[yellow]{loaded.warning}[/]")
+    if not loaded.records:
+        console.print(f"[dim]no approval policy rules saved at {approval_policy.policy_path()}[/]")
+        return
+    console.print(f"[dim]approval policy: {approval_policy.policy_path()}[/]")
+    for rec in loaded.records:
+        console.print(
+            f"[bold]{rec.decision}[/]  {rec.action}  "
+            f"[dim]boundary={rec.boundary} · updated {rec.updated_at}[/]"
         )
 
 

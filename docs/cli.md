@@ -35,13 +35,25 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   prompt-toolkit so it's pure and unit-tested.
 - **`agent.py`** — runs an agent in the terminal: `POST /api/agent/run`, then
   polls `GET /api/agent/{sid}` and prints the growing `steps[]` append-only.
-  Pauses on `await_approval` to ask (yes / no / always-allow-this-tool) and
+  Pauses on `await_approval`, first consulting the local approval policy, then
+  asking (yes / no / always-allow-this-tool / always-deny-this-tool) and
   `POST …/approve`; Ctrl-C → `POST …/cancel`. Approval panels render a bounded
   Rich syntax-highlighted diff preview when a mutating action supplies a unified
   diff/patch payload, and render a synthetic new-content diff for `write_file`.
   Malformed, non-text, or absent diff data falls back to the compact argument
   summary. Used by `/agent` and `/team`; `resume_agent` polls a locally remembered
   `sid` without starting a new backend run.
+- **`approval_policy.py`** — small local JSON allow/ask/deny policy for repeated
+  CLI approval prompts. Rules are keyed by action/tool name plus whether the CLI
+  knows the run is workspace-scoped. Missing or corrupted files default to ask
+  with a warning; writes use a lock file plus atomic replace. The path defaults
+  to the platform config area (`XDG_CONFIG_HOME/aidir/approval-policy.json`,
+  macOS Application Support, Windows `%APPDATA%`, or `~/.config/aidir`) and can
+  be overridden with `AIDIR_APPROVAL_POLICY` for tests or scripts. Persisted
+  allow is intentionally conservative: only known workspace-scoped built-in
+  actions such as `write_file` and `run_command` can be auto-approved, and the
+  CLI has a non-bypassable local deny check for obvious boundary-crossing writes
+  and dangerous command strings.
 - **`session_index.py`** — local JSON index for agent/team runs. It stores only
   resumability metadata (`sid`, created/updated time, prompt summary, mode,
   team/workspace/tools, and last known status); the backend remains the source of
@@ -64,6 +76,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir sessions`** — list recent locally remembered agent/team run ids.
 - **`aidir resume <sid>`** — poll a known local run id via `GET /api/agent/{sid}`
   without calling `POST /api/agent/run`.
+- **`aidir approvals`** — list local approval policy rules.
+- **`aidir approvals --reset`** — clear the local approval policy.
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
@@ -89,15 +103,20 @@ Agent (Phase 2):
   as `▸ n action(args) — status` with thought/observation; sub-agents render inline.
 - `/team <goal>` — run the planner→coder→reviewer team (forces a workspace).
 - `/mode auto|approve` — `approve` pauses before each mutating tool (yes / no /
-  always-allow-this-tool); when diff-like payloads are present, the approval prompt
-  includes a capped syntax-highlighted diff preview. `auto` runs free (safe
-  because the agent is sandboxed).
+  always-allow-this-tool / always-deny-this-tool); when diff-like payloads are
+  present, the approval prompt includes a capped syntax-highlighted diff preview.
+  `always allow` persists an allow rule only when the action is safe to
+  auto-approve under the known workspace boundary; `always deny` persists a deny
+  rule for the same action/boundary. `auto` runs free (safe because the agent is
+  sandboxed).
 - `/workspace on|off` — give the agent a sandboxed build/run folder (write/run tools).
 - `/tools` — pick which tools the agent may use (builtin + MCP, from `GET /api/tools`).
 - `/sessions` — list recent agent/team runs remembered in the local JSON index.
 - `/resume <sid>` — resume/poll a known run id without starting a new backend run.
   Unknown ids are rejected locally; backend-offline errors are shown without
   modifying the saved run metadata.
+- `/approvals` / `/approvals reset` — inspect or clear the local approval policy
+  without contacting the backend.
 
 Session: `/status` (model · pattern · panel · agent config) · `/clear` · `/help` · `/quit`.
 

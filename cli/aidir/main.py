@@ -24,7 +24,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
-from . import backend, commands
+from . import approval_policy, backend, commands
 
 API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
@@ -226,6 +226,18 @@ def resume(sid: int) -> None:
 
     if not agent.resume_agent(str(sid), console):
         raise typer.Exit(1)
+
+
+@app.command()
+def approvals(
+    reset: bool = typer.Option(False, "--reset", help="Clear the local approval policy."),
+) -> None:
+    """List or reset local agent approval policy rules."""
+    if reset:
+        approval_policy.reset()
+        console.print("[dim]approval policy reset[/]")
+        return
+    commands._approval_policy("", console)
 
 
 @app.command()

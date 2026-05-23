@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from aidir import backend, commands, session_index
+from aidir import approval_policy, backend, commands, session_index
 
 
 def _console() -> Console:
@@ -189,6 +189,147 @@ def test_corrupted_session_index_warns_and_recovers(monkeypatch, tmp_path: Path)
     assert raw["sessions"][0]["sid"] == 9
 
 
+# --- local approval policy ---------------------------------------------------
+
+def test_approval_policy_path_env_override(monkeypatch, tmp_path: Path):
+    target = tmp_path / "approval-policy.json"
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(target))
+    assert approval_policy.policy_path() == target
+
+
+def test_approval_policy_default_ask_for_missing_file(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    ev = approval_policy.evaluate(
+        "write_file", {"path": "app.py", "content": "ok"}, workspace=True)
+    assert ev.decision == "ask"
+    assert ev.persistable is True
+
+
+def test_approval_policy_corrupted_file_warns_and_recovers(monkeypatch, tmp_path: Path):
+    target = tmp_path / "approval-policy.json"
+    target.write_text("{not json")
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(target))
+
+    ev = approval_policy.evaluate(
+        "write_file", {"path": "app.py", "content": "ok"}, workspace=True)
+    assert ev.decision == "ask"
+    assert "unreadable" in ev.warning
+
+    warning = approval_policy.set_decision(
+        "write_file", workspace=True, decision="deny", args={"path": "app.py"})
+    assert warning is None
+    raw = json.loads(target.read_text())
+    assert raw["rules"][0]["decision"] == "deny"
+
+
+def test_approval_policy_unknown_action_fail_safe(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    ev = approval_policy.evaluate("mystery_tool", {"huge": "x" * 100_000}, workspace=True)
+    assert ev.decision == "ask"
+    assert ev.persistable is False
+    warning = approval_policy.set_decision(
+        "mystery_tool", workspace=True, decision="allow", args={"huge": "x" * 100_000})
+    assert "not safe to auto-approve" in warning
+
+
+def test_approval_policy_non_bypassable_dangerous_command(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    ev = approval_policy.evaluate("run_command", {"command": "rm -rf /"}, workspace=True)
+    assert ev.decision == "deny"
+    assert ev.forced is True
+    warning = approval_policy.set_decision(
+        "run_command", workspace=True, decision="allow", args={"command": "rm -rf /"})
+    assert "was not saved" in warning
+
+
+def test_approval_policy_list_and_reset_command(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    approval_policy.set_decision(
+        "write_file", workspace=True, decision="deny", args={"path": "app.py"})
+    console = _console()
+
+    commands._approval_policy("", console)
+    assert "deny" in console.file.getvalue()
+    assert "write_file" in console.file.getvalue()
+
+    commands._approval_policy("reset", console)
+    assert approval_policy.load().records == []
+
+
+def test_poll_persists_allow_from_always(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    row = {
+        "id": 1,
+        "status": "await_approval",
+        "steps": [{
+            "step": 1, "action": "write_file", "action_input": {"path": "app.py", "content": "x"},
+            "status": "await_approval",
+        }],
+    }
+    approvals = []
+    monkeypatch.setattr(agent, "_ask_approval", lambda _action, _args, _console: "always allow this tool")
+    monkeypatch.setattr(agent.backend, "approve_agent", lambda _sid, approved: approvals.append(approved))
+    monkeypatch.setattr(agent.backend, "get_agent", lambda _sid: {
+        "id": 1, "status": "done", "answer": "ok", "steps": row["steps"],
+    })
+    monkeypatch.setattr(agent.session_index, "update_status", lambda _sid, _status: None)
+
+    agent._poll_agent(1, row, _console(), workspace=True)
+
+    assert approvals == [True]
+    ev = approval_policy.evaluate(
+        "write_file", {"path": "app.py", "content": "x"}, workspace=True)
+    assert ev.decision == "allow"
+
+
+def test_poll_honors_persisted_allow_without_prompt(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    approval_policy.set_decision(
+        "write_file", workspace=True, decision="allow", args={"path": "app.py", "content": "x"})
+    row = {
+        "id": 1, "status": "await_approval",
+        "steps": [{"step": 1, "action": "write_file", "action_input": {"path": "app.py"}, "status": "await_approval"}],
+    }
+    approvals = []
+    monkeypatch.setattr(agent, "_ask_approval", lambda *_args: pytest.fail("prompted despite allow policy"))
+    monkeypatch.setattr(agent.backend, "approve_agent", lambda _sid, approved: approvals.append(approved))
+    monkeypatch.setattr(agent.backend, "get_agent", lambda _sid: {
+        "id": 1, "status": "done", "answer": "ok", "steps": row["steps"],
+    })
+    monkeypatch.setattr(agent.session_index, "update_status", lambda _sid, _status: None)
+
+    agent._poll_agent(1, row, _console(), workspace=True)
+
+    assert approvals == [True]
+
+
+def test_poll_honors_persisted_deny_without_prompt(monkeypatch, tmp_path: Path):
+    from aidir import agent
+
+    monkeypatch.setenv(approval_policy.ENV_PATH, str(tmp_path / "approval-policy.json"))
+    approval_policy.set_decision(
+        "write_file", workspace=True, decision="deny", args={"path": "app.py"})
+    row = {
+        "id": 1, "status": "await_approval",
+        "steps": [{"step": 1, "action": "write_file", "action_input": {"path": "app.py"}, "status": "await_approval"}],
+    }
+    approvals = []
+    monkeypatch.setattr(agent, "_ask_approval", lambda *_args: pytest.fail("prompted despite deny policy"))
+    monkeypatch.setattr(agent.backend, "approve_agent", lambda _sid, approved: approvals.append(approved))
+    monkeypatch.setattr(agent.backend, "get_agent", lambda _sid: {
+        "id": 1, "status": "done", "answer": "ok", "steps": row["steps"],
+    })
+    monkeypatch.setattr(agent.session_index, "update_status", lambda _sid, _status: None)
+
+    agent._poll_agent(1, row, _console(), workspace=True)
+
+    assert approvals == [False]
+
+
 # --- repl completer (autocomplete menu) --------------------------------------
 
 def test_completer_suggests_commands_with_meta():
@@ -313,7 +454,7 @@ def test_ask_approval_keeps_questionary_choices(monkeypatch):
             self.choices = choices
 
         def ask(self):
-            assert self.choices == ["yes", "no", "always allow this tool"]
+            assert self.choices == ["yes", "no", "always allow this tool", "always deny this tool"]
             return "always allow this tool"
 
     fake_questionary = types.SimpleNamespace(
@@ -328,3 +469,10 @@ def test_ask_approval_fallback_input_choices(monkeypatch):
     monkeypatch.setitem(sys.modules, "questionary", None)
     monkeypatch.setattr("builtins.input", lambda _prompt: "a")
     assert agent._ask_approval("run_command", {"command": "echo ok"}, _console()) == "always allow this tool"
+
+
+def test_ask_approval_fallback_input_deny(monkeypatch):
+    from aidir import agent
+    monkeypatch.setitem(sys.modules, "questionary", None)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "d")
+    assert agent._ask_approval("run_command", {"command": "echo ok"}, _console()) == "always deny this tool"
