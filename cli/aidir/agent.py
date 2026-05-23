@@ -18,7 +18,7 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.text import Text
 
-from . import backend, session_index
+from . import approval_policy, backend, session_index
 from .render import console as _console
 
 _POLL_SECONDS = 1.0
@@ -163,11 +163,16 @@ def _ask_approval(action: str, args, console) -> str:
     try:
         import questionary
         choice = questionary.select(
-            "", choices=["yes", "no", "always allow this tool"]).ask()
+            "", choices=["yes", "no", "always allow this tool", "always deny this tool"]).ask()
         return choice or "no"
     except Exception:
-        raw = (input("  [y]es / [n]o / [a]lways: ").strip().lower() or "n")
-        return {"y": "yes", "a": "always allow this tool", "n": "no"}.get(raw, "no")
+        raw = (input("  [y]es / [n]o / [a]lways / always [d]eny: ").strip().lower() or "n")
+        return {
+            "y": "yes",
+            "a": "always allow this tool",
+            "n": "no",
+            "d": "always deny this tool",
+        }.get(raw, "no")
 
 
 def run_agent(goal: str, session, console=None, team: bool = False) -> None:
@@ -196,7 +201,7 @@ def run_agent(goal: str, session, console=None, team: bool = False) -> None:
     )
     console.print(f"[dim]{'team' if team else 'agent'} #{sid} · {session.model_id} · "
                   f"mode={session.agent_mode}{' · workspace' if body['workspace'] else ''}[/]")
-    _poll_agent(int(sid), row, console)
+    _poll_agent(int(sid), row, console, workspace=bool(body["workspace"]))
 
 
 def resume_agent(arg: str, console=None) -> bool:
@@ -228,13 +233,12 @@ def resume_agent(arg: str, console=None) -> bool:
     session_index.update_status(sid, row.get("status"))
     kind = "team" if rec.team else "agent"
     console.print(f"[dim]resuming {kind} #{sid} · {rec.summary}[/]")
-    _poll_agent(sid, row, console)
+    _poll_agent(sid, row, console, workspace=rec.workspace)
     return True
 
 
-def _poll_agent(sid: int, row: dict, console) -> None:
+def _poll_agent(sid: int, row: dict, console, *, workspace: bool | None = None) -> None:
     shown: dict[int, set] = {}
-    auto_approve: set[str] = set()
 
     try:
         while row.get("status") in ("running", "await_approval"):
@@ -242,13 +246,31 @@ def _poll_agent(sid: int, row: dict, console) -> None:
             if row.get("status") == "await_approval":
                 pending = (row.get("steps") or [{}])[-1]
                 action, args = pending.get("action"), pending.get("action_input")
-                if action in auto_approve:
+                policy = approval_policy.evaluate(action, args, workspace=workspace)
+                if policy.warning:
+                    console.print(f"[yellow]{policy.warning}[/]")
+                if policy.decision == "allow":
+                    console.print(f"   [dim]approved by local policy: {action} ({policy.record.boundary if policy.record else 'current boundary'})[/]")
                     backend.approve_agent(sid, True)
+                elif policy.decision == "deny":
+                    reason = f" ({policy.reason})" if policy.reason else ""
+                    console.print(f"   [yellow]rejected by local policy: {action}{reason}[/]")
+                    backend.approve_agent(sid, False)
                 else:
                     answer = _ask_approval(action, args, console)
                     if answer == "always allow this tool":
-                        auto_approve.add(action)
+                        warning = approval_policy.set_decision(
+                            action, workspace=workspace, decision="allow", args=args)
+                        if warning:
+                            console.print(f"   [yellow]{warning}[/]")
                         backend.approve_agent(sid, True)
+                    elif answer == "always deny this tool":
+                        warning = approval_policy.set_decision(
+                            action, workspace=workspace, decision="deny", args=args)
+                        if warning:
+                            console.print(f"   [yellow]{warning}[/]")
+                        backend.approve_agent(sid, False)
+                        console.print("   [yellow]rejected[/]")
                     elif answer == "yes":
                         backend.approve_agent(sid, True)
                     else:
