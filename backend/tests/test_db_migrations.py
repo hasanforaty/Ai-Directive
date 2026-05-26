@@ -59,6 +59,16 @@ def _message_indexes(path: Path) -> set[str]:
         conn.close()
 
 
+def _tables(path: Path) -> set[str]:
+    conn = _connect(path)
+    try:
+        return {row["name"] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()}
+    finally:
+        conn.close()
+
+
 def test_fresh_db_initializes_schema_version_and_message_index(tmp_path, monkeypatch):
     path = tmp_path / "fresh.db"
     monkeypatch.setattr(db, "DB_PATH", path)
@@ -67,6 +77,7 @@ def test_fresh_db_initializes_schema_version_and_message_index(tmp_path, monkeyp
 
     assert _user_version(path) == db.SCHEMA_VERSION
     assert "idx_messages_conversation_id" in _message_indexes(path)
+    assert "mcp_tool_calls" in _tables(path)
     assert not (tmp_path / db.BACKUP_DIR_NAME).exists()
 
 
@@ -115,13 +126,13 @@ def test_backup_path_does_not_overwrite_existing_backup(tmp_path, monkeypatch):
     monkeypatch.setattr(db.time, "strftime", lambda *args: "20260629-120000")
     backup_dir = tmp_path / db.BACKUP_DIR_NAME
     backup_dir.mkdir()
-    first = backup_dir / "odd name ' quoted.schema-v0-to-v1.20260629-120000.sqlite3"
+    first = backup_dir / f"odd name ' quoted.schema-v0-to-v{db.SCHEMA_VERSION}.20260629-120000.sqlite3"
     first.write_text("existing backup")
 
     db.init_db()
 
     assert first.read_text() == "existing backup"
-    assert (backup_dir / "odd name ' quoted.schema-v0-to-v1.20260629-120000-1.sqlite3").exists()
+    assert (backup_dir / f"odd name ' quoted.schema-v0-to-v{db.SCHEMA_VERSION}.20260629-120000-1.sqlite3").exists()
 
 
 def test_existing_data_remains_readable_after_upgrade(tmp_path, monkeypatch):

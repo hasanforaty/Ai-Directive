@@ -72,6 +72,105 @@ def test_tool_run_routes_to_mcp_call(monkeypatch):
     assert seen["call"] == ("search", {"q": 1})
 
 
+def test_successful_mcp_tool_call_records_audit(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        return {"is_error": False, "text": f"found {arguments['query']}", "structured": {"count": 1}}
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv")
+    out = run({"query": "alpha"}, tools.ToolContext())
+
+    assert out["text"] == "found alpha"
+    rows = db.list_mcp_tool_calls()
+    assert len(rows) == 1
+    assert rows[0]["server"] == "srv"
+    assert rows[0]["tool"] == "search"
+    assert rows[0]["mutates"] is True
+    assert rows[0]["status"] == "ok"
+    assert rows[0]["error"] is None
+    assert "alpha" in rows[0]["input_summary"]
+    assert "found alpha" in rows[0]["output_summary"]
+
+
+def test_failed_mcp_tool_call_records_audit_and_reraises(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        raise RuntimeError("server exploded")
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv")
+    with pytest.raises(RuntimeError, match="server exploded"):
+        run({"query": "alpha"}, tools.ToolContext())
+
+    rows = db.list_mcp_tool_calls()
+    assert len(rows) == 1
+    assert rows[0]["server"] == "srv"
+    assert rows[0]["tool"] == "search"
+    assert rows[0]["status"] == "error"
+    assert "server exploded" in rows[0]["error"]
+    assert "alpha" in rows[0]["input_summary"]
+    assert rows[0]["output_summary"] is None
+
+
+def test_mcp_tool_call_audit_redacts_and_truncates(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        return {
+            "is_error": False,
+            "text": "Authorization: Bearer output-secret " + ("y" * 3000),
+            "structured": {"api_key": "sk-output"},
+        }
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv")
+    run({
+        "query": "alpha",
+        "OPENAI_API_KEY": "sk-input",
+        "nested": {"password": "pw123"},
+        "payload": "x" * 3000,
+    }, tools.ToolContext())
+
+    row = db.list_mcp_tool_calls()[0]
+    assert len(row["input_summary"]) <= mcp_client._AUDIT_SUMMARY_MAX_CHARS
+    assert len(row["output_summary"]) <= mcp_client._AUDIT_SUMMARY_MAX_CHARS
+    assert "sk-input" not in row["input_summary"]
+    assert "pw123" not in row["input_summary"]
+    assert "output-secret" not in row["output_summary"]
+    assert "sk-output" not in row["output_summary"]
+    assert "[REDACTED]" in row["input_summary"]
+    assert "[REDACTED]" in row["output_summary"]
+    assert "truncated" in row["input_summary"]
+    assert "truncated" in row["output_summary"]
+
+
+def test_mcp_tool_call_audit_db_failure_does_not_break_call(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        return {"is_error": False, "text": "ok", "structured": None}
+
+    def fail_record(**kwargs):
+        raise RuntimeError("db unavailable")
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+    monkeypatch.setattr(db, "add_mcp_tool_call", fail_record)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv")
+
+    assert run({"query": "alpha"}, tools.ToolContext())["text"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_builtin_tool_call_does_not_record_mcp_audit(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "a.txt").write_text("hi")
+
+    out = await tools.run_tool(tools.get("list_dir"), {"path": "."}, tools.ToolContext(workspace=workspace))
+
+    assert out["count"] == 1
+    assert db.list_mcp_tool_calls() == []
+
+
 def test_npx_runtime_env_is_injected_for_existing_configs(monkeypatch):
     monkeypatch.setattr(mcp_client.mcp_catalog, "default_npm_cache_dir", lambda: "/tmp/aidir-npm-cache")
     cfg = mcp_client._with_runtime_env({

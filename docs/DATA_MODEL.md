@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`1`; `init_db()` upgrades older DBs to that version and both startup and normal
+`2`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -99,6 +99,16 @@ Safe audit rows for controller checks/completions and node-side served
 completions. Columns: `id`, nullable `node_id`, `node_slug`, `event`, `status`,
 `error`, `latency_ms`, `model_count`, and `created_at`. Prompt bodies, response
 text, bearer tokens, and token ciphertext are never stored here.
+
+### mcp_tool_calls
+Best-effort audit records for external MCP tool invocations. Columns: `id`,
+`server`, `tool`, `mutates`, `status` (`ok` | `error`), nullable short `error`,
+bounded/redacted `input_summary`, bounded/redacted `output_summary`, and
+`created_at`. Indexed by `created_at` and `(server, tool)` for later agent or
+workflow visibility. These rows intentionally store summaries only: secret-looking
+keys/values are redacted and large payloads are truncated before insert. Audit
+write failures are swallowed by the MCP client so tool-call success/failure
+semantics are unchanged.
 
 ### workflows / workflow_steps / workflow_runs
 A workflow has ordered `workflow_steps` (`type` ai|code|tool|council|map|loop,

@@ -41,6 +41,13 @@ _PIPE_TO_SHELL_RE = re.compile(
     re.IGNORECASE,
 )
 _SUSPICIOUS_ENV_KEY_RE = re.compile(r"(TOKEN|SECRET|PASSWORD|PASS|API[_-]?KEY|CREDENTIAL|AUTH)", re.IGNORECASE)
+_AUDIT_SECRET_KEY_RE = re.compile(r"(TOKEN|SECRET|PASSWORD|PASS|API[_-]?KEY|CREDENTIAL|AUTH|BEARER)", re.IGNORECASE)
+_AUDIT_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
+    r"\b(api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,;]+"
+)
+_AUDIT_SUMMARY_MAX_CHARS = 1200
+_AUDIT_ERROR_MAX_CHARS = 500
 
 
 class McpConfigError(ValueError):
@@ -285,6 +292,73 @@ def _server_error(exc: Exception, stderr: str) -> RuntimeError:
     return RuntimeError(detail)
 
 
+def _truncate(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    marker = f"...<truncated {len(text) - limit} chars>"
+    return text[:max(0, limit - len(marker))] + marker
+
+
+def _redact_string(value: str) -> str:
+    return _AUDIT_SECRET_VALUE_RE.sub(
+        lambda m: f"{m.group(1)}[REDACTED]" if m.group(1) and m.group(1).lower().startswith("bearer") else "[REDACTED]",
+        value,
+    )
+
+
+def _audit_safe(value, *, depth: int = 0):
+    if depth >= 5:
+        return "<max-depth>"
+    if isinstance(value, dict):
+        out = {}
+        for i, (key, val) in enumerate(value.items()):
+            if i >= 30:
+                out["<truncated_keys>"] = len(value) - i
+                break
+            key_text = str(key)
+            out[key_text] = "[REDACTED]" if _AUDIT_SECRET_KEY_RE.search(key_text) else _audit_safe(val, depth=depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        out = [_audit_safe(v, depth=depth + 1) for v in list(value)[:30]]
+        if len(value) > 30:
+            out.append(f"<truncated {len(value) - 30} items>")
+        return out
+    if isinstance(value, str):
+        return _redact_string(_truncate(value, _AUDIT_SUMMARY_MAX_CHARS))
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _truncate(str(value), _AUDIT_SUMMARY_MAX_CHARS)
+
+
+def _summary(value) -> str:
+    try:
+        text = json.dumps(_audit_safe(value), ensure_ascii=False, sort_keys=True, default=str)
+    except Exception:
+        text = json.dumps(_truncate(str(value), _AUDIT_SUMMARY_MAX_CHARS))
+    return _truncate(text, _AUDIT_SUMMARY_MAX_CHARS)
+
+
+def _short_error(error: object) -> str:
+    return _truncate(_redact_string(str(error)), _AUDIT_ERROR_MAX_CHARS)
+
+
+def _record_tool_call_best_effort(*, server: str, tool_name: str, mutates: bool,
+                                  status: str, arguments: dict, output=None,
+                                  error: object | None = None) -> None:
+    try:
+        db.add_mcp_tool_call(
+            server=server,
+            tool=tool_name,
+            mutates=mutates,
+            status=status,
+            error=_short_error(error) if error else None,
+            input_summary=_summary(arguments or {}),
+            output_summary=_summary(output) if output is not None else None,
+        )
+    except Exception as audit_exc:
+        log.warning("mcp: failed to record tool-call audit for %s/%s: %s", server, tool_name, audit_exc)
+
+
 @asynccontextmanager
 async def _session(cfg: dict):
     from mcp import ClientSession, StdioServerParameters
@@ -327,10 +401,33 @@ async def _call(cfg: dict, tool_name: str, arguments: dict) -> dict:
                 "structured": result.structuredContent}
 
 
-def _make_run(cfg: dict, tool_name: str):
+def _make_run(cfg: dict, tool_name: str, server_name: str = "unknown", mutates: bool = True):
     def run(params: dict, ctx) -> dict:
         # Called inside asyncio.to_thread (no running loop) → asyncio.run is safe.
-        return asyncio.run(_call(cfg, tool_name, params or {}))
+        arguments = params or {}
+        try:
+            out = asyncio.run(_call(cfg, tool_name, arguments))
+        except Exception as exc:
+            _record_tool_call_best_effort(
+                server=server_name,
+                tool_name=tool_name,
+                mutates=mutates,
+                status="error",
+                arguments=arguments,
+                error=exc,
+            )
+            raise
+        status = "error" if out.get("is_error") else "ok"
+        _record_tool_call_best_effort(
+            server=server_name,
+            tool_name=tool_name,
+            mutates=mutates,
+            status=status,
+            arguments=arguments,
+            output=out,
+            error=out.get("text") if out.get("is_error") else None,
+        )
+        return out
     return run
 
 
@@ -359,7 +456,7 @@ async def sync() -> dict:
                 name=f"{MCP_TOOL_PREFIX}{name}__{mt.name}",
                 description=(mt.description or f"{name}: {mt.name}")[:1000],
                 input_schema=mt.inputSchema or {"type": "object", "properties": {}},
-                run=_make_run(cfg, mt.name),
+                run=_make_run(cfg, mt.name, server_name=name, mutates=True),
                 mutates=True,  # unknown external side effects → gate behind approval
             ))
             total += 1
