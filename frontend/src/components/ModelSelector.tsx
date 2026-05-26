@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Check, ChevronDown, Cloud, Cpu, Search } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -79,6 +79,7 @@ function FilterChip({
       onClick={onClick}
       className={cn(
         'rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
+        'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         active ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
     >
@@ -91,25 +92,43 @@ function ModelRow({
   model,
   selected,
   active,
+  optionId,
   multi,
   onSelect,
+  onActive,
+  onKeyDown,
 }: {
   model: Model
   selected: boolean
   active: boolean
+  optionId: string
   multi?: boolean
   onSelect: (id: string) => void
+  onActive: (id: string) => void
+  onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void
 }) {
   const disabled = !model.available
   return (
     <button
+      id={optionId}
       type="button"
+      role="option"
       disabled={disabled}
       aria-selected={selected}
+      aria-disabled={disabled}
+      tabIndex={disabled ? -1 : active ? 0 : -1}
+      onFocus={() => {
+        if (!disabled) onActive(model.id)
+      }}
+      onMouseMove={() => {
+        if (!disabled && !active) onActive(model.id)
+      }}
+      onKeyDown={onKeyDown}
       onClick={() => onSelect(model.id)}
       className={cn(
         'flex w-full items-center gap-2.5 border-b border-border px-2.5 py-2 text-left last:border-b-0',
         'outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         active ? 'bg-accent text-foreground' : selected ? 'bg-primary/10 text-foreground' : 'bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground',
       )}
     >
@@ -155,18 +174,22 @@ function ModelList({
   onSelect,
   multi = false,
   autoFocus = true,
+  onCancel,
 }: {
   models: Model[]
   selected: string[]
   onSelect: (id: string) => void
   multi?: boolean
   autoFocus?: boolean
+  onCancel?: () => void
 }) {
+  const listId = useId()
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [routeFilter, setRouteFilter] = useState<RouteFilter>('any')
   const [providerFilter, setProviderFilter] = useState<ProviderFilter>('all')
   const inputRef = useRef<HTMLInputElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const visible = useMemo(() => filteredModels(models, query, typeFilter, routeFilter, providerFilter), [models, query, typeFilter, routeFilter, providerFilter])
   const providers = useMemo(() => providerOptions(models, query, typeFilter, routeFilter), [models, query, typeFilter, routeFilter])
   const enabled = visible.filter((m) => m.available)
@@ -186,8 +209,15 @@ function ModelList({
       setActiveId('')
       return
     }
-    if (!enabled.some((m) => m.id === activeId)) setActiveId(enabled[0].id)
-  }, [activeId, enabled])
+    const selectedModel = enabled.find((m) => selected.includes(m.id))
+    if (!enabled.some((m) => m.id === activeId)) setActiveId((selectedModel ?? enabled[0]).id)
+  }, [activeId, enabled, selected])
+
+  useEffect(() => {
+    if (!activeId) return
+    const row = scrollRef.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(activeId))}`)
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [activeId])
 
   function moveActive(delta: number) {
     if (!enabled.length) return
@@ -195,16 +225,42 @@ function ModelList({
     setActiveId(enabled[(i + delta + enabled.length) % enabled.length].id)
   }
 
-  function keyDown(e: KeyboardEvent<HTMLInputElement>) {
+  function optionId(id: string) {
+    return `${listId}-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  }
+
+  function selectActive() {
+    if (activeId && enabled.some((m) => m.id === activeId)) onSelect(activeId)
+  }
+
+  function handleListKeys(e: KeyboardEvent<HTMLElement>) {
+    const target = e.target as HTMLElement
+    const targetCanSelect = target === inputRef.current || target.getAttribute('role') === 'option'
+
     if (e.key === 'ArrowDown') {
       e.preventDefault()
+      e.stopPropagation()
       moveActive(1)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
+      e.stopPropagation()
       moveActive(-1)
-    } else if (e.key === 'Enter' && activeId) {
+    } else if (e.key === 'Home') {
       e.preventDefault()
-      onSelect(activeId)
+      e.stopPropagation()
+      if (enabled.length) setActiveId(enabled[0].id)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (enabled.length) setActiveId(enabled[enabled.length - 1].id)
+    } else if (e.key === 'Enter' && targetCanSelect) {
+      e.preventDefault()
+      e.stopPropagation()
+      selectActive()
+    } else if (e.key === 'Escape' && onCancel) {
+      e.preventDefault()
+      e.stopPropagation()
+      onCancel()
     }
   }
 
@@ -230,8 +286,11 @@ function ModelList({
               model={model}
               selected={selected.includes(model.id)}
               active={activeId === model.id}
+              optionId={optionId(model.id)}
               multi={multi}
               onSelect={onSelect}
+              onActive={setActiveId}
+              onKeyDown={handleListKeys}
             />
           ))}
         </div>
@@ -240,16 +299,20 @@ function ModelList({
   }
 
   return (
-    <div className="flex min-h-0 flex-col gap-2.5">
+    <div className="flex min-h-0 flex-col gap-2.5" onKeyDown={handleListKeys}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={inputRef}
           className="h-9 pl-9"
           placeholder="Search models..."
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-expanded
+          aria-activedescendant={activeId ? optionId(activeId) : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={keyDown}
         />
       </div>
       <div className="flex flex-wrap gap-1.5">
@@ -286,7 +349,7 @@ function ModelList({
           </button>
         </div>
       )}
-      <div className="max-h-[min(420px,calc(100vh-180px))] overflow-y-auto overscroll-contain pr-1">
+      <div ref={scrollRef} className="max-h-[min(420px,calc(100vh-180px))] overflow-y-auto overscroll-contain pr-1">
         <div className="space-y-3 p-1">
           {models.length === 0 && (
             <p className="px-1 py-4 text-sm text-muted-foreground">No models available.</p>
@@ -294,10 +357,12 @@ function ModelList({
           {models.length > 0 && visible.length === 0 && (
             <p className="px-1 py-4 text-sm text-muted-foreground">No models match "{query}".</p>
           )}
-          {renderSection('local', 'Local', Cpu, groups.local)}
-          {groups.cloudGroups.map(([provider, items]) =>
-            renderSection(`cloud-${provider}`, `Cloud · ${providerLabel(provider)}`, Cloud, items),
-          )}
+          <div id={listId} role="listbox" aria-multiselectable={multi || undefined} aria-label="Models" className="space-y-3">
+            {renderSection('local', 'Local', Cpu, groups.local)}
+            {groups.cloudGroups.map(([provider, items]) =>
+              renderSection(`cloud-${provider}`, `Cloud · ${providerLabel(provider)}`, Cloud, items),
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -348,8 +413,8 @@ export function ModelSelector({
           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[min(420px,calc(100vw-2rem))] p-3">
-        <ModelList models={models} selected={value ? [value] : []} onSelect={select} />
+      <PopoverContent className="w-[min(420px,calc(100vw-2rem))] p-3 motion-reduce:!animate-none motion-reduce:!transform-none">
+        <ModelList models={models} selected={value ? [value] : []} onSelect={select} onCancel={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   )

@@ -99,7 +99,7 @@ export function WorkflowToolFields({
           <SelectTrigger className="h-9 min-w-[210px] max-w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent className="min-w-[260px]">
+          <SelectContent className="min-w-[260px] motion-reduce:!animate-none motion-reduce:!transform-none">
             <SelectGroup>
               <SelectLabel>Built-in</SelectLabel>
               {choices.builtin.map((tool) => <SelectItem key={tool.name} value={tool.name}>{tool.name}</SelectItem>)}
