@@ -63,6 +63,12 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   `AIDIR_SESSION_INDEX` for tests or scripts. Writes use a lock file plus atomic
   replace; missing and corrupted JSON indexes are handled as empty with a warning,
   and the next successful write recreates valid JSON.
+- **`tui.py`** — read-only local session dashboard for `aidir tui`. The current
+  CLI dependency set does not include Textual, so the command renders a Rich
+  fallback: recent sessions table, selected-session detail panel, and an empty
+  state when no local index exists. `--refresh` attempts best-effort backend
+  status reads in memory only; backend-offline errors are shown without starting,
+  resuming, or mutating sessions.
 - **`repl.py`** — the prompt-toolkit `PromptSession` loop + completer
   (`/commands` with `COMMAND_META` descriptions, model ids after `/model `,
   `@paths`). `complete_while_typing=True` pops the menu as you type (e.g. `/he`
@@ -74,6 +80,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir`** (no args) / **`aidir chat`** — the interactive REPL.
 - **`aidir models`** — list available models (`GET /api/models`).
 - **`aidir sessions`** — list recent locally remembered agent/team run ids.
+- **`aidir tui`** — read-only local session dashboard over the same JSON index;
+  `--sid <sid>` selects a detail panel, and `--refresh` best-effort checks
+  current backend status without writing to the index. Because Textual is not a
+  current CLI dependency, this is a Rich terminal dashboard and the full Textual
+  TUI remains future work.
 - **`aidir resume <sid>`** — poll a known local run id via `GET /api/agent/{sid}`
   without calling `POST /api/agent/run`.
 - **`aidir approvals`** — list local approval policy rules.

@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 from rich.console import Console
+from typer.testing import CliRunner
 
-from aidir import approval_policy, backend, commands, session_index
+from aidir import approval_policy, backend, commands, session_index, tui
 
 
 def _console() -> Console:
@@ -187,6 +188,86 @@ def test_corrupted_session_index_warns_and_recovers(monkeypatch, tmp_path: Path)
 
     raw = json.loads(target.read_text())
     assert raw["sessions"][0]["sid"] == 9
+
+
+# --- local session dashboard -------------------------------------------------
+
+def test_tui_no_sessions_message(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    console = _console()
+
+    tui.render_dashboard(console)
+
+    out = console.file.getvalue()
+    assert "No agent sessions remembered yet" in out
+    assert "aidir resume" in out
+
+
+def test_tui_renders_sessions_and_selected_details(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    session_index.record_started(
+        1, "older task", mode="approve", team=False, workspace=False,
+        tools=[], status="running",
+    )
+    session_index.record_started(
+        2, "newer team task", mode="auto", team=True, workspace=True,
+        tools=["run_command"], status="done",
+    )
+    console = Console(file=io.StringIO(), force_terminal=False, width=160)
+
+    tui.render_dashboard(console, sid=1)
+
+    out = console.file.getvalue()
+    assert "Recent sessions" in out
+    assert "older task" in out
+    assert "newer team task" in out
+    assert "sid: 1" in out
+    assert "status: running" in out
+    assert "workspace: off" in out
+
+
+def test_tui_corrupted_session_index_warning(monkeypatch, tmp_path: Path):
+    target = tmp_path / "sessions.json"
+    target.write_text("{not json")
+    monkeypatch.setenv(session_index.ENV_PATH, str(target))
+    console = _console()
+
+    tui.render_dashboard(console)
+
+    out = console.file.getvalue()
+    assert "unreadable" in out
+    assert "No agent sessions remembered yet" in out
+
+
+def test_tui_refresh_backend_offline_fallback_is_read_only(monkeypatch, tmp_path: Path):
+    target = tmp_path / "sessions.json"
+    monkeypatch.setenv(session_index.ENV_PATH, str(target))
+    session_index.record_started(
+        5, "offline check", mode="approve", team=False, workspace=False,
+        tools=[], status="running",
+    )
+    before = target.read_text()
+    monkeypatch.setattr(tui.backend, "get_agent", lambda _sid: (_ for _ in ()).throw(
+        backend.BackendError("cannot reach backend at http://localhost:8000")
+    ))
+    console = _console()
+
+    tui.render_dashboard(console, refresh=True)
+
+    out = console.file.getvalue()
+    assert "backend refresh unavailable" in out
+    assert "offline check" in out
+    assert target.read_text() == before
+
+
+def test_tui_command_is_registered(monkeypatch, tmp_path: Path):
+    from aidir.main import app
+
+    monkeypatch.setenv(session_index.ENV_PATH, str(tmp_path / "sessions.json"))
+    result = CliRunner().invoke(app, ["tui"])
+
+    assert result.exit_code == 0
+    assert "No agent sessions remembered yet" in result.output
 
 
 # --- local approval policy ---------------------------------------------------
