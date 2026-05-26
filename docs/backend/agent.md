@@ -153,9 +153,15 @@ sync `run`); the subprocess gets the MCP client's default environment plus only
 the server's declared safe `env` entries, never the app's full secrets
 environment. `npx` servers also get an app-owned npm cache
 (`backend/data/npm-cache`) injected at launch, so catalog servers do not depend
-on the user's global `~/.npm` permissions. A server that fails to start is logged
-and surfaced in status with nested `TaskGroup` errors unwrapped and captured
-stderr appended, but startup/refresh continue for the rest.
+on the user's global `~/.npm` permissions. Every MCP tool invocation writes a
+best-effort row to `mcp_tool_calls` with server/tool, mutates flag, status,
+short error, and bounded/redacted input/output summaries. Secret-looking keys
+and bearer/token/password-shaped strings are redacted, large values are
+truncated, and audit write failures are logged but never make the tool call
+fail. Built-in tools are not audited through this table.
+A server that fails to start is logged and surfaced in status with nested
+`TaskGroup` errors unwrapped and captured stderr appended, but startup/refresh
+continue for the rest.
 
 `add_server(name, cfg)` / `remove_server(name)` read-modify-write the config file
 (creating it on first add), so servers can be managed from the UI instead of

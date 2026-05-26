@@ -7,6 +7,7 @@ Tables:
   provider_secrets(provider, env_name, ciphertext, updated_at)
   provider_profiles(provider, label, profile_json, created_at, updated_at)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
+  mcp_tool_calls(server, tool, mutates, status, input_summary, output_summary, ...)
   library(name, ...)          -- the user's editable local-model list
 """
 
@@ -21,7 +22,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 BACKUP_DIR_NAME = "backups"
 
 
@@ -212,6 +213,17 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             model_count INTEGER,
             created_at  REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS mcp_tool_calls (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            server         TEXT NOT NULL,
+            tool           TEXT NOT NULL,
+            mutates        INTEGER NOT NULL,
+            status         TEXT NOT NULL,
+            error          TEXT,
+            input_summary  TEXT,
+            output_summary TEXT,
+            created_at     REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS workflows (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             name        TEXT NOT NULL DEFAULT 'New workflow',
@@ -293,6 +305,8 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             dims        INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
+        CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_created_at ON mcp_tool_calls(created_at);
+        CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_server_tool ON mcp_tool_calls(server, tool);
         CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
         CREATE INDEX IF NOT EXISTS idx_rag_document_tags_tag ON rag_document_tags(tag_id);
         """
@@ -571,6 +585,39 @@ def list_remote_node_events(limit: int = 50) -> list[dict]:
             (safe_limit,),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+# --- MCP tool-call audit ----------------------------------------------------
+
+def add_mcp_tool_call(*, server: str, tool: str, mutates: bool, status: str,
+                      error: str | None = None, input_summary: str | None = None,
+                      output_summary: str | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO mcp_tool_calls(server, tool, mutates, status, error, input_summary, output_summary, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            (server, tool, 1 if mutates else 0, status, error, input_summary, output_summary, time.time()),
+        )
+        call_id = cur.lastrowid
+        row = cur.execute("SELECT * FROM mcp_tool_calls WHERE id = ?", (call_id,)).fetchone()
+    out = dict(row)
+    out["mutates"] = bool(out["mutates"])
+    return out
+
+
+def list_mcp_tool_calls(limit: int = 50) -> list[dict]:
+    safe_limit = max(1, min(200, int(limit)))
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM mcp_tool_calls ORDER BY created_at DESC LIMIT ?",
+            (safe_limit,),
+        ).fetchall()
+    out = []
+    for row in rows:
+        d = dict(row)
+        d["mutates"] = bool(d["mutates"])
+        out.append(d)
+    return out
 
 
 def delete_remote_node(node_id: int) -> bool:
