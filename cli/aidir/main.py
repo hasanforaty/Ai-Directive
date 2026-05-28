@@ -220,6 +220,17 @@ def sessions() -> None:
 
 
 @app.command()
+def tui(
+    sid: int | None = typer.Option(None, "--sid", help="Show details for a specific local session id."),
+    refresh: bool = typer.Option(False, "--refresh", help="Fetch current statuses when the backend is reachable."),
+) -> None:
+    """Read-only local session dashboard."""
+    from . import tui as tui_dashboard
+
+    tui_dashboard.render_dashboard(console, sid=sid, refresh=refresh)
+
+
+@app.command()
 def resume(sid: int) -> None:
     """Resume/poll a known agent/team run id without starting a new run."""
     from . import agent
