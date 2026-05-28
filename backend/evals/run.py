@@ -17,11 +17,21 @@ import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from app import db, registry
 
-from .datasets import DatasetLoadError, EvalItem, available_datasets, get_dataset, load_jsonl_dataset
+from .datasets import (
+    DatasetLoadError,
+    DatasetManifest,
+    EvalItem,
+    ManifestDefaults,
+    available_datasets,
+    get_dataset,
+    load_dataset_manifest,
+    load_jsonl_dataset,
+    read_dataset_manifest,
+)
 from .metrics import accuracy, cost_per_correct, mcnemar
 from .runner import Arm, ArmResult, run_arm
 
@@ -70,6 +80,15 @@ class GateConfig:
     @property
     def enabled(self) -> bool:
         return bool(self.min_accuracy or self.max_cost_per_correct or self.max_relative_cost)
+
+
+@dataclass(frozen=True)
+class EvalConfig:
+    dataset: str
+    dataset_file: str | None
+    dataset_manifest: str | None
+    limit: int | None
+    member_count: int
 
 
 class RegressionError(Exception):
@@ -344,7 +363,12 @@ def format_markdown_report(report: dict) -> str:
 
 
 def load_eval_items(dataset: str, limit: int | None = None,
-                    dataset_file: str | Path | None = None) -> tuple[str, list[EvalItem]]:
+                    dataset_file: str | Path | None = None,
+                    dataset_manifest: str | Path | None = None,
+                    manifest: DatasetManifest | None = None) -> tuple[str, list[EvalItem]]:
+    if dataset_manifest:
+        loaded = load_dataset_manifest(dataset_manifest, limit=limit, manifest=manifest)
+        return loaded.label, loaded.items
     if dataset_file:
         label = f"jsonl:{dataset_file}"
         return label, load_jsonl_dataset(dataset_file, limit)
@@ -354,8 +378,16 @@ def load_eval_items(dataset: str, limit: int | None = None,
 async def run_comparison_report(dataset: str, single_model: str, members: list[str],
                                 judge: str, limit: int | None,
                                 gate_config: GateConfig | None = None,
-                                dataset_file: str | Path | None = None) -> dict:
-    dataset_label, items = load_eval_items(dataset, limit, dataset_file)
+                                dataset_file: str | Path | None = None,
+                                dataset_manifest: str | Path | None = None,
+                                manifest: DatasetManifest | None = None) -> dict:
+    dataset_label, items = load_eval_items(
+        dataset,
+        limit,
+        dataset_file,
+        dataset_manifest=dataset_manifest,
+        manifest=manifest,
+    )
     single = await run_arm(Arm("single", "single_chat", single_model), items)
     council = await run_arm(
         Arm("council", "council", members[0], members=members, judge=judge), items)
@@ -391,7 +423,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Compare single vs council on a verifiable dataset.")
     ap.add_argument("--preset", choices=sorted(PRESETS), help="repeatable eval setup")
     ap.add_argument("--dataset", choices=available_datasets(), default="arithmetic")
-    ap.add_argument("--dataset-file", help="local JSONL dataset path (overrides --dataset/preset dataset)")
+    dataset_source = ap.add_mutually_exclusive_group()
+    dataset_source.add_argument(
+        "--dataset-file",
+        help="local JSONL dataset path (overrides --dataset/preset dataset)",
+    )
+    dataset_source.add_argument(
+        "--dataset-manifest",
+        help="local JSON manifest listing one or more JSONL datasets",
+    )
     ap.add_argument("--single", help="single-arm model id (default: first local model)")
     ap.add_argument("--members", help="comma-separated council member model ids")
     ap.add_argument("--judge", help="council judge model id")
@@ -435,46 +475,129 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return build_parser().parse_args(argv)
 
 
-def gate_config_from_args(args: argparse.Namespace) -> GateConfig:
+def _gate_float_map(value: Any, manifest_path: Path, key: str) -> dict[str, float]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise DatasetLoadError(f"{manifest_path}: key 'defaults.gates.{key}': must be an object")
+    parsed: dict[str, float] = {}
+    for arm, raw in value.items():
+        if not isinstance(arm, str) or not arm.strip():
+            raise DatasetLoadError(
+                f"{manifest_path}: key 'defaults.gates.{key}': "
+                "arm names must be non-empty strings"
+            )
+        if not isinstance(raw, int | float) or isinstance(raw, bool):
+            raise DatasetLoadError(
+                f"{manifest_path}: key 'defaults.gates.{key}.{arm}': "
+                "must be a non-negative number"
+            )
+        number = float(raw)
+        if number < 0:
+            raise DatasetLoadError(f"{manifest_path}: key 'defaults.gates.{key}.{arm}': must be non-negative")
+        parsed[arm.strip()] = number
+    return parsed
+
+
+def _gate_defaults_from_manifest(defaults: ManifestDefaults | None,
+                                 manifest_path: Path | None = None) -> GateConfig:
+    if not defaults or not defaults.gates:
+        return GateConfig()
+    if manifest_path is None:
+        manifest_path = Path("<manifest>")
+    gates = defaults.gates
+    relative_baseline = gates.get("relative_baseline", "single")
+    if not isinstance(relative_baseline, str) or not relative_baseline.strip():
+        raise DatasetLoadError(f"{manifest_path}: key 'defaults.gates.relative_baseline': must be a string")
     return GateConfig(
-        min_accuracy=dict(args.min_accuracy),
-        max_cost_per_correct=dict(args.max_cost_per_correct),
-        max_relative_cost=dict(args.max_relative_cost),
-        relative_baseline=args.relative_cost_baseline,
+        min_accuracy=_gate_float_map(gates.get("min_accuracy"), manifest_path, "min_accuracy"),
+        max_cost_per_correct=_gate_float_map(
+            gates.get("max_cost_per_correct"),
+            manifest_path,
+            "max_cost_per_correct",
+        ),
+        max_relative_cost=_gate_float_map(gates.get("max_relative_cost"), manifest_path, "max_relative_cost"),
+        relative_baseline=relative_baseline.strip(),
     )
 
 
-def eval_config_from_args(args: argparse.Namespace, raw_args: set[str] | None = None
-                          ) -> tuple[str, str | None, int | None, int]:
+def gate_config_from_args(args: argparse.Namespace,
+                          manifest: DatasetManifest | None = None,
+                          raw_args: set[str] | None = None) -> GateConfig:
+    raw = raw_args if raw_args is not None else _raw_args()
+    manifest_config = _gate_defaults_from_manifest(
+        manifest.defaults if manifest else None,
+        manifest.path if manifest else None,
+    )
+    min_accuracy = dict(manifest_config.min_accuracy)
+    max_cost_per_correct = dict(manifest_config.max_cost_per_correct)
+    max_relative_cost = dict(manifest_config.max_relative_cost)
+    min_accuracy.update(dict(args.min_accuracy))
+    max_cost_per_correct.update(dict(args.max_cost_per_correct))
+    max_relative_cost.update(dict(args.max_relative_cost))
+    relative_baseline = (
+        args.relative_cost_baseline
+        if "--relative-cost-baseline" in raw
+        else manifest_config.relative_baseline
+    )
+    return GateConfig(
+        min_accuracy=min_accuracy,
+        max_cost_per_correct=max_cost_per_correct,
+        max_relative_cost=max_relative_cost,
+        relative_baseline=relative_baseline,
+    )
+
+
+def eval_config_from_args(args: argparse.Namespace, raw_args: set[str] | None = None,
+                          manifest: DatasetManifest | None = None) -> EvalConfig:
     raw = raw_args if raw_args is not None else _raw_args()
     preset = PRESETS.get(args.preset or "", {})
     dataset = args.dataset if "--dataset" in raw else preset.get("dataset", args.dataset)
-    limit = args.limit if args.limit is not None else preset.get("limit")
+    manifest_limit = manifest.defaults.limit if manifest else None
+    limit = (
+        args.limit
+        if args.limit is not None
+        else manifest_limit
+        if manifest_limit is not None
+        else preset.get("limit")
+    )
     member_count = args.member_count or preset.get("member_count") or 3
-    return dataset, args.dataset_file, limit, member_count
+    return EvalConfig(
+        dataset=dataset,
+        dataset_file=args.dataset_file,
+        dataset_manifest=args.dataset_manifest,
+        limit=limit,
+        member_count=member_count,
+    )
 
 
 async def _amain() -> None:
     args = parse_args()
-    dataset, dataset_file, limit, member_count = eval_config_from_args(args)
-    gate_config = gate_config_from_args(args)
+    try:
+        manifest = read_dataset_manifest(args.dataset_manifest) if args.dataset_manifest else None
+        config = eval_config_from_args(args, manifest=manifest)
+        gate_config = gate_config_from_args(args, manifest=manifest)
+    except DatasetLoadError as exc:
+        raise SystemExit(str(exc)) from exc
 
     db.init_db()        # ensure the settings table exists (registry reads the Ollama host)
-    auto = await _auto_models(max(member_count, 1))
+    auto = await _auto_models(max(config.member_count, 1))
     single = args.single or (auto[0] if auto else None)
-    members = _split(args.members) or auto[:member_count]
+    members = _split(args.members) or auto[:config.member_count]
     judge = args.judge or (members[0] if members else single)
     if not single or not members:
         raise SystemExit("No models available — install a local model or pass --single/--members.")
     try:
         report = await run_comparison_report(
-            dataset,
+            config.dataset,
             single,
             members,
             judge,
-            limit,
+            config.limit,
             gate_config,
-            dataset_file=dataset_file,
+            dataset_file=config.dataset_file,
+            dataset_manifest=config.dataset_manifest,
+            manifest=manifest,
         )
     except DatasetLoadError as exc:
         raise SystemExit(str(exc)) from exc
