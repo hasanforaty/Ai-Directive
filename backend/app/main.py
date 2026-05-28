@@ -453,13 +453,25 @@ async def _searxng_service_row() -> dict:
             "not configured",
             "Set AIDIR_SEARXNG_URL or run docker compose --profile search up.",
         )
+    started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=min(config.WEB_TIMEOUT, 3.0)) as client:
-            resp = await client.get(f"{config.SEARXNG_URL}/search", params={"q": "ai directive health", "format": "json"})
+        async with httpx.AsyncClient(timeout=max(config.WEB_TIMEOUT, 5.0)) as client:
+            resp = await client.get(f"{config.SEARXNG_URL}/search", params={"q": "health", "format": "json"})
             resp.raise_for_status()
             result_count = len((resp.json().get("results") or []))
     except Exception as exc:
-        return _service_row("searxng", "SearXNG", "error", "unhealthy", f"Search endpoint failed: {exc}", url=config.SEARXNG_URL)
+        detail = str(exc).strip() or exc.__class__.__name__
+        return _service_row("searxng", "SearXNG", "error", "unhealthy", f"Search endpoint failed: {detail}", url=config.SEARXNG_URL)
+    elapsed = time.perf_counter() - started
+    if elapsed > 3.0:
+        return _service_row(
+            "searxng",
+            "SearXNG",
+            "warn",
+            "slow",
+            f"Search JSON endpoint returned {result_count} result rows in {elapsed:.1f}s.",
+            url=config.SEARXNG_URL,
+        )
     return _service_row("searxng", "SearXNG", "ok", "reachable", f"Search JSON endpoint returned {result_count} result rows.", url=config.SEARXNG_URL)
 
 
@@ -1514,7 +1526,7 @@ async def agent_run(body: AgentRunBody) -> dict:
                 elif ev.type == "token":
                     answer_parts.append(ev.text)
                 elif ev.type == "error":
-                    db.finish_agent_session(sid, "error", steps, error=ev.text)
+                    db.finish_agent_session(sid, "error", steps, answer="".join(answer_parts).strip() or None, error=ev.text)
                     return
             db.finish_agent_session(sid, "ok", steps, answer="".join(answer_parts))
         except asyncio.CancelledError:

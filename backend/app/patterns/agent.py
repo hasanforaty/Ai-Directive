@@ -45,6 +45,7 @@ async def run_and_collect(req: ChatRequest) -> dict:
     """
     steps: list[dict] = []
     answer_parts: list[str] = []
+    error: str | None = None
     cur: dict | None = None
     model_started_at: float | None = None
     model_usage_input: dict | None = None
@@ -71,10 +72,16 @@ async def run_and_collect(req: ChatRequest) -> dict:
             steps.append(cur)
         elif ev.type == "status" and phase == "observation" and cur is not None:
             res = d.get("result") or {}
+            cur["observation"] = res
             cur["status"] = "error" if isinstance(res, dict) and res.get("error") else "done"
         elif ev.type == "token":
             answer_parts.append(ev.text)
-    return {"answer": "".join(answer_parts).strip(), "steps": steps}
+        elif ev.type == "error":
+            error = ev.text or "agent failed"
+    result = {"answer": "".join(answer_parts).strip(), "steps": steps}
+    if error:
+        result["error"] = error
+    return result
 
 
 # The synthetic `finish` action ends the run; its args are filled like any tool.
@@ -124,7 +131,11 @@ def _tool_catalog(allowed: list[str]) -> str:
             continue
         entry = f"- {name}: {t.description}\n  input schema: {json.dumps(t.input_schema)}"
         if name == "delegate":
-            entry += "\n  roles:\n" + agent_roles.role_catalog()
+            entry += (
+                "\n  Copy the requested delegate goal exactly, especially when the user quoted it; "
+                "do not replace a delegated goal with 'finish'."
+                "\n  roles:\n" + agent_roles.role_catalog()
+            )
         lines.append(entry)
     if skills.REGISTRY:
         lines.append(
@@ -149,6 +160,39 @@ def _instruction(goal: str, catalog: str, skill_blocks: list[str] | None = None)
     if skill_blocks:
         text += "\n\nLoaded skills:\n" + "\n\n".join(skill_blocks)
     return text
+
+
+def _partial_answer(reason: str, scratchpad: list[dict]) -> str:
+    """Small user-visible fallback when an agent cannot reach `finish`."""
+    completed = len(scratchpad)
+    last = scratchpad[-1] if scratchpad else {}
+    action = last.get("action")
+    obs = last.get("observation")
+    obs_text = json.dumps(obs, default=str) if obs is not None else "no tool observation"
+    if len(obs_text) > 600:
+        obs_text = obs_text[:600] + "...<truncated>"
+    if action:
+        return (
+            f"I could not complete the agent run: {reason}. "
+            f"I completed {completed} step(s). Last action: {action}. Last observation: {obs_text}"
+        )
+    return f"I could not complete the agent run: {reason}. No tool steps completed."
+
+
+def _call_signature(action: str, action_input: dict) -> str:
+    return json.dumps({"action": action, "action_input": action_input}, sort_keys=True, default=str)
+
+
+def _repeated_successful_call(scratchpad: list[dict], signature: str) -> bool:
+    if len(scratchpad) < 2:
+        return False
+    for step in scratchpad[-2:]:
+        if _call_signature(step.get("action", ""), step.get("action_input") or {}) != signature:
+            return False
+        obs = step.get("observation")
+        if isinstance(obs, dict) and obs.get("error"):
+            return False
+    return True
 
 
 class AgentPattern(base.Pattern):
@@ -176,6 +220,12 @@ class AgentPattern(base.Pattern):
                 "\n\nYou have a project workspace. All file paths are relative to its root "
                 "(e.g. 'main.py', 'src/app.py'); you cannot read or write outside it. "
                 "Use run_command to build, run, and test what you write."
+            )
+        elif any(name in allowed for name in ("read_file", "list_dir")):
+            workspace_instruction = (
+                "\n\nHost file access is restricted. Approved or explicitly allowlisted read tools may use "
+                f"these paths: {tools.browse_root_summary()}. Use absolute paths under those roots, or "
+                "relative paths from the default root. Never try credential folders or app internals."
             )
         scratchpad: list[dict] = []
         active_skill_blocks: list[str] = []
@@ -275,6 +325,8 @@ class AgentPattern(base.Pattern):
                         obs = await self._run_subagent(req, role, action_input.get("goal", ""),
                                                        mode, workspace, approver, depth + 1,
                                                        max_steps, max_seconds)
+                        if obs.get("error") or not str(obs.get("answer") or "").strip():
+                            obs = {**obs, "error": obs.get("error") or "delegate returned no answer"}
                 scratchpad.append({**decision, "observation": obs})
                 yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
                                                            "tool": action, "result": obs})
@@ -318,8 +370,15 @@ class AgentPattern(base.Pattern):
             scratchpad.append({**decision, "observation": obs})
             yield StreamEvent("status", "agent", data={"phase": "observation", "step": step,
                                                        "tool": action, "result": obs})
+            if _repeated_successful_call(scratchpad, _call_signature(action, action_input)):
+                reason = f"repeated the same successful {action} call instead of finishing"
+                yield StreamEvent("token", "agent", text=_partial_answer(reason, scratchpad))
+                yield StreamEvent("error", "agent", text=reason)
+                return
 
-        yield StreamEvent("error", "agent", text=f"step limit reached ({max_steps}) without finishing")
+        reason = f"step limit reached ({max_steps}) without finishing"
+        yield StreamEvent("token", "agent", text=_partial_answer(reason, scratchpad))
+        yield StreamEvent("error", "agent", text=reason)
 
     async def _run_subagent(self, parent: ChatRequest, role, subgoal, mode, workspace,
                             approver, depth, max_steps, max_seconds) -> dict:

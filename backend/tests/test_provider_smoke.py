@@ -122,3 +122,29 @@ def test_dev_status_shape(monkeypatch):
     assert body["models"]["by_provider"] == {"ollama": 1, "openrouter": 1}
     assert body["services"][0]["id"] == "backend"
     assert {cmd["id"] for cmd in body["test_commands"]} >= {"backend", "frontend", "cli"}
+
+
+async def test_searxng_probe_reports_timeout_class(monkeypatch):
+    class FakeClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, *args, **kwargs):
+            raise main.httpx.ReadTimeout("")
+
+    monkeypatch.setattr(main.config, "WEB_ENABLED", True)
+    monkeypatch.setattr(main.config, "SEARXNG_URL", "http://localhost:8888")
+    monkeypatch.setattr(main.config, "WEB_TIMEOUT", 10.0)
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+
+    row = await main._searxng_service_row()
+
+    assert row["level"] == "error"
+    assert row["status"] == "unhealthy"
+    assert row["detail"] == "Search endpoint failed: ReadTimeout"

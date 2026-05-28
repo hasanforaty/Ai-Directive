@@ -29,6 +29,10 @@ existing SSE/UI render:
 Guards: `MAX_STEPS` (12) and `MAX_SECONDS` (600) caps. Unknown tool / invalid
 args / rejected approval all become an `observation` fed back so the agent can
 adapt rather than crash.
+If the loop reaches the step cap, or repeats the same successful tool call
+instead of finishing, it emits a short partial answer that summarizes the last
+action/observation and still ends the run as `error`. This gives the UI and CLI
+something useful to show without pretending the task fully completed.
 
 **Tool-output injection guard:** observations fed back into `decide` are
 attacker-controllable (file contents, command stdout, MCP results), so they're
@@ -101,21 +105,25 @@ tools run directly and sync tools fall back to `asyncio.to_thread`.
 The agent calls `sensitive_read_issue(tool, params, ctx)` before running those
 tools. A sensitive read is allowed automatically only when the tool declares a
 deterministic `safe_read_context` and the current call satisfies it, such as file
-tools confined to a workspace or `rag_search` restricted to explicit Knowledge
-tags. Outside that narrowed context, the call is fail-closed unless the run is
-in approve mode and the user approves the step, or the exact tool name appears
-in the internal `sensitive_tool_allowlist`. Approval uses the existing
-`await_approval` phase and includes `sensitive_read:true` plus a clear `reason`.
-This does not replace path confinement: `_resolve_in` still runs inside the tool
-and tool output remains untrusted model input.
+tools confined to a workspace, file reads/listing inside the project root, or
+`rag_search` restricted to explicit Knowledge tags. Outside that narrowed
+context, the call is fail-closed unless the run is in approve mode and the user
+approves the step, or the exact tool name appears in the internal
+`sensitive_tool_allowlist`. Approval uses the existing `await_approval` phase and
+includes `sensitive_read:true` plus a clear `reason`. This does not replace path
+confinement: `_resolve_in` still runs inside the tool and tool output remains
+untrusted model input.
 `_resolve_in(workspace, path)` enforces **mandatory**
 path confinement: with a workspace (agent build/run) the path must stay inside
-it; without one (workflow `tool` steps) the resolved path must land inside an
-allowed root (`browse_roots()` + `/tmp`/tempdir + `WORKSPACES_DIR`) and must NOT
-touch the app's own tree (`BACKEND_DIR` — source/DB/.env/venv) or credential
-files (`.ssh`/`.aws`/`.env`/`*.pem`…). This closes a CWE-22 traversal where a
-workflow tool could read the DB or overwrite source (RCE under `--reload`).
-Widen the roots via the `BROWSE_ROOTS` env var. Built-ins: `read_file`
+it; without one (workflow `tool` steps or explicitly approved/allowlisted
+read-only agent tools), relative paths resolve from the default browse root,
+preferring the project root when it is inside `BROWSE_ROOTS`. The resolved path
+must land inside an allowed root (`browse_roots()` + `/tmp`/tempdir +
+`WORKSPACES_DIR`) and must NOT touch the app's own tree (`BACKEND_DIR` —
+source/DB/.env/venv) or credential files (`.ssh`/`.aws`/`.env`/`*.pem`…). This
+closes a CWE-22 traversal where a workflow tool could read the DB or overwrite
+source (RCE under `--reload`). Widen the roots via the `BROWSE_ROOTS` env var.
+Built-ins: `read_file`
 (sensitive read), `list_dir` (sensitive read), `write_file` (mutates),
 `run_command` (mutates, sandbox-only),
 `web_search` + `web_fetch` (read-only network, via `web.py` — SSRF-guarded,
@@ -137,10 +145,13 @@ runtime can persist a per-server override in the `settings` table as
 
 At startup and on Settings refresh/toggle, `mcp_client.sync()` removes only
 previously registered `mcp__*` tools, then rediscovers the effectively enabled
-servers and registers each tool as `mcp__<server>__<tool>` with `mutates=True`
-(so the approval gate covers them — an external tool's side effects are unknown).
-It tracks per-server status (`connected`, `tool_count`, `error`) for
-`GET /api/mcp/servers`; a disabled server stays disconnected with zero tools.
+servers and registers each tool as `mcp__<server>__<tool>`. Unknown MCP tools
+default to `mutates=True`, but MCP `annotations.readOnlyHint=true` and a small
+reviewed allowlist for common read tools (`git_status`, `git_log`, `git_diff`,
+`get_current_time`, `sequentialthinking`) register as non-mutating so safe
+workflow reads are not blocked by the mutating-tool gate. It tracks per-server
+status (`connected`, `tool_count`, `error`) for `GET /api/mcp/servers`; a
+disabled server stays disconnected with zero tools.
 Before an enabled server starts, `validate_server_config()` runs a deterministic
 local scan over the server name, command, args, and env. It rejects empty
 commands, path-traversal names, shell interpreters for non-catalog configs,
@@ -236,9 +247,10 @@ prompt + tools, the **same workspace**, the same `mode`/`approver` (so sub-agent
 mutations still pause for approval), `role.model` when set or the parent model
 otherwise, and `depth+1`. It returns
 `{role, answer, steps}` as the delegate step's observation — sub-steps are nested
-in that observation, not the parent log. `MAX_DEPTH` (2) caps nesting. Delegation
-is enabled by including `delegate` in the agent's tool list (the API adds it by
-default).
+in that observation, not the parent log. If the child run errors or returns an
+empty answer, the parent marks the delegate observation as an error. `MAX_DEPTH`
+(2) caps nesting. Delegation is enabled by including `delegate` in the agent's
+tool list (the API adds it by default).
 
 `run_and_collect(req)` (module function) runs one agent loop to completion and
 returns `{answer, steps}` — shared by `_run_subagent` (delegation) and the

@@ -108,6 +108,32 @@ async def test_subagent_uses_role_model_override(monkeypatch):
     assert captured["model_id"] == "ollamacloud/qwen3-coder:480b"
 
 
+async def test_delegate_marks_empty_child_answer_as_error(monkeypatch):
+    async def fake_decide(*args, **kwargs):
+        calls = fake_decide.calls
+        fake_decide.calls += 1
+        if calls == 0:
+            return {"thought": "delegate", "action": "delegate", "action_input": {"role": "researcher", "goal": "answer only OK"}}
+        return {"thought": "stop", "action": "finish", "action_input": {"answer": "done"}}
+    fake_decide.calls = 0
+
+    async def fake_run_and_collect(req):
+        return {"answer": "", "steps": [], "error": "child failed"}
+
+    monkeypatch.setattr(agent_mod.structured, "decide", fake_decide)
+    monkeypatch.setattr(agent_mod, "run_and_collect", fake_run_and_collect)
+    req = ChatRequest(messages=[], model_id="ollama/local", options={
+        "goal": "delegate", "tools": ["delegate"], "max_steps": 2,
+    })
+
+    observations = []
+    async for ev in AgentPattern().stream(req):
+        if ev.data.get("phase") == "observation":
+            observations.append(ev.data["result"])
+
+    assert observations[0]["error"] == "child failed"
+
+
 def test_role_catalog_lists_reviewed_entries():
     entries = role_catalog.list_entries()
     keys = {e["key"] for e in entries}

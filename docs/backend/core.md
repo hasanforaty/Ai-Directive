@@ -16,6 +16,9 @@ the Pydantic request bodies, the `_sse` helper, and the startup hook
 frontend in Docker/prod (the `./static` dir) so API + UI share one origin.
 Background tasks for runs/agents live in module-level dicts (`_run_tasks`,
 `_agent_tasks`, `_agent_pending`) keyed by id, used for cancel + approval.
+`/api/dev/status` service rows include SearXNG probing through the configured
+web timeout; successful but slow probes return `warn`/`slow`, while failures
+include the exception class when the exception has no message.
 Workflow runs accept an explicit `allow_host_generated_code` option; the default
 is false so AI-planned Python code steps fail closed when the Docker workflow
 code sandbox is inactive. `/api/workflows/safety` exposes the current code-step
