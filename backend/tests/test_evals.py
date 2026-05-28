@@ -15,8 +15,10 @@ from evals.datasets import (
     EvalItem,
     available_datasets,
     get_dataset,
+    load_dataset_manifest,
     load_jsonl_dataset,
     normalize,
+    read_dataset_manifest,
     score,
     score_item,
 )
@@ -145,6 +147,75 @@ def test_load_jsonl_dataset_rejects_unexpected_types(tmp_path):
 
     assert "line 1" in str(exc.value)
     assert "field 'tags' must be a list of strings" in str(exc.value)
+
+
+def test_load_dataset_manifest_groups_two_jsonl_files_with_defaults(tmp_path):
+    suite_a = tmp_path / "a.jsonl"
+    suite_b = tmp_path / "nested" / "b.jsonl"
+    suite_b.parent.mkdir()
+    suite_a.write_text(json.dumps({"prompt": "one", "expected": "1"}))
+    suite_b.write_text(json.dumps({"prompt": "two", "expected": "2", "tags": ["row"]}))
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({
+        "defaults": {"category": "smoke", "tags": ["manifest"]},
+        "datasets": [
+            "a.jsonl",
+            {"path": "nested/b.jsonl", "tags": ["nested"]},
+        ],
+    }))
+
+    loaded = load_dataset_manifest(manifest_path)
+
+    assert loaded.label == f"manifest:{manifest_path}"
+    assert [item.question for item in loaded.items] == ["one", "two"]
+    assert [item.category for item in loaded.items] == ["smoke", "smoke"]
+    assert loaded.items[0].tags == ("manifest",)
+    assert loaded.items[1].tags == ("manifest", "nested", "row")
+
+
+def test_dataset_manifest_relative_paths_resolve_from_manifest_directory(tmp_path):
+    manifest_dir = tmp_path / "suite"
+    manifest_dir.mkdir()
+    (manifest_dir / "items.jsonl").write_text(json.dumps({"prompt": "local", "expected": "yes"}))
+    manifest_path = manifest_dir / "manifest.json"
+    manifest_path.write_text(json.dumps({"datasets": ["items.jsonl"]}))
+
+    manifest = read_dataset_manifest(manifest_path)
+
+    assert manifest.datasets[0].path == (manifest_dir / "items.jsonl").resolve()
+
+
+def test_dataset_manifest_missing_file_reports_path(tmp_path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"datasets": ["missing.jsonl"]}))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        load_dataset_manifest(manifest_path)
+
+    assert "missing.jsonl" in str(exc.value)
+    assert "No such file" in str(exc.value) or "not found" in str(exc.value)
+
+
+def test_dataset_manifest_rejects_relative_traversal(tmp_path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"datasets": ["../outside.jsonl"]}))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        read_dataset_manifest(manifest_path)
+
+    assert "datasets[0]" in str(exc.value)
+    assert "escapes manifest directory" in str(exc.value)
+
+
+def test_dataset_manifest_reports_malformed_manifest(tmp_path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"datasets": "not-a-list"}))
+
+    with pytest.raises(DatasetLoadError) as exc:
+        read_dataset_manifest(manifest_path)
+
+    assert "key 'datasets'" in str(exc.value)
+    assert "non-empty list" in str(exc.value)
 
 
 # --- metrics -----------------------------------------------------------------
@@ -350,6 +421,44 @@ def test_cli_regression_gate_argument_parsing_and_report_text():
     assert "Status: `FAIL`" in md
 
 
+def test_cli_flags_override_dataset_manifest_defaults(tmp_path):
+    dataset_path = tmp_path / "items.jsonl"
+    dataset_path.write_text(json.dumps({"prompt": "one", "expected": "1"}))
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({
+        "defaults": {
+            "limit": 5,
+            "gates": {
+                "min_accuracy": {"council": 0.95},
+                "max_relative_cost": {"council": 2.0},
+                "relative_baseline": "single",
+            },
+        },
+        "datasets": ["items.jsonl"],
+    }))
+    args = eval_run.parse_args([
+        "--dataset-manifest",
+        str(manifest_path),
+        "--limit",
+        "1",
+        "--min-accuracy",
+        "council=0.8",
+        "--max-relative-cost",
+        "council=1.1",
+    ])
+    manifest = read_dataset_manifest(args.dataset_manifest)
+
+    raw_args = {"--dataset-manifest", "--limit", "--min-accuracy", "--max-relative-cost"}
+    config = eval_run.eval_config_from_args(args, raw_args, manifest)
+    gate_config = eval_run.gate_config_from_args(args, manifest, raw_args)
+
+    assert config.dataset_manifest == str(manifest_path)
+    assert config.limit == 1
+    assert gate_config.min_accuracy == {"council": 0.8}
+    assert gate_config.max_relative_cost == {"council": 1.1}
+    assert gate_config.relative_baseline == "single"
+
+
 def test_cli_dataset_file_argument_preserves_preset_defaults():
     args = eval_run.parse_args([
         "--preset",
@@ -360,15 +469,15 @@ def test_cli_dataset_file_argument_preserves_preset_defaults():
         "2",
     ])
 
-    dataset, dataset_file, limit, member_count = eval_run.eval_config_from_args(
+    config = eval_run.eval_config_from_args(
         args,
         {"--preset", "--dataset-file", "--limit"},
     )
 
-    assert dataset == "truthful_qa_smoke"
-    assert dataset_file == "/tmp/local.jsonl"
-    assert limit == 2
-    assert member_count == 2
+    assert config.dataset == "truthful_qa_smoke"
+    assert config.dataset_file == "/tmp/local.jsonl"
+    assert config.limit == 2
+    assert config.member_count == 2
 
 
 def test_load_eval_items_uses_jsonl_file_and_label(tmp_path):
@@ -383,6 +492,25 @@ def test_load_eval_items_uses_jsonl_file_and_label(tmp_path):
     label, items = eval_run.load_eval_items("arithmetic", limit=1, dataset_file=path)
 
     assert label == f"jsonl:{path}"
+    assert [item.question for item in items] == ["one"]
+
+
+def test_load_eval_items_builtin_dataset_still_works():
+    label, items = eval_run.load_eval_items("arithmetic", limit=1)
+
+    assert label == "arithmetic"
+    assert [item.id for item in items] == ["ar1"]
+
+
+def test_load_eval_items_uses_dataset_manifest(tmp_path):
+    dataset_path = tmp_path / "items.jsonl"
+    dataset_path.write_text(json.dumps({"prompt": "one", "expected": "1"}))
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"datasets": ["items.jsonl"]}))
+
+    label, items = eval_run.load_eval_items("arithmetic", dataset_manifest=manifest_path)
+
+    assert label == f"manifest:{manifest_path}"
     assert [item.question for item in items] == ["one"]
 
 

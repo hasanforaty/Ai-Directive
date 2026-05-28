@@ -37,6 +37,35 @@ class EvalItem:
         return (self.answer, *self.accepted_answers)
 
 
+@dataclass(frozen=True)
+class ManifestDefaults:
+    category: str | None = None
+    tags: tuple[str, ...] = ()
+    limit: int | None = None
+    gates: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class ManifestDataset:
+    path: Path
+    category: str | None = None
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DatasetManifest:
+    path: Path
+    datasets: tuple[ManifestDataset, ...]
+    defaults: ManifestDefaults
+
+
+@dataclass(frozen=True)
+class ManifestLoadResult:
+    label: str
+    items: list[EvalItem]
+    manifest: DatasetManifest
+
+
 _ARTICLES = {"a", "an", "the"}
 
 
@@ -164,6 +193,10 @@ def _line_error(path: Path, line_no: int, message: str) -> DatasetLoadError:
     return DatasetLoadError(f"{path}: line {line_no}: {message}")
 
 
+def _manifest_error(path: Path, key: str, message: str) -> DatasetLoadError:
+    return DatasetLoadError(f"{path}: key '{key}': {message}")
+
+
 def _string_field(path: Path, line_no: int, row: dict[str, Any], *names: str,
                   required: bool = True) -> str | None:
     present = [name for name in names if name in row]
@@ -223,16 +256,23 @@ def _metadata_field(path: Path, line_no: int, row: dict[str, Any]) -> dict[str, 
     return value
 
 
-def _jsonl_row_to_item(path: Path, line_no: int, row: Any) -> EvalItem:
+def _jsonl_row_to_item(path: Path, line_no: int, row: Any,
+                       default_category: str | None = None,
+                       default_tags: tuple[str, ...] = ()) -> EvalItem:
     if not isinstance(row, dict):
         raise _line_error(path, line_no, "row must be a JSON object")
 
     prompt = _string_field(path, line_no, row, "prompt", "question")
     answer = _string_field(path, line_no, row, "expected", "answer")
     item_id = _string_field(path, line_no, row, "id", required=False) or f"{path.stem}:{line_no}"
-    category = _string_field(path, line_no, row, "category", required=False) or "local_jsonl"
+    category = (
+        _string_field(path, line_no, row, "category", required=False)
+        or default_category
+        or "local_jsonl"
+    )
     accepted_answers = _string_list_field(path, line_no, row, "accepted_answers")
-    tags = _string_list_field(path, line_no, row, "tags")
+    row_tags = _string_list_field(path, line_no, row, "tags")
+    tags = tuple(dict.fromkeys((*default_tags, *row_tags)))
     metadata = _metadata_field(path, line_no, row)
 
     return EvalItem(
@@ -246,12 +286,15 @@ def _jsonl_row_to_item(path: Path, line_no: int, row: Any) -> EvalItem:
     )
 
 
-def load_jsonl_dataset(path: str | Path, limit: int | None = None) -> list[EvalItem]:
+def load_jsonl_dataset(path: str | Path, limit: int | None = None,
+                       default_category: str | None = None,
+                       default_tags: tuple[str, ...] = ()) -> list[EvalItem]:
     """Load a local JSONL eval dataset.
 
     Each non-blank line must be a JSON object with a `prompt` (or `question`)
     string and an `expected` (or `answer`) string. Optional fields are `id`,
-    `accepted_answers`, `category`, `tags`, and `metadata`.
+    `accepted_answers`, `category`, `tags`, and `metadata`. Manifest callers may
+    supply default category/tags for rows that do not specify their own category.
     """
     dataset_path = Path(path)
     try:
@@ -267,12 +310,172 @@ def load_jsonl_dataset(path: str | Path, limit: int | None = None) -> list[EvalI
             row = json.loads(line)
         except json.JSONDecodeError as exc:
             raise _line_error(path=dataset_path, line_no=line_no, message=f"invalid JSON: {exc.msg}") from exc
-        items.append(_jsonl_row_to_item(dataset_path, line_no, row))
+        items.append(_jsonl_row_to_item(
+            dataset_path,
+            line_no,
+            row,
+            default_category=default_category,
+            default_tags=default_tags,
+        ))
         if limit is not None and len(items) >= limit:
             break
     if not items:
         raise DatasetLoadError(f"{dataset_path}: no eval rows found")
     return items
+
+
+def _manifest_string(value: Any, path: Path, key: str, *, required: bool = True) -> str | None:
+    if value is None:
+        if required:
+            raise _manifest_error(path, key, "missing required string")
+        return None
+    if not isinstance(value, str):
+        raise _manifest_error(path, key, "must be a string")
+    value = value.strip()
+    if required and not value:
+        raise _manifest_error(path, key, "must not be empty")
+    return value or None
+
+
+def _manifest_tags(value: Any, path: Path, key: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise _manifest_error(path, key, "must be a list of strings")
+    tags: list[str] = []
+    for idx, item in enumerate(value):
+        if not isinstance(item, str):
+            raise _manifest_error(path, f"{key}[{idx}]", "must be a string")
+        item = item.strip()
+        if not item:
+            raise _manifest_error(path, f"{key}[{idx}]", "must not be empty")
+        tags.append(item)
+    return tuple(dict.fromkeys(tags))
+
+
+def _manifest_limit(value: Any, path: Path, key: str) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise _manifest_error(path, key, "must be a positive integer")
+    if value <= 0:
+        raise _manifest_error(path, key, "must be a positive integer")
+    return value
+
+
+def _manifest_object(value: Any, path: Path, key: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _manifest_error(path, key, "must be an object")
+    return value
+
+
+def _resolve_manifest_dataset_path(manifest_path: Path, raw_path: str, key: str) -> Path:
+    candidate = Path(raw_path).expanduser()
+    if candidate.suffix != ".jsonl":
+        raise _manifest_error(manifest_path, key, "must point to a .jsonl file")
+    if candidate.is_absolute():
+        return candidate
+
+    manifest_dir = manifest_path.parent.resolve()
+    joined = manifest_dir / candidate
+    resolved = joined.resolve(strict=joined.exists())
+    if not resolved.is_relative_to(manifest_dir):
+        raise _manifest_error(
+            manifest_path,
+            key,
+            f"relative path '{raw_path}' escapes manifest directory '{manifest_dir}'",
+        )
+    return resolved
+
+
+def read_dataset_manifest(path: str | Path) -> DatasetManifest:
+    """Read and validate a JSON manifest that groups local JSONL eval datasets."""
+    manifest_path = Path(path).expanduser()
+    try:
+        raw = manifest_path.read_text()
+    except OSError as exc:
+        raise DatasetLoadError(f"{manifest_path}: {exc}") from exc
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DatasetLoadError(
+            f"{manifest_path}: line {exc.lineno}: invalid JSON manifest: {exc.msg}"
+        ) from exc
+    data = _manifest_object(data, manifest_path, "$")
+
+    defaults_raw = data.get("defaults", {})
+    defaults_data = _manifest_object(defaults_raw, manifest_path, "defaults")
+    defaults = ManifestDefaults(
+        category=_manifest_string(
+            defaults_data.get("category"),
+            manifest_path,
+            "defaults.category",
+            required=False,
+        ),
+        tags=_manifest_tags(defaults_data.get("tags"), manifest_path, "defaults.tags"),
+        limit=_manifest_limit(defaults_data.get("limit"), manifest_path, "defaults.limit"),
+        gates=defaults_data.get("gates") or None,
+    )
+    if defaults.gates is not None:
+        _manifest_object(defaults.gates, manifest_path, "defaults.gates")
+
+    datasets_raw = data.get("datasets")
+    if not isinstance(datasets_raw, list) or not datasets_raw:
+        raise _manifest_error(manifest_path, "datasets", "must be a non-empty list")
+
+    datasets: list[ManifestDataset] = []
+    for idx, entry in enumerate(datasets_raw):
+        key = f"datasets[{idx}]"
+        if isinstance(entry, str):
+            raw_path = _manifest_string(entry, manifest_path, key)
+            category = None
+            tags: tuple[str, ...] = ()
+        else:
+            entry_data = _manifest_object(entry, manifest_path, key)
+            raw_path = _manifest_string(entry_data.get("path"), manifest_path, f"{key}.path")
+            category = _manifest_string(
+                entry_data.get("category"),
+                manifest_path,
+                f"{key}.category",
+                required=False,
+            )
+            tags = _manifest_tags(entry_data.get("tags"), manifest_path, f"{key}.tags")
+        assert raw_path is not None
+        path_key = f"{key}.path" if not isinstance(entry, str) else key
+        datasets.append(ManifestDataset(
+            path=_resolve_manifest_dataset_path(manifest_path, raw_path, path_key),
+            category=category,
+            tags=tags,
+        ))
+
+    return DatasetManifest(path=manifest_path, datasets=tuple(datasets), defaults=defaults)
+
+
+def load_dataset_manifest(path: str | Path, limit: int | None = None,
+                          manifest: DatasetManifest | None = None) -> ManifestLoadResult:
+    """Load all JSONL datasets named by a manifest, applying manifest defaults."""
+    manifest = manifest or read_dataset_manifest(path)
+    effective_limit = limit if limit is not None else manifest.defaults.limit
+    items: list[EvalItem] = []
+    for dataset in manifest.datasets:
+        remaining = None if effective_limit is None else effective_limit - len(items)
+        if remaining is not None and remaining <= 0:
+            break
+        category = dataset.category or manifest.defaults.category
+        tags = tuple(dict.fromkeys((*manifest.defaults.tags, *dataset.tags)))
+        items.extend(load_jsonl_dataset(
+            dataset.path,
+            limit=remaining,
+            default_category=category,
+            default_tags=tags,
+        ))
+    if not items:
+        raise DatasetLoadError(f"{manifest.path}: no eval rows found")
+    return ManifestLoadResult(
+        label=f"manifest:{manifest.path}",
+        items=items,
+        manifest=manifest,
+    )
 
 
 def available_datasets() -> list[str]:

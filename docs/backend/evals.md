@@ -20,6 +20,9 @@ no existing module.
   TruthfulQA-style negative-control smoke set `truthful_qa_smoke`, and the
   anchoring negative-control `misleading_consensus`. `load_jsonl_dataset()` adds
   local JSONL benchmark plugs behind the same shape with no network downloads.
+  `read_dataset_manifest()`/`load_dataset_manifest()` group one or more local
+  JSONL files behind a JSON manifest, applying default category/tags/limit/gate
+  settings.
 - **`runner.py`** — an `Arm` (name, pattern_id, model_id, members/judge) with
   `options()` and a `calls_per_item()` cost proxy (single=1; council=members+1).
   `run_arm(arm, items)` drives `get_pattern(...).stream(req)`, collects the final
@@ -32,7 +35,8 @@ no existing module.
   to override). `--dataset` is constrained to built-in dataset names.
   `--dataset-file path/to/file.jsonl` loads a local JSONL file instead while
   preserving preset defaults for limit/member count and all regression-gate
-  flags.
+  flags. `--dataset-manifest path/to/manifest.json` loads multiple local JSONL
+  suites from one manifest; it is mutually exclusive with `--dataset-file`.
   `--preset local-smoke|negative-control|anchoring-negative-control|council-3`
   gives repeatable defaults; `--json-out` and `--markdown-out` write stable
   reports. `db.init_db()` first so registry can read the Ollama host. Prints
@@ -63,6 +67,39 @@ line number for invalid JSON, missing prompt/answer, wrong field types, and text
 fields over 20,000 characters. Blank lines are ignored; an empty file is an
 error.
 
+## Dataset manifest schema
+Manifests are JSON files. YAML is intentionally not part of the harness contract
+even though other project dependencies may know how to parse it.
+
+```json
+{
+  "defaults": {
+    "category": "local_manifest",
+    "tags": ["smoke"],
+    "limit": 20,
+    "gates": {
+      "min_accuracy": {"single": 0.8, "council": 0.8},
+      "max_cost_per_correct": {"council": 4.0},
+      "max_relative_cost": {"council": 2.0},
+      "relative_baseline": "single"
+    }
+  },
+  "datasets": [
+    "suite-a.jsonl",
+    {"path": "nested/suite-b.jsonl", "category": "truthfulness", "tags": ["myths"]}
+  ]
+}
+```
+
+`datasets` must be a non-empty list of `.jsonl` paths or objects with a `path`.
+Relative paths resolve from the manifest directory and are rejected if `..` or a
+symlink would escape that directory. Absolute paths are allowed because the user
+spelled the full path explicitly. Manifest default `category` applies only when
+a JSONL row has no `category`; manifest and dataset-entry `tags` are prepended to
+row tags. Manifest `limit` caps the combined item list unless `--limit` is
+passed. Manifest gate defaults become the base `GateConfig`; CLI gate flags such
+as `--min-accuracy council=0.9` override matching manifest defaults.
+
 ## Principles (from Research R6)
 - **Verifiable-first**: exact-checkable answers → no LLM judge in the loop.
 - **Honest stats**: only claim a council win when it's BOTH more accurate AND
@@ -87,8 +124,9 @@ error.
 ## Tests
 `backend/tests/test_evals.py` — hermetic (mocked patterns, no models): scoring
 and answer aliases, built-in datasets, local JSONL loading/validation, metadata
-and tags, McNemar exactness, cost proxy, structured reports,
-no-improvement/cost-worse reporting, regression-gate pass/fail behavior,
-cost-per-correct and relative-cost failures, CLI flag parsing/report text, and
-the runner over a fake pattern. Run with the normal `uv run pytest`. A live run
-(`python -m evals.run --preset negative-control`) needs local Ollama.
+and tags, dataset manifest loading/path safety/defaults, McNemar exactness, cost
+proxy, structured reports, no-improvement/cost-worse reporting, regression-gate
+pass/fail behavior, cost-per-correct and relative-cost failures, CLI flag
+parsing/report text, and the runner over a fake pattern. Run with the normal
+`uv run pytest`. A live run (`python -m evals.run --preset negative-control`)
+needs local Ollama.
