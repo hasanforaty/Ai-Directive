@@ -4,8 +4,9 @@ the shared `tools.py` registry, so the agent AND the workflow engine can call th
 Local-first: zero-config unless an MCP config file is present (`AIDIR_MCP_CONFIG`,
 default `backend/mcp_servers.json`). Servers are stdio subprocesses, configured
 like Claude Desktop's `mcpServers` block. Each discovered tool is registered as
-`mcp__<server>__<tool>` and marked `mutates=True` so the agent's approval gate
-covers it (we can't know an external tool's side effects — confirm before run).
+`mcp__<server>__<tool>`. MCP read-only annotations and a small reviewed allowlist
+keep obvious read tools out of workflow mutation gates; unknown tools remain
+`mutates=True` so the agent approval gate covers possible side effects.
 
 Session model: a fresh, short-lived stdio session per discovery/call. Simpler and
 more robust than holding long-lived subprocess sessions across the app lifetime —
@@ -31,6 +32,16 @@ log = logging.getLogger("aidir.mcp")
 
 MCP_TOOL_PREFIX = "mcp__"
 MCP_ENABLED_PREFIX = "mcp_enabled:"
+_READ_ONLY_TOOL_NAMES = {
+    "get_current_time",
+    "git_status",
+    "git_log",
+    "git_diff",
+    "git_show",
+    "git_branch",
+    "git_tag",
+    "sequentialthinking",
+}
 
 SERVER_STATUS: dict[str, dict] = {}
 
@@ -431,6 +442,16 @@ def _make_run(cfg: dict, tool_name: str, server_name: str = "unknown", mutates: 
     return run
 
 
+def _mcp_tool_mutates(server_name: str, mt) -> bool:
+    annotations = getattr(mt, "annotations", None)
+    read_only = getattr(annotations, "readOnlyHint", None) if annotations is not None else None
+    if read_only is True:
+        return False
+    if f"{server_name}/{mt.name}" in _READ_ONLY_TOOL_NAMES or mt.name in _READ_ONLY_TOOL_NAMES:
+        return False
+    return True
+
+
 async def sync() -> dict:
     """Rebuild registered MCP tools and status from config + DB overrides.
 
@@ -452,12 +473,13 @@ async def sync() -> dict:
             SERVER_STATUS[name] = {"connected": False, "tool_count": 0, "error": str(e)}
             continue
         for mt in mcp_tools:
+            mutates = _mcp_tool_mutates(name, mt)
             tools.register(tools.Tool(
                 name=f"{MCP_TOOL_PREFIX}{name}__{mt.name}",
                 description=(mt.description or f"{name}: {mt.name}")[:1000],
                 input_schema=mt.inputSchema or {"type": "object", "properties": {}},
-                run=_make_run(cfg, mt.name, server_name=name, mutates=True),
-                mutates=True,  # unknown external side effects → gate behind approval
+                run=_make_run(cfg, mt.name, server_name=name, mutates=mutates),
+                mutates=mutates,
             ))
             total += 1
         SERVER_STATUS[name] = {"connected": True, "tool_count": len(mcp_tools), "error": None}

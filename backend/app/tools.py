@@ -126,6 +126,24 @@ def _workflow_allowed_roots() -> list[Path]:
     return roots
 
 
+def default_browse_root() -> Path | None:
+    """Default root for relative host paths outside an agent workspace."""
+    roots = _workflow_allowed_roots()
+    project = config.BACKEND_DIR.parent.resolve()
+    for root in roots:
+        if _is_within(project, root):
+            return project
+    return roots[0] if roots else None
+
+
+def browse_root_summary() -> str:
+    roots = [str(root) for root in _workflow_allowed_roots()]
+    default = default_browse_root()
+    if default:
+        return f"default relative root: {default}; allowed roots: {', '.join(roots)}"
+    return f"allowed roots: {', '.join(roots)}"
+
+
 def _is_protected(path: Path) -> bool:
     """The app's own tree and credential files are off-limits to workflow tools."""
     if _is_within(path, config.BACKEND_DIR.resolve()):
@@ -158,16 +176,34 @@ def _resolve_in(workspace: Path | None, raw: str) -> Path:
             raise ValueError(f"path '{raw}' escapes the workspace")
         return candidate
 
-    candidate = Path(raw).expanduser().resolve()
+    raw_path = Path(raw).expanduser()
+    if raw_path.is_absolute():
+        candidate = raw_path.resolve()
+    else:
+        default_root = default_browse_root()
+        if default_root is None:
+            raise ValueError("no allowed roots are configured for host file access")
+        candidate = (default_root / raw_path).resolve()
     if not any(_is_within(candidate, r) for r in _workflow_allowed_roots()):
-        raise ValueError(f"path '{raw}' is outside the allowed roots (set BROWSE_ROOTS to widen)")
+        raise ValueError(f"path '{raw}' resolves to '{candidate}', outside the allowed roots (set BROWSE_ROOTS to widen)")
     if _is_protected(candidate):
-        raise ValueError(f"path '{raw}' targets a protected location (app internals or credentials)")
+        raise ValueError(f"path '{raw}' resolves to protected location '{candidate}' (app internals or credentials)")
     return candidate
 
 
 def _workspace_scoped(params: dict, ctx: ToolContext) -> bool:
     return ctx.workspace is not None
+
+
+def _workspace_or_project_scoped(params: dict, ctx: ToolContext) -> bool:
+    if ctx.workspace is not None:
+        return True
+    raw = params.get("path", ".")
+    try:
+        candidate = _resolve_in(None, str(raw))
+    except Exception:
+        return False
+    return _is_within(candidate, config.BACKEND_DIR.parent.resolve())
 
 
 def _rag_tag_scoped(params: dict, ctx: ToolContext) -> bool:
@@ -228,7 +264,7 @@ register(Tool(
     run=_read_file,
     sensitive_read=True,
     sensitive_reason="can read local file contents",
-    safe_read_context=_workspace_scoped,
+    safe_read_context=_workspace_or_project_scoped,
 ))
 
 register(Tool(
@@ -245,7 +281,7 @@ register(Tool(
     run=_list_dir,
     sensitive_read=True,
     sensitive_reason="can enumerate broad local filesystem paths",
-    safe_read_context=_workspace_scoped,
+    safe_read_context=_workspace_or_project_scoped,
 ))
 
 def _run_command(params: dict, ctx: ToolContext) -> dict:

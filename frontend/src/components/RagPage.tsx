@@ -37,6 +37,8 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
   const [searchTagInput, setSearchTagInput] = useState('')
   const [hits, setHits] = useState<RagHit[] | null>(null)
   const [searching, setSearching] = useState(false)
+  const canIngest = mode === 'text' ? !!text.trim() : mode === 'url' ? !!url.trim() : !!file
+  const canSearch = !!query.trim()
 
   async function refresh() {
     try { setDocs(await api.ragDocuments()) } catch (e) { toast.error((e as Error).message) }
@@ -159,7 +161,7 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
               onChange={(e) => setUrl(e.target.value)}
             />
           )}
-          <Button onClick={() => void ingest()} disabled={ingesting || (mode === 'file' && !file)} className="gap-1.5">
+          <Button onClick={() => void ingest()} disabled={ingesting || !canIngest} className="gap-1.5">
             {ingesting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             {ingesting ? 'Ingesting…' : 'Ingest'}
           </Button>
@@ -178,7 +180,7 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void runSearch() }}
             />
-            <Button onClick={() => void runSearch()} disabled={searching} className="gap-1.5">
+            <Button onClick={() => void runSearch()} disabled={searching || !canSearch} className="gap-1.5">
               {searching ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
               Search
             </Button>

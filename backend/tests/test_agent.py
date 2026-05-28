@@ -117,6 +117,28 @@ async def test_agent_blocks_sensitive_read_without_approval_or_allowlist(monkeyp
     assert "private" not in str(obs[0].data["result"])
 
 
+async def test_agent_allows_project_scoped_read_in_auto_mode(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    backend = project / "backend"
+    backend.mkdir(parents=True)
+    (project / "README.md").write_text("project read ok")
+    monkeypatch.setattr(config, "BACKEND_DIR", backend)
+    monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
+    monkeypatch.setattr(config, "browse_roots", lambda: [tmp_path])
+    monkeypatch.setattr(structured, "decide", _script([
+        {"thought": "read", "action": "read_file", "action_input": {"path": "README.md"}},
+        {"thought": "done", "action": "finish", "action_input": {"answer": "ok"}},
+    ]))
+    req = ChatRequest(messages=[], model_id="ollama/dummy", options={
+        "goal": "read readme", "tools": ["read_file"],
+    })
+
+    events = await _collect(req)
+
+    obs = [e for e in events if e.data.get("phase") == "observation"]
+    assert obs[0].data["result"]["content"] == "project read ok"
+
+
 async def test_agent_allows_approved_sensitive_read(monkeypatch, tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("private")
@@ -233,12 +255,43 @@ async def test_agent_use_skill_narrows_available_tools(monkeypatch, tmp_path):
 async def test_agent_step_cap_errors(monkeypatch):
     # Never finishes -> should hit the step cap and emit an error.
     monkeypatch.setattr(structured, "decide", _script(
-        [{"thought": "loop", "action": "list_dir", "action_input": {"path": "."}}] * 10))
+        [{"thought": "loop", "action": "list_dir", "action_input": {"path": "/etc"}}] * 10))
     req = ChatRequest(messages=[], model_id="ollama/dummy",
                       options={"goal": "x", "tools": ["list_dir"], "max_steps": 3})
     events = await _collect(req)
     assert events[-1].type == "error"
     assert "step limit" in events[-1].text
+    assert any(e.type == "token" and "I could not complete the agent run" in e.text for e in events)
+
+
+async def test_agent_breaks_repeated_successful_tool_loop(monkeypatch, tmp_path):
+    (tmp_path / "a.txt").write_text("hi")
+    monkeypatch.setattr(structured, "decide", _script(
+        [{"thought": "loop", "action": "list_dir", "action_input": {"path": "."}}] * 10))
+    req = ChatRequest(messages=[], model_id="ollama/dummy",
+                      options={"goal": "list once", "tools": ["list_dir"], "workspace": tmp_path, "max_steps": 8})
+
+    events = await _collect(req)
+
+    observations = [e for e in events if e.data.get("phase") == "observation"]
+    assert len(observations) == 2
+    assert events[-1].type == "error"
+    assert "repeated the same successful list_dir call" in events[-1].text
+    assert any(e.type == "token" and "Last action: list_dir" in e.text for e in events)
+
+
+async def test_agent_relative_host_paths_resolve_against_default_browse_root(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "README.md").write_text("ok")
+    monkeypatch.setattr(config, "BACKEND_DIR", project / "backend")
+    monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
+    monkeypatch.setattr(config, "browse_roots", lambda: [tmp_path])
+
+    out = await tools.run_tool(tools.get("read_file"), {"path": "README.md"}, tools.ToolContext())
+
+    assert out["path"] == str(project / "README.md")
+    assert out["content"] == "ok"
 
 
 def test_agent_run_rejects_missing_data_file_without_creating_session(tmp_path, monkeypatch):

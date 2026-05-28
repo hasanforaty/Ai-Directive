@@ -1,6 +1,7 @@
 """MCP catalog → config conversion + add/remove config writes (no servers run)."""
 
 import json
+from types import SimpleNamespace
 
 from app import mcp_catalog, mcp_client
 
@@ -68,3 +69,15 @@ def test_add_respects_existing_servers_key(tmp_path, monkeypatch):
     mcp_client.add_server("time", mcp_catalog.to_config(mcp_catalog.get("time")))
     data = json.loads(cfg_path.read_text())
     assert "mcpServers" not in data and set(data["servers"]) == {"existing", "time"}
+
+
+def test_mcp_read_only_hint_marks_tool_non_mutating():
+    mt = SimpleNamespace(name="anything", annotations=SimpleNamespace(readOnlyHint=True))
+    assert mcp_client._mcp_tool_mutates("custom", mt) is False
+
+
+def test_mcp_common_read_tools_are_not_mutating():
+    assert mcp_client._mcp_tool_mutates("git", SimpleNamespace(name="git_status", annotations=None)) is False
+    assert mcp_client._mcp_tool_mutates("time", SimpleNamespace(name="get_current_time", annotations=None)) is False
+    assert mcp_client._mcp_tool_mutates("sequential-thinking", SimpleNamespace(name="sequentialthinking", annotations=None)) is False
+    assert mcp_client._mcp_tool_mutates("git", SimpleNamespace(name="git_commit", annotations=None)) is True
