@@ -24,6 +24,7 @@ FastAPI (backend/app/main.py)
       ├── structured.py    constrained-JSON reliability core
       ├── grounding.py     Docs/Web context assembly for Chat/Council/Group
       ├── rag.py           local Knowledge ingestion + retrieval
+      ├── memory.py        planned file-backed Second Mind notes + recall index
       ├── context.py       per-model history budgeting + memory controls
       ├── registry.py      local/cloud/custom/remote model hub → LiteLLM kwargs
       ├── provider_profiles.py  declarative OpenAI-compatible provider JSON
@@ -41,13 +42,18 @@ LiteLLM ──► Ollama local/cloud + OpenAI/Anthropic/Gemini + OpenRouter/cust
       └── MCP stdio servers (tools, unsandboxed host processes)
       │
       ▼
-SQLite (conversations, messages, workflows/runs, agent sessions, Knowledge, settings)
+SQLite (conversations, messages, workflows/runs, agent sessions, Knowledge,
+Second Mind derived indexes, settings)
 ```
 
 Authenticated remote AI Directive nodes are implemented as inference-only model
 routes. The initiating app keeps ownership of conversations, context, workflows,
 agents, Knowledge, and workspaces; remote nodes only receive the model request
 for the selected remote model. See [REMOTE_NODES.md](REMOTE_NODES.md).
+
+Second Mind memory is planned in [SECOND_MIND.md](SECOND_MIND.md): Markdown note
+files are the source of truth, SQLite stores derived indexes/audit rows, and
+recalled notes enter prompts only as visible, untrusted context.
 
 ## The core idea: a pattern is a plugin
 

@@ -136,6 +136,12 @@ Already merged:
   cosine similarity with a lightweight lexical scorer over title/source/text, so
   exact project terms, IDs, and filenames can outrank semantically similar but
   textually irrelevant chunks.
+- Stabilization report fixes from `DEBUG_ORCHESTRATOR_REPORT.md` and
+  `STABILIZATION_REAL_USECASE_REPORT.md`: SearXNG health no longer emits empty
+  timeout diagnostics, read-only project agents can use project-relative paths
+  safely, agent loop/delegate failures surface partial answers and errors,
+  common read-only MCP tools avoid mutation gates, and Knowledge empty actions
+  are disabled.
 
 The untracked report files currently expected in the main checkout are
 `DEBUG_ORCHESTRATOR_REPORT.md` and `STABILIZATION_REAL_USECASE_REPORT.md`,
@@ -159,26 +165,13 @@ the same change.
 
 ## Recommended Order
 
-### 1. Stabilization Report Intake And Fix Queue
-
-Goal: consume external AI tester/debugger reports before expanding the product
-surface further.
-
-Scope:
-
-- Read `DEBUG_ORCHESTRATOR_REPORT.md` and
-  `STABILIZATION_REAL_USECASE_REPORT.md` when the user says they are ready.
-- Classify findings as functional bugs, UX gaps, provider/config failures,
-  missing automated tests, or future enhancements.
-- Convert validated findings into ordered fix phases with owners/worktrees.
-- Add or update automated tests for every fixed regression where practical.
-
-### 2. Second Mind Memory Design
+### 1. Second Mind Memory Design
 
 Goal: define durable, inspectable memory before implementation starts.
 
 Scope:
 
+- Use [SECOND_MIND.md](SECOND_MIND.md) as the implementation contract.
 - Split memory into app/user memory and project memory.
 - Store project memory in visible project-local files such as
   `.aidir/memory/*.md`; keep SQLite/vector indexes as derived caches.
@@ -188,7 +181,7 @@ Scope:
 - Define user controls for search, add, edit, pin, forget, disable, export, and
   per-project opt-in.
 
-### 3. Second Mind Memory P1: Backend MVP
+### 2. Second Mind Memory P1: Backend MVP
 
 Goal: create the storage and API foundation without silent prompt injection.
 
@@ -200,7 +193,7 @@ Scope:
 - Add tests for storage, project isolation, tag filtering, and deletion.
 - Do not automatically inject memory into model prompts in this phase.
 
-### 4. Second Mind Memory P2: Recall Integration
+### 3. Second Mind Memory P2: Recall Integration
 
 Goal: make memory useful in real runs while keeping it visible and controllable.
 
@@ -212,7 +205,7 @@ Scope:
 - Ensure CLI detects project memory from the current working directory.
 - Keep memory disabled for a run when the user explicitly turns it off.
 
-### 5. Second Mind Memory P3: Inspector UI And CLI Commands
+### 4. Second Mind Memory P3: Inspector UI And CLI Commands
 
 Goal: let users understand and manage what the app remembers.
 
@@ -224,7 +217,7 @@ Scope:
   `/memory off`, `/memory project on`, and `/memory forget <id>`.
 - Add clear indicators such as `Memory: project + app` or `Memory: off`.
 
-### 6. Second Mind Memory P4: Reviewed Auto-Extraction
+### 5. Second Mind Memory P4: Reviewed Auto-Extraction
 
 Goal: help users create memory without making hidden irreversible changes.
 
@@ -237,7 +230,7 @@ Scope:
 - Never store secrets, one-off task text, or transient provider errors by
   default.
 
-### 7. Second Mind Memory P5: Eval And Safety Hardening
+### 6. Second Mind Memory P5: Eval And Safety Hardening
 
 Goal: prove memory improves useful recall without corrupting unrelated tasks.
 
@@ -249,6 +242,17 @@ Scope:
 - Add audit logs for recalled memory ids without storing prompt bodies.
 - Add regression tests for forgetting and project isolation.
 
+### 7. Anthropic-Compatible Local Endpoint
+
+Goal: let external Anthropic `/v1/messages` clients use AI Directive local models.
+
+Scope:
+
+- Add an opt-in, localhost/token-protected `/v1/messages` adapter.
+- Start with plain text and streaming.
+- Default to local Ollama models only; require explicit opt-in before exposing
+  cloud-keyed or remote-node routes so the app cannot become a paid-key relay.
+
 ### 8. RAG Quality Follow-Up
 
 Goal: improve citation precision beyond the first hybrid retrieval pass.
@@ -258,7 +262,18 @@ Scope:
 - Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.
 - Stronger inline citation rendering, hovercards, and source-title polish.
 
-### 9. Advanced Chat Tools Contracts: Remaining Designs
+### 9. Security / MCP Hardening Follow-Up
+
+Goal: continue hardening host-executed and stored-context surfaces.
+
+Scope:
+
+- mcp-scan or equivalent MCP config/tool scan before enabling high-risk servers.
+- Markdown/image/link exfiltration CSP review.
+- Additional prompt-injection and stored-memory safety benches.
+- Symlink/TOCTOU hardening review for file tools if new memory paths expose it.
+
+### 10. Advanced Chat Tools Contracts: Remaining Designs
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -268,7 +283,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 10. No-Docker / Desktop Launcher Follow-Up
+### 11. No-Docker / Desktop Launcher Follow-Up
 
 Goal: finish the first-run experience so users do not manually assemble local
 services.
@@ -279,7 +294,7 @@ Scope:
 - Keep first-run launch paths simple for non-developer installs.
 - Continue reducing required manual configuration.
 
-### 11. Faster Local Inference
+### 12. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -299,7 +314,8 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Stabilization Report Intake And
-Fix Queue**, followed by **Second Mind Memory Design**. Do not start memory
-implementation until the external reports have been read and the memory design
-doc is agreed, unless the user explicitly asks for a narrower worktree.
+The next recommended implementation phase is **Second Mind Memory Backend MVP**,
+using [SECOND_MIND.md](SECOND_MIND.md) as the contract. Continue through Phase 6
+in separate worktrees where possible: backend MVP, explicit recall, inspector
+UI/CLI, reviewed extraction, and eval/safety hardening. After Phase 6, pause and
+re-plan around the remaining tasks above.
