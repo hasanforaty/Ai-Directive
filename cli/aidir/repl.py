@@ -71,7 +71,8 @@ def _send(line: str, session: commands.Session) -> None:
     participants = session.members or None if is_group else None
     try:
         events = backend.stream_events(
-            session.messages, session.model_id, session.pattern, members, judge, participants)
+            session.messages, session.model_id, session.pattern, members, judge, participants,
+            use_memory=session.use_memory, memory_tags=session.memory_tags)
         final, canceled = render.render_stream(events, session.pattern)
     except backend.BackendError as exc:
         render.console.print(f"[red]{exc}[/]")

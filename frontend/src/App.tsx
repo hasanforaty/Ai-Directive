@@ -8,7 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, ChevronLeft, ChevronRight, Globe, Link2, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Database, Globe, Link2, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -22,6 +22,7 @@ import { ComparePage } from './components/ComparePage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
 import { DevPage } from './components/DevPage'
+import { MemoryPage } from './components/MemoryPage'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
@@ -49,6 +50,8 @@ function ChatToolsPopover({
   setSelectedDocTags,
   useWeb,
   setUseWeb,
+  useSecondMind,
+  setUseSecondMind,
   fetchUrls,
   setFetchUrls,
   memoryMode,
@@ -63,6 +66,8 @@ function ChatToolsPopover({
   setSelectedDocTags: (value: string[]) => void
   useWeb: boolean
   setUseWeb: (value: boolean) => void
+  useSecondMind: boolean
+  setUseSecondMind: (value: boolean) => void
   fetchUrls: string[]
   setFetchUrls: (value: string[]) => void
   memoryMode: ChatMemoryMode
@@ -72,7 +77,7 @@ function ChatToolsPopover({
 }) {
   const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch'>('main')
   const [urlInput, setUrlInput] = useState('')
-  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(memoryMode !== 'auto')
+  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto')
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
   const toggleTag = (tag: string) => {
     setSelectedDocTags(selectedDocTags.includes(tag)
@@ -252,6 +257,16 @@ function ChatToolsPopover({
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </button>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
+              <span className="flex min-w-0 items-center gap-2">
+                <Database className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Second Mind</span>
+                  <span className="block truncate text-xs text-muted-foreground">Recall long-lived Memory notes</span>
+                </span>
+              </span>
+              <Switch checked={useSecondMind} onCheckedChange={setUseSecondMind} />
+            </label>
             <div className="rounded-md px-2 py-2">
               <div className="mb-2 flex min-w-0 items-center gap-2">
                 <Brain className="size-4 shrink-0 text-primary" />
@@ -304,6 +319,7 @@ export default function App() {
   const [showParticipants, setShowParticipants] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
   const [useDocs, setUseDocs] = useState(false)
+  const [useSecondMind, setUseSecondMind] = useState(false)
   const [fetchUrls, setFetchUrls] = useState<string[]>([])
   const [ragTags, setRagTags] = useState<string[]>([])
   const [selectedDocTags, setSelectedDocTags] = useState<string[]>([])
@@ -526,6 +542,7 @@ export default function App() {
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
         fetch_urls: fetchUrls.length ? fetchUrls : undefined,
+        use_memory: useSecondMind || undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -556,6 +573,7 @@ export default function App() {
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
         fetch_urls: fetchUrls.length ? fetchUrls : undefined,
+        use_memory: useSecondMind || undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
       }
@@ -598,6 +616,8 @@ export default function App() {
       setSelectedDocTags={setSelectedDocTags}
       useWeb={useWeb}
       setUseWeb={setUseWeb}
+      useSecondMind={useSecondMind}
+      setUseSecondMind={setUseSecondMind}
       fetchUrls={fetchUrls}
       setFetchUrls={setFetchUrls}
       memoryMode={memoryMode}
@@ -631,6 +651,8 @@ export default function App() {
         <ComparePage models={chatModels} />
       ) : view === 'knowledge' ? (
         <RagPage onChanged={() => { void refreshRagTags() }} />
+      ) : view === 'memory' ? (
+        <MemoryPage />
       ) : view === 'dev' ? (
         <DevPage />
       ) : view === 'settings' ? (

@@ -8,6 +8,8 @@ Tables:
   provider_profiles(provider, label, profile_json, created_at, updated_at)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   mcp_tool_calls(server, tool, mutates, status, input_summary, output_summary, ...)
+  memory_notes(...)          -- derived index over file-backed Second Mind notes
+  memory_proposals(...)      -- reviewed auto-extraction queue
   library(name, ...)          -- the user's editable local-model list
 """
 
@@ -22,7 +24,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 BACKUP_DIR_NAME = "backups"
 
 
@@ -304,11 +306,55 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             embedding   TEXT NOT NULL,      -- JSON float array (cosine KNN in Python)
             dims        INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS memory_notes (
+            id           TEXT PRIMARY KEY,
+            title        TEXT NOT NULL,
+            scope        TEXT NOT NULL,      -- app | project
+            project_path TEXT,
+            path         TEXT NOT NULL,
+            body         TEXT NOT NULL,
+            tags         TEXT NOT NULL DEFAULT '[]',
+            links        TEXT NOT NULL DEFAULT '[]',
+            pinned       INTEGER NOT NULL DEFAULT 0,
+            importance   REAL NOT NULL DEFAULT 0,
+            source       TEXT,
+            source_ref   TEXT,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL,
+            indexed_at   REAL NOT NULL,
+            mtime        REAL,
+            content_hash TEXT
+        );
+        CREATE TABLE IF NOT EXISTS memory_recall_events (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            query        TEXT NOT NULL,
+            note_ids     TEXT NOT NULL,
+            scores       TEXT NOT NULL,
+            scope        TEXT NOT NULL,
+            project_path TEXT,
+            created_at   REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS memory_proposals (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            status      TEXT NOT NULL DEFAULT 'pending',
+            operation   TEXT NOT NULL,
+            note_id     TEXT,
+            payload     TEXT NOT NULL,
+            reason      TEXT,
+            source      TEXT,
+            source_ref  TEXT,
+            created_at  REAL NOT NULL,
+            decided_at  REAL
+        );
         CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_created_at ON mcp_tool_calls(created_at);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_server_tool ON mcp_tool_calls(server, tool);
         CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
         CREATE INDEX IF NOT EXISTS idx_rag_document_tags_tag ON rag_document_tags(tag_id);
+        CREATE INDEX IF NOT EXISTS idx_memory_notes_scope ON memory_notes(scope, project_path);
+        CREATE INDEX IF NOT EXISTS idx_memory_notes_updated_at ON memory_notes(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_memory_recall_created_at ON memory_recall_events(created_at);
+        CREATE INDEX IF NOT EXISTS idx_memory_proposals_status ON memory_proposals(status, created_at);
         """
     )
     # Migrations: add newer columns to a pre-existing conversations table.
@@ -334,6 +380,158 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
     wcols = [r[1] for r in cur.execute("PRAGMA table_info(workflow_steps)").fetchall()]
     if "input_schema" not in wcols:
         cur.execute("ALTER TABLE workflow_steps ADD COLUMN input_schema TEXT")
+    if "output_schema" not in wcols:
+        cur.execute("ALTER TABLE workflow_steps ADD COLUMN output_schema TEXT")
+
+
+# --- Second Mind memory -----------------------------------------------------
+
+def _row_to_memory_note(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["tags"] = json.loads(d.get("tags") or "[]")
+    d["links"] = json.loads(d.get("links") or "[]")
+    d["pinned"] = bool(d.get("pinned"))
+    return d
+
+
+def upsert_memory_note(note: dict) -> dict:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO memory_notes(id, title, scope, project_path, path, body, tags, links, pinned, "
+            "importance, source, source_ref, created_at, updated_at, indexed_at, mtime, content_hash) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET title=excluded.title, scope=excluded.scope, "
+            "project_path=excluded.project_path, path=excluded.path, body=excluded.body, "
+            "tags=excluded.tags, links=excluded.links, pinned=excluded.pinned, "
+            "importance=excluded.importance, source=excluded.source, source_ref=excluded.source_ref, "
+            "updated_at=excluded.updated_at, indexed_at=excluded.indexed_at, mtime=excluded.mtime, "
+            "content_hash=excluded.content_hash",
+            (
+                note["id"], note["title"], note["scope"], note.get("project_path"), note["path"],
+                note.get("body") or "", json.dumps(note.get("tags") or []),
+                json.dumps(note.get("links") or []), 1 if note.get("pinned") else 0,
+                float(note.get("importance") or 0), note.get("source"), note.get("source_ref"),
+                float(note.get("created_at") or now), float(note.get("updated_at") or now),
+                now, note.get("mtime"), note.get("content_hash"),
+            ),
+        )
+        row = cur.execute("SELECT * FROM memory_notes WHERE id = ?", (note["id"],)).fetchone()
+    return _row_to_memory_note(row)
+
+
+def delete_memory_note(note_id: str) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM memory_notes WHERE id = ?", (note_id,))
+
+
+def get_memory_note(note_id: str) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM memory_notes WHERE id = ?", (note_id,)).fetchone()
+    return _row_to_memory_note(row) if row else None
+
+
+def list_memory_notes(scope: str | None = None, project_path: str | None = None,
+                      tags: list[str] | None = None) -> list[dict]:
+    where: list[str] = []
+    params: list[object] = []
+    if scope:
+        where.append("scope = ?")
+        params.append(scope)
+    if project_path:
+        where.append("project_path = ?")
+        params.append(project_path)
+    sql = "SELECT * FROM memory_notes"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY pinned DESC, updated_at DESC"
+    with _cursor() as cur:
+        rows = cur.execute(sql, params).fetchall()
+    notes = [_row_to_memory_note(r) for r in rows]
+    wanted = {str(t).strip().lower() for t in (tags or []) if str(t).strip()}
+    if wanted:
+        notes = [n for n in notes if wanted.intersection(set(n.get("tags") or []))]
+    return notes
+
+
+def replace_memory_index(notes: list[dict], *, scope: str, project_path: str | None = None) -> None:
+    keep = {n["id"] for n in notes}
+    with _cursor() as cur:
+        if project_path:
+            existing = cur.execute(
+                "SELECT id FROM memory_notes WHERE scope = ? AND project_path = ?",
+                (scope, project_path),
+            ).fetchall()
+        else:
+            existing = cur.execute(
+                "SELECT id FROM memory_notes WHERE scope = ? AND project_path IS NULL",
+                (scope,),
+            ).fetchall()
+        for row in existing:
+            if row["id"] not in keep:
+                cur.execute("DELETE FROM memory_notes WHERE id = ?", (row["id"],))
+    for note in notes:
+        upsert_memory_note(note)
+
+
+def add_memory_recall_event(*, query: str, notes: list[dict], scope: str,
+                            project_path: str | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO memory_recall_events(query, note_ids, scores, scope, project_path, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?)",
+            (
+                query,
+                json.dumps([n["id"] for n in notes]),
+                json.dumps({n["id"]: n.get("score", 0) for n in notes}),
+                scope,
+                project_path,
+                time.time(),
+            ),
+        )
+        row = cur.execute("SELECT * FROM memory_recall_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return dict(row)
+
+
+def add_memory_proposal(*, operation: str, payload: dict, note_id: str | None = None,
+                        reason: str | None = None, source: str | None = None,
+                        source_ref: str | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO memory_proposals(status, operation, note_id, payload, reason, source, source_ref, created_at) "
+            "VALUES('pending', ?, ?, ?, ?, ?, ?, ?)",
+            (operation, note_id, json.dumps(payload), reason, source, source_ref, time.time()),
+        )
+        row = cur.execute("SELECT * FROM memory_proposals WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return _row_to_memory_proposal(row)
+
+
+def _row_to_memory_proposal(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["payload"] = json.loads(d.get("payload") or "{}")
+    return d
+
+
+def list_memory_proposals(status: str | None = "pending") -> list[dict]:
+    with _cursor() as cur:
+        if status:
+            rows = cur.execute(
+                "SELECT * FROM memory_proposals WHERE status = ? ORDER BY created_at DESC",
+                (status,),
+            ).fetchall()
+        else:
+            rows = cur.execute("SELECT * FROM memory_proposals ORDER BY created_at DESC").fetchall()
+    return [_row_to_memory_proposal(r) for r in rows]
+
+
+def set_memory_proposal_status(proposal_id: int, status: str) -> dict | None:
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE memory_proposals SET status = ?, decided_at = ? WHERE id = ?",
+            (status, time.time(), proposal_id),
+        )
+        row = cur.execute("SELECT * FROM memory_proposals WHERE id = ?", (proposal_id,)).fetchone()
+    return _row_to_memory_proposal(row) if row else None
 
 
 # --- library (the editable model list) --------------------------------------

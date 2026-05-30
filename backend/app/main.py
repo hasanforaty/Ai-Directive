@@ -38,7 +38,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, observability, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, memory, observability, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -179,6 +179,20 @@ def _with_grounded_latest_user(messages: list[dict], context_block: str) -> list
     return out
 
 
+def _memory_recall_for_turn(question: str, *, use_memory: bool,
+                            memory_scope: str = "app",
+                            memory_project_path: str | None = None,
+                            memory_tags: list[str] | None = None) -> tuple[str, list[dict]]:
+    if not use_memory:
+        return "", []
+    return memory.recall(
+        question,
+        scope=memory_scope,
+        project_path=memory_project_path,
+        tags=memory_tags or [],
+    )
+
+
 @app.on_event("startup")
 async def _startup() -> None:
     db.init_db()
@@ -291,7 +305,11 @@ class ChatBody(BaseModel):
     # grounding: retrieve from your docs / the web before answering (single+council+group).
     use_web: bool = False
     use_docs: bool = False
+    use_memory: bool = False
     doc_tags: list[str] = []
+    memory_tags: list[str] = []
+    memory_scope: str = "app"
+    memory_project_path: str | None = None
     fetch_urls: list[str] = []
     # context sent to the model: "auto" keeps the rolling summary behavior,
     # "last_n" sends only the last memory_turns messages, and "off" sends only
@@ -310,7 +328,11 @@ class CompleteBody(BaseModel):
     participants: list[str] | None = None  # group_chat speakers
     use_web: bool = False
     use_docs: bool = False
+    use_memory: bool = False
     doc_tags: list[str] = []
+    memory_tags: list[str] = []
+    memory_scope: str = "app"
+    memory_project_path: str | None = None
     fetch_urls: list[str] = []
 
 
@@ -329,6 +351,38 @@ class AgentRunBody(BaseModel):
     workspace: bool = False                  # create a sandboxed build/run workspace
     team: bool = False                       # run the role-pipeline team pattern instead of a single agent
     data_files: list[str] | None = None      # host paths (under browse roots) copied into the workspace
+    use_memory: bool = False                 # prepend explicit Second Mind recall to the goal
+    memory_tags: list[str] = []
+    memory_scope: str = "app"
+
+
+class MemoryNoteBody(BaseModel):
+    title: str
+    body: str
+    scope: str = "app"
+    project_path: str | None = None
+    tags: list[str] = []
+    links: list[str] = []
+    pinned: bool = False
+    importance: float = 0.0
+    source: str | None = "manual"
+    source_ref: str | None = None
+
+
+class MemorySearchBody(BaseModel):
+    query: str
+    scope: str = "app"
+    project_path: str | None = None
+    tags: list[str] = []
+    k: int | None = None
+
+
+class MemoryExtractBody(BaseModel):
+    text: str
+    scope: str = "app"
+    tags: list[str] = []
+    source: str = "manual"
+    source_ref: str | None = None
 
 
 class McpToggleBody(BaseModel):
@@ -987,6 +1041,116 @@ async def rag_delete(doc_id: int) -> dict:
     return {"ok": True}
 
 
+# --- Second Mind memory -----------------------------------------------------
+
+@app.get("/api/memory/notes")
+async def memory_notes(scope: str | None = "app", project_path: str | None = None,
+                       tags: str | None = None) -> dict:
+    tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    try:
+        return {"notes": memory.list_notes(scope=scope, project_path=project_path, tags=tag_list)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/memory/notes")
+async def memory_create_note(body: MemoryNoteBody) -> dict:
+    try:
+        note = memory.write_note(memory.MemoryWrite(
+            title=body.title, body=body.body, scope=body.scope,
+            project_path=body.project_path, tags=body.tags, links=body.links,
+            pinned=body.pinned, importance=body.importance, source=body.source,
+            source_ref=body.source_ref,
+        ))
+        return {"note": note}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.put("/api/memory/notes/{note_id}")
+async def memory_update_note(note_id: str, body: MemoryNoteBody) -> dict:
+    try:
+        note = memory.write_note(memory.MemoryWrite(
+            note_id=note_id, title=body.title, body=body.body, scope=body.scope,
+            project_path=body.project_path, tags=body.tags, links=body.links,
+            pinned=body.pinned, importance=body.importance, source=body.source,
+            source_ref=body.source_ref,
+        ))
+        return {"note": note}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/memory/notes/{note_id}")
+async def memory_delete_note(note_id: str) -> dict:
+    return {"ok": memory.delete_note(note_id)}
+
+
+@app.post("/api/memory/search")
+async def memory_search(body: MemorySearchBody) -> dict:
+    try:
+        return {"results": memory.search(
+            body.query, scope=body.scope, project_path=body.project_path,
+            tags=body.tags, k=body.k,
+        )}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/memory/recall")
+async def memory_recall(body: MemorySearchBody) -> dict:
+    try:
+        block, sources = memory.recall(
+            body.query, scope=body.scope, project_path=body.project_path,
+            tags=body.tags, k=body.k,
+        )
+        return {"block": block, "sources": sources}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/memory/reindex")
+async def memory_reindex(scope: str = "app", project_path: str | None = None) -> dict:
+    try:
+        return {"notes": memory.sync(scope, project_path)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/memory/proposals")
+async def memory_proposals(status: str | None = "pending") -> dict:
+    return {"proposals": memory.list_proposals(status)}
+
+
+@app.post("/api/memory/proposals")
+async def memory_create_proposals(body: MemoryExtractBody) -> dict:
+    try:
+        return {"proposals": memory.propose_from_text(
+            body.text, source=body.source, source_ref=body.source_ref,
+            scope=body.scope, tags=body.tags,
+        )}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/memory/proposals/{proposal_id}/apply")
+async def memory_apply_proposal(proposal_id: int) -> dict:
+    try:
+        return memory.apply_proposal(proposal_id)
+    except KeyError:
+        raise HTTPException(404, "memory proposal not found")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/memory/proposals/{proposal_id}/reject")
+async def memory_reject_proposal(proposal_id: int) -> dict:
+    try:
+        return {"proposal": memory.reject_proposal(proposal_id)}
+    except KeyError:
+        raise HTTPException(404, "memory proposal not found")
+
+
 @app.get("/api/mcp/servers")
 async def list_mcp_servers() -> dict:
     """Configured MCP servers with effective enabled state and last sync status."""
@@ -1458,6 +1622,17 @@ async def agent_run(body: AgentRunBody) -> dict:
         from .agents.roles import ROLES
         names = ", ".join(Path(f).name for f in body.data_files)
         effective_goal = f"{ROLES['data_analyst'].system}\n\nAttached data files: {names}\n\nTask:\n{body.goal}"
+    if body.use_memory:
+        try:
+            block, _sources = _memory_recall_for_turn(
+                body.goal, use_memory=True, memory_scope=body.memory_scope,
+                memory_tags=body.memory_tags,
+            )
+        except ValueError as exc:
+            db.finish_agent_session(sid, "error", [], error=str(exc))
+            raise HTTPException(400, str(exc))
+        if block:
+            effective_goal = f"{block}\n\n---\n\nTask:\n{effective_goal}"
 
     async def approver(_decision: dict) -> bool:
         """Block until the user approves the pending action (resolved by the endpoint)."""
@@ -1757,6 +1932,7 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     messages = list(body.messages)
     ground_sources: list[dict] = []
     grounding_error: str | None = None
+    context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
         question = _latest_user_text(messages)
         block, ground_sources = grounding.gather(
@@ -1765,7 +1941,21 @@ async def complete(body: CompleteBody) -> StreamingResponse:
         if body.use_web or body.fetch_urls:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
-            messages = _with_grounded_latest_user(messages, block)
+            context_blocks.append(block)
+    if body.use_memory and body.pattern_id in ("single_chat", "council", "group_chat"):
+        try:
+            block, memory_sources = _memory_recall_for_turn(
+                _latest_user_text(messages), use_memory=body.use_memory,
+                memory_scope=body.memory_scope, memory_project_path=body.memory_project_path,
+                memory_tags=body.memory_tags,
+            )
+            if block:
+                context_blocks.append(block)
+            ground_sources.extend(memory_sources)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    if context_blocks:
+        messages = _with_grounded_latest_user(messages, "\n\n".join(context_blocks))
     req = ChatRequest(
         messages=_apply_response_profile(messages),
         model_id=body.model_id,
@@ -2398,6 +2588,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     grounded_content = model_content
     ground_sources: list[dict] = []
     grounding_error: str | None = None
+    context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
         block, ground_sources = grounding.gather(
             body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
@@ -2405,7 +2596,22 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         if body.use_web or body.fetch_urls:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
-            grounded_content = f"{block}\n\n---\n\nQuestion: {model_content}"
+            context_blocks.append(block)
+    if body.use_memory and body.pattern_id in ("single_chat", "council", "group_chat"):
+        try:
+            block, memory_sources = _memory_recall_for_turn(
+                body.content, use_memory=body.use_memory,
+                memory_scope=body.memory_scope, memory_project_path=body.memory_project_path,
+                memory_tags=body.memory_tags,
+            )
+            if block:
+                context_blocks.append(block)
+            ground_sources.extend(memory_sources)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    if context_blocks:
+        combined_context = "\n\n".join(context_blocks)
+        grounded_content = f"{combined_context}\n\n---\n\nQuestion: {model_content}"
 
     # Build the request per pattern.
     if body.pattern_id == "group_chat" and body.participants:

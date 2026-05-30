@@ -41,6 +41,13 @@ RAG_CHUNK_OVERLAP = int(os.getenv("AIDIR_RAG_CHUNK_OVERLAP", "150"))
 # Default number of chunks a retrieve returns.
 RAG_TOP_K = int(os.getenv("AIDIR_RAG_TOP_K", "5"))
 
+# --- Second Mind memory -----------------------------------------------------
+# Long-lived user/project notes. Markdown files are the source of truth; SQLite
+# stores a derived index so search, recall, and review queues stay fast.
+MEMORY_DIR = Path(os.getenv("AIDIR_MEMORY_DIR", str(BACKEND_DIR.parent / "memory")))
+PROJECT_MEMORY_DIRNAME = os.getenv("AIDIR_PROJECT_MEMORY_DIRNAME", ".aidir/memory")
+MEMORY_TOP_K = int(os.getenv("AIDIR_MEMORY_TOP_K", "5"))
+
 # --- web access (search + fetch tools) --------------------------------------
 # Self-hosted SearXNG endpoint for web_search (no third-party key). Empty → the
 # search tool reports "not configured". Run `docker compose --profile search up`

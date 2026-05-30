@@ -1,8 +1,8 @@
-import { Activity, BookOpen, Bot, Boxes, Columns2, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
+import { Activity, BookOpen, Bot, Boxes, Brain, Columns2, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type View = 'chat' | 'council' | 'group' | 'compare' | 'agent' | 'workflows' | 'knowledge' | 'models' | 'dev' | 'settings'
+export type View = 'chat' | 'council' | 'group' | 'compare' | 'agent' | 'workflows' | 'knowledge' | 'memory' | 'models' | 'dev' | 'settings'
 
 const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
@@ -12,6 +12,7 @@ const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'agent', label: 'Agent', hint: 'Reasons & uses tools', icon: Bot },
   { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps', icon: Workflow },
   { id: 'knowledge', label: 'Knowledge', hint: 'Documents + retrieval', icon: BookOpen },
+  { id: 'memory', label: 'Memory', hint: 'Long-lived notes', icon: Brain },
   { id: 'models', label: 'Models', hint: 'Install & manage models', icon: Boxes },
   { id: 'dev', label: 'Dev', hint: 'Status + smoke tests', icon: Activity },
 ]

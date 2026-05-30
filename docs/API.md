@@ -64,14 +64,29 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/rag/search` | `{query, k?, tags?}` → `{results:[{doc_id,title,source,ordinal,text,score,vector_score,lexical_score}]}` (citation-ready hybrid rank); `tags` restricts retrieval to matching Knowledge documents |
 | PUT | `/api/rag/documents/{doc_id}/tags` | replace a document's tags with `{tags:string[]}` and return the normalized list |
 | DELETE | `/api/rag/documents/{doc_id}` | remove a doc + its chunks |
+| GET | `/api/memory/notes` | list indexed Second Mind Markdown notes; query params `scope`, `project_path`, and comma-separated `tags` |
+| POST | `/api/memory/notes` | create a file-backed memory note `{title, body, scope=app, project_path?, tags?, links?, pinned?, importance?, source?, source_ref?}` → `{note}` |
+| PUT | `/api/memory/notes/{note_id}` | replace a memory note body/metadata and rewrite its Markdown file |
+| DELETE | `/api/memory/notes/{note_id}` | delete a memory note file and its derived index row |
+| POST | `/api/memory/search` | lexical memory search `{query, scope=app, project_path?, tags?, k?}` → `{results:[note...]}` |
+| POST | `/api/memory/recall` | explicit recall for chat/agent clients; returns `{block, sources}` where note bodies are spotlighted as untrusted data |
+| POST | `/api/memory/reindex` | rescan app/project memory Markdown files into SQLite |
+| GET | `/api/memory/proposals` | list reviewed extraction proposals, default `status=pending` |
+| POST | `/api/memory/proposals` | conservative reviewed extraction from explicit `remember:` / `memory:` lines; secret-like values are redacted before proposal storage |
+| POST | `/api/memory/proposals/{proposal_id}/apply` | write the proposed memory note and mark proposal applied |
+| POST | `/api/memory/proposals/{proposal_id}/reject` | reject a pending memory proposal |
 
-`POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` / `fetch_urls`
+`POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` /
+`use_memory` / `memory_tags` / `memory_scope` / `memory_project_path` / `fetch_urls`
 (single + council + group):
 the backend retrieves context for the question, prepends a cited block to the
 model's input, emits a `status {phase:"sources", sources:[…]}` SSE event before
 tokens, and stores the sources in the assistant message `meta` (so they reload).
 When `use_docs:true` and `doc_tags` is non-empty, document retrieval is limited
-to those normalized Knowledge tags. `fetch_urls` retrieves exact public http(s)
+to those normalized Knowledge tags. When `use_memory:true`, Second Mind notes are
+recalled explicitly, note text is wrapped as untrusted data, sources use
+`kind:"memory"`, and memory citations are labelled `[M1]`, `[M2]`, etc.
+`fetch_urls` retrieves exact public http(s)
 URLs through the SSRF-safe web fetcher and adds them as cited web sources. When
 `use_web:true` or `fetch_urls` has no usable web source, the stream emits the
 source/error status and an `error` event, then stops before model generation.
@@ -110,10 +125,11 @@ source/error status and an `error` event, then stops before model generation.
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
-| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, doc_tags?, fetch_urls?}` (council uses members+judge; group_chat uses participants; grounding flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`) |
+| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, use_memory?, doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?}` (council uses members+judge; group_chat uses participants; grounding/memory flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
-judge?, participants?, attachments?, use_web?, use_docs?, doc_tags?, fetch_urls?,
+judge?, participants?, attachments?, use_web?, use_docs?, use_memory?,
+doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?,
 memory_mode?, memory_turns?}` where `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
@@ -160,8 +176,11 @@ persists the same usage object in assistant message metadata.
 | POST | `/api/agent/{sid}/cancel` | cancel an agent session; sandboxed `run_command` containers are terminated best-effort |
 
 `/api/agent/run` body: `{goal, model_id, mode=auto|approve, tools?, max_steps=12,
-workspace=false, team=false, data_files?}`. With `workspace:true` the agent gets
+workspace=false, team=false, data_files?, use_memory?, memory_tags?,
+memory_scope?}`. With `workspace:true` the agent gets
 a sandboxed folder plus `write_file`/`run_command`; otherwise read-only tools.
+When `use_memory:true`, explicit Second Mind recall is prepended to the agent
+goal as spotlighted untrusted context.
 Both default sets include `delegate` (spawn a role sub-agent). `team:true` runs
 the role pipeline (planner→coder→reviewer→tester) instead of a single agent.
 `data_files` (host paths under the browse roots) are validated before a session

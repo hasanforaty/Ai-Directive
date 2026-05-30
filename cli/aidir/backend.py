@@ -61,6 +61,8 @@ def stream_events(
     members: list[str] | None = None,
     judge: str | None = None,
     participants: list[str] | None = None,
+    use_memory: bool = False,
+    memory_tags: list[str] | None = None,
 ) -> Iterator[dict]:
     """Yield parsed SSE event dicts from `POST /api/complete`.
 
@@ -75,6 +77,10 @@ def stream_events(
         body["judge"] = judge
     if participants:
         body["participants"] = participants
+    if use_memory:
+        body["use_memory"] = True
+        if memory_tags:
+            body["memory_tags"] = memory_tags
     try:
         with httpx.stream(
             "POST", f"{API}/api/complete", json=body,
@@ -120,3 +126,36 @@ def cancel_agent(sid: int) -> None:
 def list_tools() -> list[dict]:
     """GET /api/tools — builtin + MCP tools, for the agent tool picker."""
     return get_json("/api/tools")["tools"]
+
+
+def list_memory_notes() -> list[dict]:
+    return get_json("/api/memory/notes")["notes"]
+
+
+def search_memory(query: str, tags: list[str] | None = None) -> list[dict]:
+    return _post("/api/memory/search", {"query": query, "tags": tags or []})["results"]
+
+
+def add_memory_note(title: str, body: str, tags: list[str] | None = None) -> dict:
+    return _post("/api/memory/notes", {"title": title, "body": body, "tags": tags or []})["note"]
+
+
+def delete_memory_note(note_id: str) -> bool:
+    try:
+        r = httpx.delete(f"{API}/api/memory/notes/{note_id}", timeout=10)
+        r.raise_for_status()
+        return bool(r.json().get("ok"))
+    except Exception as exc:
+        raise BackendError(f"request failed: {exc}") from exc
+
+
+def list_memory_proposals() -> list[dict]:
+    return get_json("/api/memory/proposals")["proposals"]
+
+
+def apply_memory_proposal(proposal_id: int) -> dict:
+    return _post(f"/api/memory/proposals/{proposal_id}/apply")
+
+
+def reject_memory_proposal(proposal_id: int) -> dict:
+    return _post(f"/api/memory/proposals/{proposal_id}/reject")["proposal"]

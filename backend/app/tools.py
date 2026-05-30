@@ -211,6 +211,14 @@ def _rag_tag_scoped(params: dict, ctx: ToolContext) -> bool:
     return isinstance(tags, list) and any(isinstance(tag, str) and tag.strip() for tag in tags)
 
 
+def _memory_scope_narrowed(params: dict, ctx: ToolContext) -> bool:
+    tags = params.get("tags")
+    scope = params.get("scope", "app")
+    if scope == "project" and params.get("project_path"):
+        return True
+    return isinstance(tags, list) and any(isinstance(tag, str) and tag.strip() for tag in tags)
+
+
 # --- built-in tools ---------------------------------------------------------
 
 def _read_file(params: dict, ctx: ToolContext) -> dict:
@@ -411,6 +419,40 @@ register(Tool(
     sensitive_read=True,
     sensitive_reason="can retrieve across the local Knowledge corpus",
     safe_read_context=_rag_tag_scoped,
+))
+
+
+def _memory_search(params: dict, ctx: ToolContext) -> dict:
+    from . import memory
+    return {"results": memory.search(
+        params["query"],
+        scope=params.get("scope", "app"),
+        project_path=params.get("project_path"),
+        tags=params.get("tags") or [],
+        k=params.get("k"),
+    )}
+
+
+register(Tool(
+    name="memory_search",
+    description="Search Second Mind memory notes and return relevant long-lived user/project facts. "
+                "Use only when the user asks you to rely on memory, preferences, or project facts.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "what to look up in memory"},
+            "scope": {"type": "string", "enum": ["app", "project"], "description": "memory scope"},
+            "project_path": {"type": "string", "description": "project root for project memory"},
+            "tags": {"type": "array", "items": {"type": "string"},
+                     "description": "optional memory tags to restrict retrieval"},
+            "k": {"type": "integer", "description": "how many notes to return (default 5)"},
+        },
+        "required": ["query"],
+    },
+    run=_memory_search,
+    sensitive_read=True,
+    sensitive_reason="can retrieve across long-lived personal/project memory",
+    safe_read_context=_memory_scope_narrowed,
 ))
 
 

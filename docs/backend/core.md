@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, web.py, embeddings.py, rag.py, grounding.py, usage.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, web.py, embeddings.py, rag.py, grounding.py, memory.py, usage.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -77,6 +77,13 @@ text extraction helper so persistent RAG ingestion and one-turn chat attachments
 behave consistently. Deleting a conversation removes its now-unreferenced
 attachment files, and startup removes old orphaned uploads after
 `CHAT_ATTACHMENT_RETENTION_DAYS`.
+Second Mind memory endpoints manage file-backed Markdown notes through
+`memory.py`. Chat, `/api/complete`, and agent runs can opt into explicit memory
+recall with `use_memory`; recalled note bodies are wrapped with
+`security.wrap_untrusted`, emitted as `kind:"memory"` sources, and persisted in
+assistant metadata just like other grounding sources. Reviewed auto-extraction is
+conservative: only explicit `remember:`/`memory:` lines create pending proposals,
+and applying a proposal is a separate user action.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
@@ -86,6 +93,8 @@ attachment files, and startup removes old orphaned uploads after
 Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 `DB_PATH`, `DEFAULT_OLLAMA_HOST`, `OLLAMA_NUM_CTX` (8192 — set explicitly so
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
+the **Second Mind memory** knobs (`MEMORY_DIR`,
+`PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
 `WORKSPACES_DIR`), `AGENT_ROLES_DIR` (optional user-editable markdown personas
@@ -125,6 +134,14 @@ high-entropy env value `AI_DIRECTIVE_SECRETS_KEY`; encrypted payloads are stored
 in SQLite, while the encryption key stays outside the database. `encrypt_secret`
 raises when the env key is missing, and `decrypt_secret` reports locked/invalid
 payloads without leaking plaintext.
+
+## memory.py — Second Mind notes
+Owns long-lived memory storage. It validates app/project scopes, resolves app
+memory under `AIDIR_MEMORY_DIR` and project memory under
+`<project>/.aidir/memory`, writes simple frontmatter Markdown files, rescans
+files into `memory_notes`, ranks lexical recall by title/tag/body/importance,
+records recall audits, and manages the reviewed proposal queue. It deliberately
+does not silently mutate memory during chat; proposals must be applied.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.

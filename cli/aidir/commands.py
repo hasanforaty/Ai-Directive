@@ -19,7 +19,7 @@ _PATTERNS = {"/single": "single_chat", "/council": "council", "/group": "group_c
 COMMANDS = [
     "/help", "/model", "/models", "/single", "/council", "/group",
     "/agent", "/team", "/mode", "/workspace", "/tools",
-    "/panel", "/members", "/sessions", "/resume", "/approvals",
+    "/panel", "/members", "/memory", "/sessions", "/resume", "/approvals",
     "/status", "/clear", "/quit", "/exit",
 ]
 
@@ -38,6 +38,7 @@ COMMAND_META = {
     "/tools": "choose which tools the agent may use",
     "/panel": "choose council/group members (+ judge)",
     "/members": "choose council/group members (+ judge)",
+    "/memory": "Second Mind memory: on/off/list/search/add/forget",
     "/sessions": "list locally remembered agent/team runs",
     "/resume": "resume/poll a known agent/team run id",
     "/approvals": "list or reset local approval policy",
@@ -62,6 +63,8 @@ class Session:
     agent_mode: str = "approve"           # approve | auto
     workspace: bool = False               # sandboxed build/run workspace
     tools: list[str] = field(default_factory=list)     # [] → backend default set
+    use_memory: bool = False
+    memory_tags: list[str] = field(default_factory=list)
 
 
 def expand_files(text: str) -> tuple[str, list[str]]:
@@ -116,6 +119,8 @@ def handle_command(line: str, session: Session, console) -> bool:
         configure_tools(session, console)
     elif cmd in ("/panel", "/members"):
         configure_panel(session, console)
+    elif cmd == "/memory":
+        _memory_command(arg, session, console)
     elif cmd == "/sessions":
         _list_sessions(console)
     elif cmd == "/approvals":
@@ -178,6 +183,8 @@ def _help(console) -> None:
         "  /resume <sid>        poll a known run without starting a new one\n"
         "  /approvals [reset]   list or clear the local approval policy\n"
         "[bold]Session[/]\n"
+        "  /memory on|off|tags <tags>   use Second Mind recall for chat\n"
+        "  /memory list|search|add|forget|proposals|apply|reject\n"
         "  /status   show config    ·   /clear   forget conversation\n"
         "  /help     this help      ·   /quit    leave\n"
         "[dim]Type a message to chat. @path includes a file. Ctrl-C cancels a reply/run.[/]")
@@ -192,6 +199,75 @@ def _list_models(console) -> None:
     for m in models:
         flag = "[green]●[/]" if m.get("available") else "[dim]○[/]"
         console.print(f"  {flag} {m['id']}  [dim]({m['type']})[/]")
+
+
+def _memory_command(arg: str, session: Session, console) -> None:
+    parts = arg.split(maxsplit=1)
+    sub = parts[0].lower() if parts else ""
+    rest = parts[1].strip() if len(parts) > 1 else ""
+    try:
+        if sub == "on":
+            session.use_memory = True
+            console.print("[dim]memory recall → on[/]")
+        elif sub == "off":
+            session.use_memory = False
+            console.print("[dim]memory recall → off[/]")
+        elif sub == "tags":
+            session.memory_tags = [t.strip().lower() for t in rest.split(",") if t.strip()]
+            console.print(f"[dim]memory tags → {', '.join(session.memory_tags) or '(all)'}[/]")
+        elif sub == "list":
+            notes = backend.list_memory_notes()
+            if not notes:
+                console.print("[dim]no memory notes[/]")
+            for n in notes:
+                console.print(f"[bold]{n['id']}[/] {n['title']} [dim]{', '.join(n.get('tags') or [])}[/]")
+        elif sub == "search":
+            if not rest:
+                console.print("[yellow]usage:[/] /memory search <query>")
+                return
+            hits = backend.search_memory(rest, session.memory_tags)
+            if not hits:
+                console.print("[dim]no memory matches[/]")
+            for h in hits:
+                console.print(f"[bold]{h['id']}[/] {h['title']} [dim]score={h.get('score')}[/]\n  {h.get('body', '')[:180]}")
+        elif sub == "add":
+            if "|" not in rest:
+                console.print("[yellow]usage:[/] /memory add <title> | <body>")
+                return
+            title, body = [p.strip() for p in rest.split("|", 1)]
+            note = backend.add_memory_note(title, body, session.memory_tags)
+            console.print(f"[green]saved[/] {note['id']} {note['title']}")
+        elif sub == "forget":
+            if not rest:
+                console.print("[yellow]usage:[/] /memory forget <note_id>")
+                return
+            console.print("[green]deleted[/]" if backend.delete_memory_note(rest) else "[yellow]not found[/]")
+        elif sub == "proposals":
+            proposals = backend.list_memory_proposals()
+            if not proposals:
+                console.print("[dim]no pending memory proposals[/]")
+            for p in proposals:
+                payload = p.get("payload") or {}
+                console.print(f"[bold]{p['id']}[/] {p['operation']} · {payload.get('title', '')} [dim]{p.get('reason') or ''}[/]")
+        elif sub == "apply":
+            if not rest.isdigit():
+                console.print("[yellow]usage:[/] /memory apply <proposal_id>")
+                return
+            applied = backend.apply_memory_proposal(int(rest))
+            console.print(f"[green]applied[/] {applied['note']['id']}")
+        elif sub == "reject":
+            if not rest.isdigit():
+                console.print("[yellow]usage:[/] /memory reject <proposal_id>")
+                return
+            proposal = backend.reject_memory_proposal(int(rest))
+            console.print(f"[dim]rejected proposal {proposal['id']}[/]")
+        else:
+            console.print(
+                "[yellow]usage:[/] /memory on|off|tags <a,b>|list|search <q>|"
+                "add <title> | <body>|forget <id>|proposals|apply <id>|reject <id>"
+            )
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
 
 
 def _list_sessions(console, limit: int = 12) -> None:
@@ -273,6 +349,8 @@ def _status(session: Session, console) -> None:
         f"[bold]agent[/]      mode={session.agent_mode} · "
         f"workspace={'on' if session.workspace else 'off'} · "
         f"tools={', '.join(session.tools) or '(backend default)'}\n"
+        f"[bold]memory[/]     {'on' if session.use_memory else 'off'}"
+        f"{' · tags=' + ', '.join(session.memory_tags) if session.memory_tags else ''}\n"
         f"[bold]turns[/]      {len(session.messages)}")
 
 

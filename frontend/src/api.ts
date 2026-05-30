@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryNote, MemoryProposal, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -112,6 +112,44 @@ export const api = {
 
   async ragDelete(id: number): Promise<void> {
     await json<{ ok: boolean }>(await fetch(`/api/rag/documents/${id}`, { method: 'DELETE' }))
+  },
+
+  async memoryNotes(): Promise<MemoryNote[]> {
+    return (await json<{ notes: MemoryNote[] }>(await fetch('/api/memory/notes'))).notes
+  },
+
+  async createMemoryNote(body: Partial<MemoryNote> & { title: string; body: string }): Promise<MemoryNote> {
+    return (await json<{ note: MemoryNote }>(await fetch('/api/memory/notes', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))).note
+  },
+
+  async updateMemoryNote(id: string, body: Partial<MemoryNote> & { title: string; body: string }): Promise<MemoryNote> {
+    return (await json<{ note: MemoryNote }>(await fetch(`/api/memory/notes/${encodeURIComponent(id)}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))).note
+  },
+
+  async deleteMemoryNote(id: string): Promise<void> {
+    await json<{ ok: boolean }>(await fetch(`/api/memory/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+  },
+
+  async searchMemory(query: string, tags?: string[]): Promise<MemoryNote[]> {
+    return (await json<{ results: MemoryNote[] }>(await fetch('/api/memory/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, tags }),
+    }))).results
+  },
+
+  async memoryProposals(): Promise<MemoryProposal[]> {
+    return (await json<{ proposals: MemoryProposal[] }>(await fetch('/api/memory/proposals'))).proposals
+  },
+
+  async applyMemoryProposal(id: number): Promise<{ proposal: MemoryProposal; note: MemoryNote }> {
+    return json<{ proposal: MemoryProposal; note: MemoryNote }>(await fetch(`/api/memory/proposals/${id}/apply`, { method: 'POST' }))
+  },
+
+  async rejectMemoryProposal(id: number): Promise<MemoryProposal> {
+    return (await json<{ proposal: MemoryProposal }>(await fetch(`/api/memory/proposals/${id}/reject`, { method: 'POST' }))).proposal
   },
 
   async tools(): Promise<ToolSpec[]> {
@@ -534,7 +572,9 @@ export const api = {
       attachments?: string[]
       use_web?: boolean
       use_docs?: boolean
+      use_memory?: boolean
       doc_tags?: string[]
+      memory_tags?: string[]
       fetch_urls?: string[]
       memory_mode?: 'auto' | 'last_n' | 'off'
       memory_turns?: number
@@ -577,7 +617,9 @@ export const api = {
       participants?: string[]
       use_web?: boolean
       use_docs?: boolean
+      use_memory?: boolean
       doc_tags?: string[]
+      memory_tags?: string[]
       fetch_urls?: string[]
     },
     onEvent: (ev: StreamEvent) => void,
