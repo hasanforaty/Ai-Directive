@@ -1,0 +1,121 @@
+<!-- AI-DOC
+covers: planned memory.py, notes/memory APIs, memory UI, CLI memory commands
+directive: Keep this design current when Second Mind storage, recall, extraction,
+           UI, CLI behavior, or safety/eval rules change.
+last-verified: 2026-06-29
+-->
+
+# Second Mind Memory
+
+Second Mind is the durable cross-session memory system. It is not the existing
+chat context window, conversation summary, Knowledge/RAG corpus, or Models memory
+panel. Its job is retention, legibility, and steerability: users can see what the
+app remembers, edit it, forget it, and understand why a note was recalled.
+
+## Principles
+
+- **Files are source of truth.** Notes are Markdown files with YAML frontmatter.
+  SQLite stores derived indexes only: metadata, tags, links, embeddings, and
+  recall audit rows.
+- **Two scopes.** App/user memory lives in an app-managed notes directory.
+  Project memory lives in a visible project-local directory such as
+  `.aidir/memory/`. CLI runs detect project memory from the current working
+  directory.
+- **Explicit before automatic.** The backend ships create/search/recall before
+  automatic memory writing. Auto-extraction must be reviewed/undoable.
+- **Recalled notes are untrusted context.** Note bodies can be model-authored or
+  chat-authored, so recalled text is wrapped as untrusted data before it reaches
+  a model. Notes never become instructions.
+- **No silent memory.** Runs that use memory show recalled note chips/trays and
+  can disable memory for that run. Users can inspect and delete notes.
+- **No accuracy claims without evals.** More memory can hurt if irrelevant
+  context is injected. The product claim is continuity and control unless
+  memory-on/off evals prove a task-specific quality gain.
+
+## Phase Contract
+
+### Phase 0 — Plan Sync
+
+Persist this phase order in `docs/ROADMAP.md` and `README.md` so cross-session
+work and context compaction do not lose the plan.
+
+### Phase 1 — Design Spec
+
+This document is the working contract. It defines storage, API, recall,
+extraction, UI, CLI, safety, and evaluation expectations before implementation.
+
+### Phase 2 — Backend MVP
+
+Add `memory.py`, config knobs, SQLite index tables, and CRUD/search APIs:
+
+- `NOTES_DIR` / app memory root.
+- Project memory root detection for `.aidir/memory/`.
+- Markdown note file format:
+  - frontmatter: `id`, `title`, `scope`, `project_path`, `tags`, `pinned`,
+    `created_at`, `updated_at`, `source`, `source_ref`, `importance`;
+  - body: user-editable Markdown.
+- Derived SQLite tables for notes, tags, links, embeddings/lexical index, and
+  recall audit rows.
+- APIs to list, create, update, delete, search, and recall notes.
+- Tests for file confinement, tag filtering, project isolation, search, delete,
+  and re-indexing.
+
+Phase 2 must not inject memory into model prompts automatically.
+
+### Phase 3 — Explicit Recall Integration
+
+Add opt-in memory recall to Chat, Council, Group, Compare, Agent, and CLI:
+
+- Request options support `use_memory`, `memory_tags`, and project scope where
+  applicable.
+- Recalled notes are inserted as a clearly labeled untrusted context block under
+  a dedicated budget.
+- Responses render memory source chips/trays with note title, score, and scope.
+- CLI displays `Memory: app`, `Memory: project + app`, or `Memory: off`.
+- Users can turn memory off per run.
+
+### Phase 4 — Inspector UI And CLI Commands
+
+Add the visible management surface:
+
+- Memory page/panel with search, tags, create/edit/delete, pin, source metadata,
+  and recalled-this-turn details.
+- Backlinks/wikilinks can be simple in this phase; graph view is later.
+- CLI commands:
+  - `/memory`
+  - `/memory search <query>`
+  - `/memory add`
+  - `/memory off`
+  - `/memory project on`
+  - `/memory forget <id>`
+
+### Phase 5 — Reviewed Auto-Extraction
+
+After a completed turn or agent run, propose memory changes with
+`structured.complete_json`:
+
+- operations: `ADD`, `UPDATE`, `DELETE`, `NOOP`;
+- never store secrets, API keys, credentials, transient provider errors, or
+  one-off task instructions by default;
+- start in reviewed/pending mode, with approve/reject/undo;
+- preserve provenance back to conversation/run id and message id when possible.
+
+### Phase 6 — Eval And Safety Hardening
+
+Add regression coverage before treating memory as a default product surface:
+
+- memory-on/off eval fixtures;
+- prompt-injection tests where stored notes try to override instructions;
+- project isolation tests;
+- forget/delete tests that prove removed notes cannot be recalled;
+- recall audit rows that store note ids, scores, and scopes, not prompt bodies.
+
+## Later Work
+
+- React force-graph / Sigma graph view.
+- Recursive backlinks and unlinked mentions.
+- HippoRAG/PPR multi-hop expansion.
+- RAPTOR/reflection hub notes.
+- MemGPT-style core/recall/archival paging tools.
+- Anthropic-compatible `/v1/messages` local endpoint.
+- RAG reranking and sqlite-vec scale pass.

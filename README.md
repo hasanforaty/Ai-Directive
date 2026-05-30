@@ -303,12 +303,13 @@ Open logical gaps from the latest audit live in
 - [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
 - [x] RAG phase 2: tagged Knowledge scopes for chat/council/group/agent retrieval
 - [x] RAG quality pass: hybrid vector + lexical retrieval
-- [ ] Stabilization report intake: classify external tester/debugger reports and turn validated issues into fix phases
-- [ ] Second Mind memory design: app/user memory, project memory, CLI behavior, safety rules, and inspectable controls
+- [x] Stabilization report intake: classify external tester/debugger reports and turn validated issues into fix phases
+- [x] Second Mind memory design: app/user memory, project memory, CLI behavior, safety rules, and inspectable controls
 - [ ] Second Mind memory backend MVP: file-backed stores, APIs, search, tags, and project isolation
 - [ ] Second Mind memory recall: Chat/Council/Group/Compare/Agent/CLI integration with visible source chips
 - [ ] Second Mind memory inspector and CLI commands
 - [ ] Second Mind memory reviewed auto-extraction plus eval/safety hardening
+- [ ] Anthropic-compatible local `/v1/messages` endpoint for external clients
 - [ ] RAG quality follow-up: stronger reranking and inline citation polish
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
