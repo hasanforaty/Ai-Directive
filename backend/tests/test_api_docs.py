@@ -10,7 +10,7 @@ def _api_routes() -> set[tuple[str, str]]:
     routes: set[tuple[str, str]] = set()
     for route in app.routes:
         path = getattr(route, "path", "")
-        if not path.startswith("/api"):
+        if not (path.startswith("/api") or path.startswith("/v1")):
             continue
         for method in getattr(route, "methods", set()) - {"HEAD", "OPTIONS"}:
             routes.add((method, path))
@@ -32,4 +32,3 @@ def test_api_docs_list_every_route_exactly():
     actual = _api_routes()
     documented = _documented_routes()
     assert actual - documented == set()
-

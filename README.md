@@ -311,7 +311,7 @@ Open logical gaps from the latest audit live in
 - [x] Second Mind memory recall: Chat/Council/Group/Agent/CLI integration with visible source chips
 - [x] Second Mind memory inspector and CLI commands
 - [x] Second Mind memory reviewed proposal queue plus first eval/safety hardening
-- [ ] Anthropic-compatible local `/v1/messages` endpoint for external clients
+- [x] Anthropic-compatible local `/v1/messages` endpoint for external clients
 - [ ] RAG quality follow-up: stronger reranking and inline citation polish
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher

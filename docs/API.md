@@ -7,8 +7,9 @@ last-verified: 2026-06-29
 
 # HTTP / SSE API
 
-All routes are defined in `backend/app/main.py` and prefixed `/api`. Request
-bodies are Pydantic models in the same file. Two streaming styles:
+All routes are defined in `backend/app/main.py`. Product routes are prefixed
+`/api`; compatibility routes can live at their expected external path such as
+`/v1/messages`. Request bodies are Pydantic models in the same file. Two streaming styles:
 **SSE** (`text/event-stream`, frames are `data: {json}\n\n`) and **background +
 poll** (POST starts a task and returns a record; the client polls a GET).
 
@@ -25,6 +26,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/node/health` | bearer-token protected remote-node liveness: `{ok,node:{id,name,version,protocol_version},time}`; 503 until `AIDIR_NODE_TOKEN` or a Settings-managed serving token is configured |
 | GET | `/api/node/models` | bearer-token protected list of chat-capable node-local models; excludes unavailable, embedding-only, and already-remote ids |
 | POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...`; emits the same final usage status frame as `/api/complete` |
+| POST | `/v1/messages` | Anthropic-compatible text-only messages adapter for external clients. Requires `AIDIR_ANTHROPIC_COMPAT_TOKEN` via `x-api-key` or `Authorization: Bearer`, defaults to local Ollama chat models only, accepts `{model, system?, messages, stream?}`, returns Anthropic-style message JSON or Anthropic-style SSE events |
 | GET | `/api/patterns` | registered interaction patterns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |

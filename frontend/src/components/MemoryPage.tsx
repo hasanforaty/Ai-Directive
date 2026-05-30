@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Brain, Check, Search, Trash2, X } from 'lucide-react'
+import { Brain, Check, Download, Pencil, Pin, Search, Trash2, X } from 'lucide-react'
 import { api } from '../api'
 import type { MemoryNote, MemoryProposal } from '../types'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ export function MemoryPage() {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [tags, setTags] = useState('')
+  const [editing, setEditing] = useState<MemoryNote | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function refresh() {
@@ -38,18 +39,63 @@ export function MemoryPage() {
     ))
   }, [notes, query])
 
+  function resetEditor() {
+    setEditing(null)
+    setTitle('')
+    setBody('')
+    setTags('')
+  }
+
+  function editNote(note: MemoryNote) {
+    setEditing(note)
+    setTitle(note.title)
+    setBody(note.body)
+    setTags(note.tags.join(', '))
+  }
+
   async function saveNote() {
     if (!title.trim() || !body.trim()) return
     setBusy(true)
     try {
-      await api.createMemoryNote({ title: title.trim(), body: body.trim(), tags: tagList(tags) })
-      setTitle('')
-      setBody('')
-      setTags('')
+      if (editing) {
+        await api.updateMemoryNote(editing.id, {
+          ...editing,
+          title: title.trim(),
+          body: body.trim(),
+          tags: tagList(tags),
+        })
+      } else {
+        await api.createMemoryNote({ title: title.trim(), body: body.trim(), tags: tagList(tags) })
+      }
+      resetEditor()
       await refresh()
     } finally {
       setBusy(false)
     }
+  }
+
+  async function togglePin(note: MemoryNote) {
+    await api.updateMemoryNote(note.id, { ...note, pinned: !note.pinned })
+    await refresh()
+  }
+
+  function exportNotes() {
+    const lines = ['# AI Directive Memory Export', '', `Exported: ${new Date().toISOString()}`, '']
+    for (const note of visible) {
+      lines.push(`## ${note.title}`, '')
+      lines.push(`- id: ${note.id}`)
+      lines.push(`- scope: ${note.scope}${note.project_path ? ` (${note.project_path})` : ''}`)
+      lines.push(`- tags: ${note.tags.join(', ') || 'none'}`)
+      lines.push(`- pinned: ${note.pinned ? 'yes' : 'no'}`)
+      lines.push('', note.body, '')
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ai-directive-memory-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   async function removeNote(id: string) {
@@ -75,6 +121,10 @@ export function MemoryPage() {
           <Brain className="size-5 text-primary" />
           <h1 className="text-2xl font-semibold tracking-tight">Memory</h1>
           <Badge variant="secondary">{notes.length} notes</Badge>
+          <Button variant="outline" size="sm" className="ml-auto gap-1.5" onClick={exportNotes} disabled={!visible.length}>
+            <Download className="size-3.5" />
+            Export
+          </Button>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Second Mind notes are local Markdown files. Chat uses them only when Memory is enabled.
@@ -84,13 +134,23 @@ export function MemoryPage() {
       <div className="grid min-h-0 gap-4 xl:grid-cols-[420px_1fr]">
         <section className="space-y-4">
           <div className="rounded-lg border border-border bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Add note</h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                {editing ? 'Edit note' : 'Add note'}
+              </h2>
+              {editing && (
+                <Button size="sm" variant="ghost" onClick={resetEditor}>
+                  <X className="size-3.5" />
+                  Cancel
+                </Button>
+              )}
+            </div>
             <div className="space-y-2">
               <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" />
               <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="tags, comma separated" />
               <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Memory body" className="min-h-36" />
               <Button onClick={saveNote} disabled={busy || !title.trim() || !body.trim()} className="w-full">
-                Save memory
+                {editing ? 'Save changes' : 'Save memory'}
               </Button>
             </div>
           </div>
@@ -142,17 +202,31 @@ export function MemoryPage() {
               <article key={note.id} className="rounded-md border border-border bg-background p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="truncate font-semibold">{note.title}</h2>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <h2 className="truncate font-semibold">{note.title}</h2>
+                      {note.pinned && <Pin className="size-3.5 shrink-0 fill-primary text-primary" />}
+                    </div>
                     <div className="mt-1 flex flex-wrap gap-1">
+                      <Badge variant="outline">{note.scope === 'project' ? 'project' : 'app'}</Badge>
                       {note.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>)}
                     </div>
                   </div>
-                  <Button size="icon" variant="ghost" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => removeNote(note.id)} aria-label={`Delete ${note.title}`}>
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => togglePin(note)} aria-label={`${note.pinned ? 'Unpin' : 'Pin'} ${note.title}`}>
+                      <Pin className={`size-4 ${note.pinned ? 'fill-primary text-primary' : ''}`} />
+                    </Button>
+                    <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => editNote(note)} aria-label={`Edit ${note.title}`}>
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" onClick={() => removeNote(note.id)} aria-label={`Delete ${note.title}`}>
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 </div>
                 <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{note.body}</p>
-                <div className="mt-3 truncate font-mono text-[11px] text-muted-foreground">{note.path}</div>
+                <div className="mt-3 truncate font-mono text-[11px] text-muted-foreground">
+                  {note.project_path ? `${note.project_path} · ` : ''}{note.path}
+                </div>
               </article>
             ))}
           </div>

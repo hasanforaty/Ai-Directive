@@ -271,6 +271,10 @@ Scope:
 
 Goal: let external Anthropic `/v1/messages` clients use AI Directive local models.
 
+Status: first text-only adapter implemented. It is token-protected, local-Ollama
+by default, supports non-streaming and Anthropic-style SSE streaming, and can be
+widened to cloud routes only with explicit env opt-in.
+
 Scope:
 
 - Add an opt-in, localhost/token-protected `/v1/messages` adapter.
@@ -339,6 +343,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-Second Mind Phase 0-6 first pass is complete. The next recommended phase is
-**Anthropic-Compatible Local Endpoint**, followed by the RAG quality follow-up
-and the remaining Second Mind polish listed above.
+Second Mind Phase 0-6 first pass and the Anthropic-compatible endpoint are
+complete. The next recommended phase is **RAG Quality Follow-Up**, followed by
+Security/MCP hardening and advanced chat tool contracts.

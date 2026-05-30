@@ -118,6 +118,13 @@ NODE_ID = os.getenv("AIDIR_NODE_ID", os.getenv("AIDIR_NODE_NAME", "ai-directive-
 NODE_NAME = os.getenv("AIDIR_NODE_NAME", NODE_ID)
 NODE_PROTOCOL_VERSION = 1
 
+# --- Anthropic-compatible local adapter ------------------------------------
+# Optional compatibility endpoint for external tools that can speak Anthropic's
+# `/v1/messages` shape. It is intentionally token-protected and local-model-only
+# by default so the app cannot become an accidental paid-key/cloud relay.
+ANTHROPIC_COMPAT_TOKEN = os.getenv("AIDIR_ANTHROPIC_COMPAT_TOKEN", "")
+ANTHROPIC_COMPAT_ALLOW_CLOUD = os.getenv("AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD", "0") == "1"
+
 
 def browse_roots() -> list[Path]:
     """Folders the in-app file picker may browse (the backend's filesystem).

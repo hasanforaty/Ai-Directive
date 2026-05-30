@@ -1,0 +1,123 @@
+"""Anthropic-compatible /v1/messages adapter."""
+
+from fastapi.testclient import TestClient
+
+from app import config, main
+
+
+class _TokenEv:
+    type, source, text, data = "token", "ollama/qwen", "hello", {}
+
+
+class _DoneEv:
+    type, source, text, data = "done", "ollama/qwen", "", {}
+
+
+def _headers(token: str = "compat-token") -> dict[str, str]:
+    return {"x-api-key": token}
+
+
+async def _models():
+    return [
+        {"id": "ollama/qwen", "provider": "ollama", "type": "local", "available": True, "chat": True},
+        {"id": "openrouter/openrouter/free", "provider": "openrouter", "type": "cloud", "available": True, "chat": True},
+    ]
+
+
+def test_anthropic_messages_requires_configured_token(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+
+    with TestClient(main.app) as client:
+        resp = client.post("/v1/messages", json={"model": "ollama/qwen", "messages": [{"role": "user", "content": "hi"}]})
+
+    assert resp.status_code == 503
+
+
+def test_anthropic_messages_rejects_wrong_token(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers=_headers("wrong"),
+            json={"model": "ollama/qwen", "messages": [{"role": "user", "content": "hi"}]},
+        )
+
+    assert resp.status_code == 401
+
+
+def test_anthropic_messages_rejects_cloud_model_by_default(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_ALLOW_CLOUD", False)
+    monkeypatch.setattr(main.registry, "list_models", _models)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers=_headers(),
+            json={"model": "openrouter/openrouter/free", "messages": [{"role": "user", "content": "hi"}]},
+        )
+
+    assert resp.status_code == 400
+    assert "local Ollama" in resp.text
+
+
+def test_anthropic_messages_maps_text_blocks_to_single_chat(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_ALLOW_CLOUD", False)
+    monkeypatch.setattr(main.registry, "list_models", _models)
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            captured["model_id"] = req.model_id
+            captured["options"] = req.options
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers=_headers(),
+            json={
+                "model": "ollama/qwen",
+                "system": "Be brief.",
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "Hi"}]}],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["content"] == [{"type": "text", "text": "hello"}]
+    assert captured == {
+        "messages": [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}],
+        "model_id": "ollama/qwen",
+        "options": {},
+    }
+
+
+def test_anthropic_messages_streams_anthropic_sse(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
+    monkeypatch.setattr(main.registry, "list_models", _models)
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers={"Authorization": "Bearer compat-token"},
+            json={"model": "ollama/qwen", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 200
+    assert "event: message_start" in resp.text
+    assert "event: content_block_delta" in resp.text
+    assert '"text": "hello"' in resp.text
+    assert "event: message_stop" in resp.text
