@@ -25,6 +25,7 @@ workflow engine, and an autonomous agent that writes and runs code in a Docker s
 | **Group chat** | Several AIs take turns in one thread, each responding to you *and* to each other. |
 | **Compare** | Run the same prompt against selected models side by side with route, source, usage, and export details. |
 | **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, tag Knowledge for scoped retrieval, use SearXNG search or exact URL web-fetch grounding, and keep source chips on answers. |
+| **Memory** | Keep inspectable Second Mind notes as local Markdown files, search/edit/forget them, review proposed memories, and opt chat/agent/CLI runs into explicit recall. |
 | **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or let the planner draft typed input/output contracts. Schedule it with a friendly builder. |
 | **Agent** | A reason → act → observe loop that picks tools one at a time, can use SKILL.md packs, delegate to sub-agents by role, and writes/runs code in a cancellable sandbox — with an optional human approval gate. |
 | **Model manager** | Browse a curated catalog, search Ollama's library and Hugging Face GGUFs, pull/import/download with hardening, load/unload models, and manage cloud/custom provider routes. |
@@ -51,6 +52,7 @@ FastAPI backend
         ├── structured.py    complete_json — the reliability core
         ├── grounding.py     Docs/Web context for Chat/Council/Group
         ├── rag.py           local Knowledge ingestion + retrieval
+        ├── memory.py        file-backed Second Mind notes + recall review queue
         ├── context.py       per-model history budgeting + memory controls
         ├── registry.py      local/cloud/custom/remote model id → route
         ├── provider_profiles.py  provider JSON import
@@ -64,7 +66,7 @@ LiteLLM gateway  ──►  Ollama local/cloud + OpenAI / Anthropic / Gemini + O
         ├── SearXNG / web fetch
         └── MCP stdio servers
         ▼
-SQLite (conversations, messages, workflows, runs, agent sessions, Knowledge, settings)
+SQLite (conversations, messages, workflows, runs, agent sessions, Knowledge, memory index, settings)
 ```
 
 ## Requirements
@@ -305,10 +307,10 @@ Open logical gaps from the latest audit live in
 - [x] RAG quality pass: hybrid vector + lexical retrieval
 - [x] Stabilization report intake: classify external tester/debugger reports and turn validated issues into fix phases
 - [x] Second Mind memory design: app/user memory, project memory, CLI behavior, safety rules, and inspectable controls
-- [ ] Second Mind memory backend MVP: file-backed stores, APIs, search, tags, and project isolation
-- [ ] Second Mind memory recall: Chat/Council/Group/Compare/Agent/CLI integration with visible source chips
-- [ ] Second Mind memory inspector and CLI commands
-- [ ] Second Mind memory reviewed auto-extraction plus eval/safety hardening
+- [x] Second Mind memory backend MVP: file-backed stores, APIs, search, tags, and project isolation foundation
+- [x] Second Mind memory recall: Chat/Council/Group/Agent/CLI integration with visible source chips
+- [x] Second Mind memory inspector and CLI commands
+- [x] Second Mind memory reviewed proposal queue plus first eval/safety hardening
 - [ ] Anthropic-compatible local `/v1/messages` endpoint for external clients
 - [ ] RAG quality follow-up: stronger reranking and inline citation polish
 - [x] Compare N models side-by-side

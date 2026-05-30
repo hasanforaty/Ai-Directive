@@ -50,7 +50,7 @@ export interface ChatAttachment {
 }
 
 export interface GroundingSource {
-  kind: 'doc' | 'web' | 'error'
+  kind: 'doc' | 'web' | 'memory' | 'error'
   n?: number
   title: string
   source?: string | null
@@ -58,6 +58,39 @@ export interface GroundingSource {
   snippet?: string
   text?: string
   score?: number
+  id?: string
+  tags?: string[]
+}
+
+export interface MemoryNote {
+  id: string
+  title: string
+  scope: 'app' | 'project'
+  project_path: string | null
+  path: string
+  body: string
+  tags: string[]
+  links: string[]
+  pinned: boolean
+  importance: number
+  source: string | null
+  source_ref: string | null
+  created_at: number
+  updated_at: number
+  score?: number
+}
+
+export interface MemoryProposal {
+  id: number
+  status: 'pending' | 'applied' | 'rejected'
+  operation: string
+  note_id: string | null
+  payload: Record<string, unknown>
+  reason: string | null
+  source: string | null
+  source_ref: string | null
+  created_at: number
+  decided_at: number | null
 }
 
 export interface UsageTelemetry {

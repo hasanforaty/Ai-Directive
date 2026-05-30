@@ -14,7 +14,7 @@ app remembers, edit it, forget it, and understand why a note was recalled.
 
 ## Principles
 
-- **Files are source of truth.** Notes are Markdown files with YAML frontmatter.
+- **Files are source of truth.** Notes are Markdown files with simple YAML-style frontmatter.
   SQLite stores derived indexes only: metadata, tags, links, embeddings, and
   recall audit rows.
 - **Two scopes.** App/user memory lives in an app-managed notes directory.
@@ -46,16 +46,19 @@ extraction, UI, CLI, safety, and evaluation expectations before implementation.
 
 ### Phase 2 — Backend MVP
 
-Add `memory.py`, config knobs, SQLite index tables, and CRUD/search APIs:
+Status: implemented as the first MVP.
 
-- `NOTES_DIR` / app memory root.
+Added `memory.py`, config knobs, SQLite index tables, and CRUD/search APIs:
+
+- `AIDIR_MEMORY_DIR` / app memory root.
 - Project memory root detection for `.aidir/memory/`.
 - Markdown note file format:
   - frontmatter: `id`, `title`, `scope`, `project_path`, `tags`, `pinned`,
     `created_at`, `updated_at`, `source`, `source_ref`, `importance`;
   - body: user-editable Markdown.
-- Derived SQLite tables for notes, tags, links, embeddings/lexical index, and
-  recall audit rows.
+- Derived SQLite tables for notes, recall audit rows, and reviewed proposals.
+  Tags/links are currently JSON fields on `memory_notes`; lexical search is the
+  MVP ranker and embeddings are later work.
 - APIs to list, create, update, delete, search, and recall notes.
 - Tests for file confinement, tag filtering, project isolation, search, delete,
   and re-indexing.
@@ -63,6 +66,9 @@ Add `memory.py`, config knobs, SQLite index tables, and CRUD/search APIs:
 Phase 2 must not inject memory into model prompts automatically.
 
 ### Phase 3 — Explicit Recall Integration
+
+Status: implemented for Chat, Council, Group, Agent, and CLI. Compare can use
+the same `/api/complete` request fields but does not yet expose a Memory toggle.
 
 Add opt-in memory recall to Chat, Council, Group, Compare, Agent, and CLI:
 
@@ -75,6 +81,8 @@ Add opt-in memory recall to Chat, Council, Group, Compare, Agent, and CLI:
 - Users can turn memory off per run.
 
 ### Phase 4 — Inspector UI And CLI Commands
+
+Status: implemented as a first Memory page plus REPL and one-shot CLI commands.
 
 Add the visible management surface:
 
@@ -91,6 +99,10 @@ Add the visible management surface:
 
 ### Phase 5 — Reviewed Auto-Extraction
 
+Status: implemented conservatively with an explicit proposal API. Automatic
+post-turn extraction and model-assisted `structured.complete_json` extraction are
+still later work.
+
 After a completed turn or agent run, propose memory changes with
 `structured.complete_json`:
 
@@ -101,6 +113,10 @@ After a completed turn or agent run, propose memory changes with
 - preserve provenance back to conversation/run id and message id when possible.
 
 ### Phase 6 — Eval And Safety Hardening
+
+Status: first safety regression coverage is implemented for file-backed search,
+delete/forget, prompt-injection spotlighting, proposal redaction/apply, REST
+recall, and tool registration.
 
 Add regression coverage before treating memory as a default product surface:
 

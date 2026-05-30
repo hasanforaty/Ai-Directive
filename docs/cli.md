@@ -14,7 +14,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 
 ## Modules
 - **`backend.py`** — the single HTTP layer (`API`, `get_json`, `get_models`,
-  `available_models`, `resolve_model`, `stream_events`). Raises `BackendError`
+  `available_models`, `resolve_model`, `stream_events`, and the memory helpers
+  for note/proposal list, search, add, delete, apply, and reject). Raises `BackendError`
   (never exits) so the REPL can recover; the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
@@ -31,7 +32,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   `(final_text, canceled)`.
 - **`commands.py`** — the `Session` dataclass + slash-command dispatch
   (`handle_command`), `@file` expansion (`expand_files`), and questionary-backed
-  pickers (`configure_panel`, `configure_tools`, model select). Kept free of
+  pickers (`configure_panel`, `configure_tools`, model select). It also owns the
+  REPL `/memory` subcommands and per-session explicit memory recall/tags. Kept free of
   prompt-toolkit so it's pure and unit-tested.
 - **`agent.py`** — runs an agent in the terminal: `POST /api/agent/run`, then
   polls `GET /api/agent/{sid}` and prints the growing `steps[]` append-only.
@@ -89,8 +91,12 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   without calling `POST /api/agent/run`.
 - **`aidir approvals`** — list local approval policy rules.
 - **`aidir approvals --reset`** — clear the local approval policy.
+- **`aidir memory list/search/add/forget/proposals/apply/reject`** — manage
+  Second Mind notes and reviewed proposals through the backend.
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
+  `--memory` enables explicit Second Mind recall; repeat `--memory-tag` to scope
+  recall.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
   (`parse_edits`), shown as colored diffs (`show_diff`), applied atomically
   (`apply_edit`) after a **git checkpoint** (`git_checkpoint`). Safe-by-default.
@@ -108,6 +114,10 @@ Chat:
 - `/single`, `/council`, `/group` — how the next message is answered (group =
   models converse in turn, via `CompleteBody.participants`).
 - `/panel` (`/members`) — choose council/group members, then the judge.
+- `/memory on|off` — enable or disable explicit Second Mind recall for chat.
+- `/memory tags <a,b>` — restrict recall to selected memory tags.
+- `/memory list|search|add|forget|proposals|apply|reject` — manage memory notes
+  and reviewed proposals without leaving the REPL.
 
 Agent (Phase 2):
 - `/agent <goal>` — run a ReAct agent: tools + step-by-step approval. Steps print

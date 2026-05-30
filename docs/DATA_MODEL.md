@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`2`; `init_db()` upgrades older DBs to that version and both startup and normal
+`3`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -148,3 +148,17 @@ Retrieval loads chunks and ranks by cosine in Python, optionally filtering to
 documents with selected tags; the sqlite-vec scale path would replace the
 `embedding` column with a vec0 virtual table. `delete_rag_document` removes a doc
 and its chunks/tag assignments.
+
+### memory_notes / memory_recall_events / memory_proposals
+Second Mind memory uses Markdown files as the source of truth and SQLite as a
+derived index/review queue. `memory_notes` stores one indexed note:
+`id`, `title`, `scope` (`app` | `project`), optional `project_path`, file
+`path`, `body`, JSON `tags`/`links`, `pinned`, `importance`, optional
+`source`/`source_ref`, timestamps, file `mtime`, and `content_hash`.
+`memory_recall_events` records explicit recall operations with the query, note
+ids, score map, scope/project, and timestamp. It does not store model prompts or
+answers. `memory_proposals` stores reviewed auto-extraction candidates:
+`status` (`pending` | `applied` | `rejected`), operation, optional target
+`note_id`, JSON payload, reason, source/source_ref, and decision timestamps.
+Applying a proposal writes the Markdown note first, then marks the proposal
+applied.

@@ -28,6 +28,8 @@ from . import approval_policy, backend, commands
 
 API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
+memory_app = typer.Typer(help="Manage Second Mind memory notes.")
+app.add_typer(memory_app, name="memory")
 console = Console()
 
 EDIT_SYSTEM = (
@@ -72,7 +74,8 @@ def resolve_model(model: str | None) -> str:
 
 def stream_complete(messages: list[dict], model_id: str, council: bool,
                     members: list[str] | None, judge: str | None,
-                    live: bool) -> str:
+                    live: bool, use_memory: bool = False,
+                    memory_tags: list[str] | None = None) -> str:
     """POST /api/complete; return the final (judge for council) text.
 
     If live, print the streaming answer to the terminal as it arrives. (Used by
@@ -86,7 +89,8 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
     usage: dict | None = None
     try:
         for ev in backend.stream_events(messages, model_id, pattern, mem,
-                                        judge or (model_id if council else None)):
+                                        judge or (model_id if council else None),
+                                        use_memory=use_memory, memory_tags=memory_tags):
             if ev["type"] == "token":
                 by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
                 if live and ev["source"] == final_source:
@@ -219,6 +223,93 @@ def sessions() -> None:
     commands._list_sessions(console)
 
 
+@memory_app.command("list")
+def memory_list() -> None:
+    """List memory notes."""
+    try:
+        notes = backend.list_memory_notes()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not notes:
+        console.print("[dim]no memory notes[/]")
+        return
+    for note in notes:
+        console.print(f"[bold]{note['id']}[/] {note['title']} [dim]{', '.join(note.get('tags') or [])}[/]")
+
+
+@memory_app.command("search")
+def memory_search(query: str, tag: list[str] = typer.Option(None, "--tag")) -> None:
+    """Search memory notes."""
+    try:
+        hits = backend.search_memory(query, tag or None)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not hits:
+        console.print("[dim]no memory matches[/]")
+        return
+    for hit in hits:
+        console.print(f"[bold]{hit['id']}[/] {hit['title']} [dim]score={hit.get('score')}[/]\n{hit.get('body', '')[:400]}\n")
+
+
+@memory_app.command("add")
+def memory_add(
+    title: str,
+    body: str,
+    tag: list[str] = typer.Option(None, "--tag"),
+) -> None:
+    """Add a memory note."""
+    try:
+        note = backend.add_memory_note(title, body, tag or None)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(f"[green]saved[/] {note['id']} {note['title']}")
+
+
+@memory_app.command("forget")
+def memory_forget(note_id: str) -> None:
+    """Delete a memory note."""
+    try:
+        ok = backend.delete_memory_note(note_id)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print("[green]deleted[/]" if ok else "[yellow]not found[/]")
+
+
+@memory_app.command("proposals")
+def memory_proposals() -> None:
+    """List pending memory proposals."""
+    try:
+        proposals = backend.list_memory_proposals()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not proposals:
+        console.print("[dim]no pending memory proposals[/]")
+        return
+    for proposal in proposals:
+        payload = proposal.get("payload") or {}
+        console.print(f"[bold]{proposal['id']}[/] {proposal['operation']} · {payload.get('title', '')} [dim]{proposal.get('reason') or ''}[/]")
+
+
+@memory_app.command("apply")
+def memory_apply(proposal_id: int) -> None:
+    """Apply a pending memory proposal."""
+    try:
+        applied = backend.apply_memory_proposal(proposal_id)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(f"[green]applied[/] {applied['note']['id']}")
+
+
+@memory_app.command("reject")
+def memory_reject(proposal_id: int) -> None:
+    """Reject a pending memory proposal."""
+    try:
+        proposal = backend.reject_memory_proposal(proposal_id)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(f"[dim]rejected proposal {proposal['id']}[/]")
+
+
 @app.command()
 def tui(
     sid: int | None = typer.Option(None, "--sid", help="Show details for a specific local session id."),
@@ -258,6 +349,8 @@ def ask(
     council: bool = typer.Option(False, "--council", help="Use the council (many models + judge)."),
     model: str = typer.Option(None, "--model", help="Model id (default: first local)."),
     judge: str = typer.Option(None, "--judge", help="Council judge model id."),
+    memory: bool = typer.Option(False, "--memory", help="Use explicit Second Mind recall."),
+    memory_tag: list[str] = typer.Option(None, "--memory-tag", help="Restrict memory recall to a tag."),
 ) -> None:
     """Ask a question, optionally with file context."""
     ctx = ""
@@ -267,7 +360,8 @@ def ask(
     model_id = resolve_model(model)
     messages = [{"role": "user", "content": prompt + (f"\n\nFiles:{ctx}" if ctx else "")}]
     console.print(f"[dim]{'council' if council else model_id}[/]\n")
-    stream_complete(messages, model_id, council, None, resolve_model(judge) if judge else None, live=True)
+    stream_complete(messages, model_id, council, None, resolve_model(judge) if judge else None,
+                    live=True, use_memory=memory, memory_tags=memory_tag or None)
 
 
 @app.command()

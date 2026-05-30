@@ -142,6 +142,12 @@ Already merged:
   safely, agent loop/delegate failures surface partial answers and errors,
   common read-only MCP tools avoid mutation gates, and Knowledge empty actions
   are disabled.
+- Second Mind Memory MVP through Phase 6: file-backed Markdown notes,
+  schema-v3 SQLite index/proposal/audit tables, memory CRUD/search/recall APIs,
+  explicit Chat/Council/Group/Agent/CLI recall, a Memory inspector page,
+  reviewed proposal apply/reject flow, spotlighted untrusted recall blocks, and
+  regression tests for delete, redaction, tool registration, and injection
+  hardening.
 
 The untracked report files currently expected in the main checkout are
 `DEBUG_ORCHESTRATOR_REPORT.md` and `STABILIZATION_REAL_USECASE_REPORT.md`,
@@ -169,6 +175,8 @@ the same change.
 
 Goal: define durable, inspectable memory before implementation starts.
 
+Status: done.
+
 Scope:
 
 - Use [SECOND_MIND.md](SECOND_MIND.md) as the implementation contract.
@@ -185,6 +193,9 @@ Scope:
 
 Goal: create the storage and API foundation without silent prompt injection.
 
+Status: first MVP done. Remaining follow-up: stronger project auto-detection for
+CLI project memory and embeddings/vector indexing.
+
 Scope:
 
 - Add file-backed app/project memory stores plus derived SQLite metadata.
@@ -196,6 +207,9 @@ Scope:
 ### 3. Second Mind Memory P2: Recall Integration
 
 Goal: make memory useful in real runs while keeping it visible and controllable.
+
+Status: implemented for Chat, Council, Group, Agent, and CLI; `/api/complete`
+supports the same fields. Remaining follow-up: expose Memory toggle in Compare.
 
 Scope:
 
@@ -209,6 +223,10 @@ Scope:
 
 Goal: let users understand and manage what the app remembers.
 
+Status: first Memory page and CLI/REPL commands done. Remaining follow-up:
+edit-in-place, pin controls, export, backlinks/usages, and project-memory
+indicators.
+
 Scope:
 
 - Add a Memory inspector page/panel with search, tags, backlinks/usages, edit,
@@ -220,6 +238,10 @@ Scope:
 ### 5. Second Mind Memory P4: Reviewed Auto-Extraction
 
 Goal: help users create memory without making hidden irreversible changes.
+
+Status: conservative proposal queue done for explicit `remember:`/`memory:`
+lines with secret-like redaction. Remaining follow-up: model-assisted
+ADD/UPDATE/DELETE/NOOP extraction from completed turns/runs.
 
 Scope:
 
@@ -233,6 +255,9 @@ Scope:
 ### 6. Second Mind Memory P5: Eval And Safety Hardening
 
 Goal: prove memory improves useful recall without corrupting unrelated tasks.
+
+Status: first regression coverage done. Remaining follow-up: full memory-on/off
+eval fixtures, project isolation tests, and broader stored-context attack bench.
 
 Scope:
 
@@ -314,8 +339,6 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-The next recommended implementation phase is **Second Mind Memory Backend MVP**,
-using [SECOND_MIND.md](SECOND_MIND.md) as the contract. Continue through Phase 6
-in separate worktrees where possible: backend MVP, explicit recall, inspector
-UI/CLI, reviewed extraction, and eval/safety hardening. After Phase 6, pause and
-re-plan around the remaining tasks above.
+Second Mind Phase 0-6 first pass is complete. The next recommended phase is
+**Anthropic-Compatible Local Endpoint**, followed by the RAG quality follow-up
+and the remaining Second Mind polish listed above.
