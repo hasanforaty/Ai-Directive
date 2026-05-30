@@ -342,6 +342,18 @@ class NodeCompleteBody(BaseModel):
     model_id: str
 
 
+class AnthropicMessageBody(BaseModel):
+    """Minimal Anthropic /v1/messages compatibility body."""
+    model: str
+    messages: list[dict]
+    system: str | list[dict] | None = None
+    max_tokens: int | None = None
+    stream: bool = False
+    temperature: float | None = None
+    metadata: dict | None = None
+    stop_sequences: list[str] | None = None
+
+
 class AgentRunBody(BaseModel):
     goal: str
     model_id: str
@@ -692,6 +704,65 @@ def _require_node_token(request: Request) -> None:
         raise HTTPException(401, "invalid remote node token")
     if not secrets.compare_digest(token.strip(), expected):
         raise HTTPException(401, "invalid remote node token")
+
+
+def _require_anthropic_compat_token(request: Request) -> None:
+    expected = (config.ANTHROPIC_COMPAT_TOKEN or "").strip()
+    if not expected:
+        raise HTTPException(503, "Anthropic-compatible endpoint is not configured")
+    auth = request.headers.get("authorization") or ""
+    scheme, _, bearer = auth.partition(" ")
+    api_key = request.headers.get("x-api-key") or ""
+    supplied = bearer.strip() if scheme.lower() == "bearer" else api_key.strip()
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(401, "invalid Anthropic-compatible endpoint token")
+
+
+def _anthropic_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text") or ""))
+        return "\n".join(p for p in parts if p)
+    return str(content or "")
+
+
+def _anthropic_messages(body: AnthropicMessageBody) -> list[dict]:
+    out: list[dict] = []
+    if body.system:
+        out.append({"role": "system", "content": _anthropic_text(body.system)})
+    for message in body.messages:
+        role = message.get("role")
+        if role not in {"user", "assistant"}:
+            raise HTTPException(400, "messages role must be 'user' or 'assistant'")
+        text = _anthropic_text(message.get("content"))
+        if text:
+            out.append({"role": role, "content": text})
+    if not any(m["role"] == "user" for m in out):
+        raise HTTPException(400, "at least one user message is required")
+    return out
+
+
+async def _require_anthropic_model_allowed(model_id: str) -> None:
+    if not model_id or model_id.startswith("remote/"):
+        raise HTTPException(400, "Anthropic-compatible endpoint requires a local model id")
+    if config.ANTHROPIC_COMPAT_ALLOW_CLOUD:
+        return
+    for model in await registry.list_models():
+        if model.get("id") != model_id:
+            continue
+        if model.get("provider") == "ollama" and model.get("type") == "local" and model.get("available", True) and model.get("chat", True):
+            return
+        raise HTTPException(400, "Anthropic-compatible endpoint serves local Ollama chat models by default")
+    if not model_id.startswith("ollama/"):
+        raise HTTPException(400, "Anthropic-compatible endpoint requires a local Ollama model id")
+
+
+def _anthropic_sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 def _node_candidate_urls(request: Request) -> list[str]:
@@ -1987,6 +2058,107 @@ async def complete(body: CompleteBody) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/v1/messages")
+async def anthropic_messages(request: Request, body: AnthropicMessageBody):
+    """Anthropic-compatible local messages endpoint for external clients.
+
+    This is intentionally minimal: text-only, single-chat, token-protected, and
+    local-Ollama-only unless explicitly widened by env.
+    """
+    _require_anthropic_compat_token(request)
+    await _require_anthropic_model_allowed(body.model)
+    pattern = get_pattern("single_chat")
+    if pattern is None:
+        raise HTTPException(500, "single_chat pattern is not registered")
+    messages = _apply_response_profile(_anthropic_messages(body))
+    req = ChatRequest(messages=messages, model_id=body.model, options={})
+    message_id = f"msg_{uuid.uuid4().hex}"
+
+    if body.stream:
+        async def event_stream() -> AsyncIterator[str]:
+            by_source: dict[str, str] = {}
+            yield _anthropic_sse("message_start", {
+                "type": "message_start",
+                "message": {
+                    "id": message_id,
+                    "type": "message",
+                    "role": "assistant",
+                    "model": body.model,
+                    "content": [],
+                    "stop_reason": None,
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": _estimate_messages_tokens(messages), "output_tokens": 0},
+                },
+            })
+            yield _anthropic_sse("content_block_start", {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            })
+            try:
+                async for ev in pattern.stream(req):
+                    if _consume_provider_usage(ev, {}):
+                        continue
+                    if ev.type != "token" or not ev.text:
+                        continue
+                    by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+                    yield _anthropic_sse("content_block_delta", {
+                        "type": "content_block_delta",
+                        "index": 0,
+                        "delta": {"type": "text_delta", "text": ev.text},
+                    })
+                text = next((value for value in by_source.values() if value), "")
+                yield _anthropic_sse("content_block_stop", {"type": "content_block_stop", "index": 0})
+                yield _anthropic_sse("message_delta", {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {"output_tokens": _estimate_tokens_from_chars(len(text))},
+                })
+                yield _anthropic_sse("message_stop", {"type": "message_stop"})
+            except Exception as exc:
+                yield _anthropic_sse("error", {
+                    "type": "error",
+                    "error": {"type": "api_error", "message": str(exc)},
+                })
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    started_at = time.perf_counter()
+    by_source: dict[str, str] = {}
+    provider_by_source: dict[str, dict] = {}
+    try:
+        async for ev in pattern.stream(req):
+            if _consume_provider_usage(ev, provider_by_source):
+                continue
+            if ev.type == "token":
+                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+            elif ev.type == "error":
+                raise HTTPException(502, ev.text or "model failed")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, str(exc)) from exc
+    text = next((value for value in by_source.values() if value), "")
+    usage_obj = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
+    return {
+        "id": message_id,
+        "type": "message",
+        "role": "assistant",
+        "model": body.model,
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {
+            "input_tokens": usage_obj.get("input_tokens") or usage_obj.get("input_tokens_est"),
+            "output_tokens": usage_obj.get("output_tokens") or usage_obj.get("output_tokens_est"),
+        },
+    }
 
 
 @app.get("/api/settings")

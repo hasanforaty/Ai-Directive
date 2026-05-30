@@ -84,6 +84,10 @@ recall with `use_memory`; recalled note bodies are wrapped with
 assistant metadata just like other grounding sources. Reviewed auto-extraction is
 conservative: only explicit `remember:`/`memory:` lines create pending proposals,
 and applying a proposal is a separate user action.
+The root `/v1/messages` route is an Anthropic-compatible adapter for external
+clients. It is text-only, `single_chat` only, protected by
+`AIDIR_ANTHROPIC_COMPAT_TOKEN`, and defaults to local Ollama chat models unless
+`AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD=1` is set.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
@@ -95,6 +99,8 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **Second Mind memory** knobs (`MEMORY_DIR`,
 `PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
+the **Anthropic compatibility** knobs (`ANTHROPIC_COMPAT_TOKEN`,
+`ANTHROPIC_COMPAT_ALLOW_CLOUD`),
 the **sandbox** knobs (`SANDBOX_IMAGE`, `SANDBOX_CPUS/MEMORY/PIDS/TIMEOUT`,
 `SANDBOX_USER` (optional non-root uid, empty by default), `SANDBOX_CODE_STEP`,
 `WORKSPACES_DIR`), `AGENT_ROLES_DIR` (optional user-editable markdown personas

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, Columns2, Download, Globe, Loader2, Play, X } from 'lucide-react'
+import { BookOpen, Brain, Columns2, Download, Globe, Loader2, Play, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
 import type { GroundingSource, Model, StreamEvent, UsageTelemetry } from '../types'
@@ -41,7 +41,7 @@ function SourcesStrip({ sources }: { sources?: GroundingSource[] }) {
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
       {sources.map((source, index) => {
-        const Icon = source.kind === 'web' ? Globe : BookOpen
+        const Icon = source.kind === 'web' ? Globe : source.kind === 'memory' ? Brain : BookOpen
         const className = source.kind === 'error'
           ? 'border-amber-900/60 bg-amber-500/10 text-amber-300'
           : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground'
@@ -122,6 +122,7 @@ export function ComparePage({ models }: { models: Model[] }) {
   const [prompt, setPrompt] = useState('')
   const [useDocs, setUseDocs] = useState(false)
   const [useWeb, setUseWeb] = useState(false)
+  const [useMemory, setUseMemory] = useState(false)
   const [fetchUrlText, setFetchUrlText] = useState('')
   const [ragTags, setRagTags] = useState<string[]>([])
   const [selectedTags, setSelectedTags] = useState<string[]>([])
@@ -172,6 +173,7 @@ export function ComparePage({ models }: { models: Model[] }) {
         model_id: modelId,
         pattern_id: 'single_chat',
         use_docs: useDocs || undefined,
+        use_memory: useMemory || undefined,
         use_web: useWeb || undefined,
         doc_tags: useDocs && selectedTags.length ? selectedTags : undefined,
         fetch_urls: parseUrls(fetchUrlText).length ? parseUrls(fetchUrlText) : undefined,
@@ -299,6 +301,10 @@ export function ComparePage({ models }: { models: Model[] }) {
               <label className="flex items-center justify-between gap-3 text-sm">
                 <span className="flex items-center gap-2"><Globe className="size-4 text-primary" /> Web search</span>
                 <Switch checked={useWeb} onCheckedChange={setUseWeb} />
+              </label>
+              <label className="flex items-center justify-between gap-3 text-sm">
+                <span className="flex items-center gap-2"><Brain className="size-4 text-primary" /> Memory</span>
+                <Switch checked={useMemory} onCheckedChange={setUseMemory} />
               </label>
               <Textarea
                 value={fetchUrlText}
