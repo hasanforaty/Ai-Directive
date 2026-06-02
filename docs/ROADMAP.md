@@ -336,6 +336,11 @@ Scope:
 
 Goal: improve citation precision beyond the first hybrid retrieval pass.
 
+Status: implemented as a dependency-free quality pass: Knowledge retrieval now
+adds source/citation labels, exposes chunk ids and rerank scores, and applies a
+diversity reranker so one long document does not crowd out other relevant
+sources.
+
 Scope:
 
 - Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.

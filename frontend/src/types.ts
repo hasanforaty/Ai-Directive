@@ -58,6 +58,9 @@ export interface GroundingSource {
   snippet?: string
   text?: string
   score?: number
+  source_label?: string
+  citation?: string
+  rerank_score?: number
   id?: string
   tags?: string[]
 }

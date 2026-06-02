@@ -23,6 +23,7 @@ from . import config, db, embeddings
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _VECTOR_WEIGHT = 0.72
 _LEXICAL_WEIGHT = 0.28
+_DIVERSITY_DOC_PENALTY = 0.12
 
 
 def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -> list[str]:
@@ -76,6 +77,23 @@ def _tokens(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
+def _source_label(title: str | None, source: str | None) -> str:
+    title = " ".join(str(title or "").split())
+    source = " ".join(str(source or "").split())
+    if title and source and source != "text" and source.lower() != title.lower():
+        return f"{title} · {source}"
+    return title or source or "Untitled source"
+
+
+def _citation_label(hit: dict) -> str:
+    source = hit.get("source")
+    ordinal = hit.get("ordinal")
+    suffix = f" chunk {int(ordinal) + 1}" if isinstance(ordinal, int) else ""
+    if source and source != "text":
+        return f"{source}{suffix}"
+    return f"{hit.get('title') or 'Untitled'}{suffix}"
+
+
 def _lexical_scores(query: str, chunks: list[dict]) -> dict[int, float]:
     """Small BM25-style scorer over loaded chunks.
 
@@ -122,6 +140,27 @@ def _lexical_scores(query: str, chunks: list[dict]) -> dict[int, float]:
     return {chunk_id: score / best for chunk_id, score in raw.items()}
 
 
+def _rerank_diverse(scored: list[dict], k: int) -> list[dict]:
+    """MMR-light rerank that avoids one document crowding out all sources."""
+    remaining = sorted(scored, key=lambda item: item["score"], reverse=True)
+    selected: list[dict] = []
+    selected_docs: Counter[int] = Counter()
+    while remaining and len(selected) < k:
+        best_index = 0
+        best_value = -1.0
+        for idx, item in enumerate(remaining):
+            penalty = _DIVERSITY_DOC_PENALTY * selected_docs[item["doc_id"]]
+            adjusted = item["score"] - penalty
+            if adjusted > best_value:
+                best_value = adjusted
+                best_index = idx
+        chosen = remaining.pop(best_index)
+        chosen["rerank_score"] = round(best_value, 4)
+        selected.append(chosen)
+        selected_docs[chosen["doc_id"]] += 1
+    return selected
+
+
 def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) -> list[dict]:
     """Return the top-k chunks for `query`, each with citation info.
 
@@ -144,11 +183,16 @@ def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) ->
         if combined <= 0:
             continue
         scored.append({
+            "chunk_id": c["id"],
             "doc_id": c["doc_id"], "title": c["title"], "source": c["source"],
             "ordinal": c["ordinal"], "text": c["text"],
             "score": round(combined, 4),
             "vector_score": round(vector_score, 4),
             "lexical_score": round(lexical_score, 4),
+            "source_label": _source_label(c["title"], c["source"]),
         })
     scored.sort(key=lambda x: x["score"], reverse=True)
-    return scored[:k]
+    out = _rerank_diverse(scored, k)
+    for hit in out:
+        hit["citation"] = _citation_label(hit)
+    return out

@@ -113,6 +113,8 @@ def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     assert hits[0]["score"] >= hits[-1]["score"]
     assert hits[0]["vector_score"] > 0
     assert hits[0]["lexical_score"] > 0
+    assert hits[0]["source_label"] == "Cats · a"
+    assert hits[0]["citation"] == "a chunk 1"
     assert "source" in hits[0] and "text" in hits[0]   # citation info present
 
 
@@ -147,6 +149,20 @@ def test_retrieve_can_be_limited_to_tags(monkeypatch):
     hits = rag.retrieve("cat", k=5, tags=["finance"])
 
     assert [h["title"] for h in hits] == ["Money"]
+
+
+def test_retrieve_diversifies_across_documents(monkeypatch):
+    _fake_embedder(monkeypatch)
+    monkeypatch.setattr(config, "RAG_CHUNK_CHARS", 90)
+    monkeypatch.setattr(config, "RAG_CHUNK_OVERLAP", 0)
+    rag.ingest("Large Cat Manual", " ".join(["cat manual"] * 120), source="manual.md")
+    rag.ingest("Short Cat Note", "cat note with exact project detail", source="note.md")
+
+    hits = rag.retrieve("cat", k=3)
+
+    assert hits[0]["title"] == "Large Cat Manual"
+    assert hits[1]["title"] == "Short Cat Note"
+    assert hits[1]["rerank_score"] <= hits[1]["score"]
 
 
 def test_rag_tag_endpoints_retag_document(monkeypatch):
