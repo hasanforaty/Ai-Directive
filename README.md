@@ -313,7 +313,7 @@ Open logical gaps from the latest audit live in
 - [x] Second Mind memory reviewed proposal queue plus first eval/safety hardening
 - [x] Anthropic-compatible local `/v1/messages` endpoint for external clients
 - [x] Prompt budget + context compacting: final budget pass for history, RAG, memory, web, files, CLI project context, paid-route preflight, compacting-model selection, and manual compact-now controls
-- [ ] RAG quality follow-up: stronger reranking and inline citation polish
+- [x] RAG quality follow-up: diversity reranking, source/citation labels, and cleaner grounded source prompts
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)

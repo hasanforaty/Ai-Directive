@@ -38,13 +38,14 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
             for i, h in enumerate(hits, 1):
                 sources.append({"kind": "doc", "n": i, "title": h["title"],
                                 "source": h["source"], "score": h["score"], "text": h["text"],
-                                "tags": doc_tags or []})
+                                "tags": doc_tags or [], "source_label": h.get("source_label"),
+                                "citation": h.get("citation"), "rerank_score": h.get("rerank_score")})
             if hits:
                 label = "From your documents"
                 if doc_tags:
                     label += f" tagged {', '.join(doc_tags)}"
                 blocks.append(label + ":\n" + "\n\n".join(
-                    f"[{i}] {h['title']}: {h['text']}" for i, h in enumerate(hits, 1)))
+                    f"[{i}] {h.get('source_label') or h['title']}: {h['text']}" for i, h in enumerate(hits, 1)))
         except Exception as exc:  # embed model missing / daemon down — degrade
             sources.append({"kind": "error", "title": "Document search failed", "text": str(exc)})
 
