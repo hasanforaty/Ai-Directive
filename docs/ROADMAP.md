@@ -208,8 +208,8 @@ Scope:
 
 Goal: make memory useful in real runs while keeping it visible and controllable.
 
-Status: implemented for Chat, Council, Group, Agent, and CLI; `/api/complete`
-supports the same fields. Remaining follow-up: expose Memory toggle in Compare.
+Status: implemented for Chat, Council, Group, Compare, Agent, and CLI;
+`/api/complete` supports the same fields.
 
 Scope:
 
@@ -223,9 +223,9 @@ Scope:
 
 Goal: let users understand and manage what the app remembers.
 
-Status: first Memory page and CLI/REPL commands done. Remaining follow-up:
-edit-in-place, pin controls, export, backlinks/usages, and project-memory
-indicators.
+Status: first Memory page and CLI/REPL commands done, including edit-in-place,
+pin controls, visible export, and project-memory indicators. Remaining
+follow-up: backlinks/usages and graph-style navigation.
 
 Scope:
 

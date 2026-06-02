@@ -67,8 +67,7 @@ Phase 2 must not inject memory into model prompts automatically.
 
 ### Phase 3 — Explicit Recall Integration
 
-Status: implemented for Chat, Council, Group, Agent, and CLI. Compare can use
-the same `/api/complete` request fields but does not yet expose a Memory toggle.
+Status: implemented for Chat, Council, Group, Compare, Agent, and CLI.
 
 Add opt-in memory recall to Chat, Council, Group, Compare, Agent, and CLI:
 
@@ -82,7 +81,8 @@ Add opt-in memory recall to Chat, Council, Group, Compare, Agent, and CLI:
 
 ### Phase 4 — Inspector UI And CLI Commands
 
-Status: implemented as a first Memory page plus REPL and one-shot CLI commands.
+Status: implemented as a first Memory page plus REPL and one-shot CLI commands,
+including search, create/edit/delete, pin, export, and project indicators.
 
 Add the visible management surface:
 
