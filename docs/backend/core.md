@@ -35,9 +35,12 @@ the payload includes provider-reported `input_tokens`, `output_tokens`, and
 message metadata so history reloads with cost visibility and conversation
 aggregates.
 `usage.py` holds the shared character-to-token estimate and rollup helpers used
-by chat, agent, and workflow surfaces. Agent/workflow rollups are estimates
-because those paths use non-stream structured calls that do not currently expose
-provider token chunks.
+by chat, agent, and workflow surfaces. `prompt_budget.py` performs the final
+prompt fit after history, grounding, memory, attachments, and CLI context are
+combined: it reports model window/reserve/input estimates, trims older messages
+or retrieved context when safe, and fails closed when the current task itself
+does not fit. Agent/workflow rollups are estimates because those paths use
+non-stream structured calls that do not currently expose provider token chunks.
 
 Untrusted input on two routes is validated before use: `_validate_ollama_host`
 (on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs
@@ -388,15 +391,19 @@ participants.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None, memory_mode="auto",
-memory_turns=24)` returns the message list to send, fit to the model's token
-window. `auto` is the default: if everything fits, send it all; otherwise keep
-the newest turns verbatim and fold older ones into an incremental rolling summary
-(only newly-rolled-out turns are summarized, stored via `db.set_summary`).
+memory_turns=24, compact_now=False, compact_model=None)` returns the message
+list to send, fit to the model's token window. `auto` is the default: if
+everything fits, send it all; otherwise keep the newest turns verbatim and fold
+older ones into an incremental rolling summary (only newly-rolled-out turns are
+summarized, stored via `db.set_summary`). `compact_now` forces a summary pass
+before a large job, optionally using `compact_model`.
 `last_n` sends only the last `memory_turns` stored messages, still trimmed to the
 model budget; `off` sends only the current user turn. `select_rows_for_memory`
 applies the same `last_n`/`off` controls to Group's speaker-labeled transcript.
 `context_window(model_id)` gives the effective input window (Ollama → num_ctx;
-cloud → LiteLLM model info). Council budgets to its most-constrained member.
+cloud → LiteLLM model info). `compact_message_list()` provides the same manual
+summary behavior for stateless CLI/Compare sessions without mutating DB
+summaries. Council budgets to its most-constrained member.
 
 ## catalog.py — curated model menu
 `CATALOG`: a hand-maintained list of installable local models (name, size,

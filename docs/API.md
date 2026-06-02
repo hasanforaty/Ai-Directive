@@ -28,6 +28,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...`; emits the same final usage status frame as `/api/complete` |
 | POST | `/v1/messages` | Anthropic-compatible text-only messages adapter for external clients. Requires `AIDIR_ANTHROPIC_COMPAT_TOKEN` via `x-api-key` or `Authorization: Bearer`, defaults to local Ollama chat models only, accepts `{model, system?, messages, stream?}`, returns Anthropic-style message JSON or Anthropic-style SSE events |
 | GET | `/api/patterns` | registered interaction patterns |
+| POST | `/api/context/preflight` | prompt-budget preview for CLI/UI controls: `{messages, model_id, compact_now?, compact_model?, allow_paid_compaction?, memory_turns?}` → `{report}` with model window, input estimate, trim/compact flags, and warnings; does not call the answer model |
+| POST | `/api/context/compact` | stateless manual compaction for CLI/UI controls: same body as preflight → `{messages, report}` where older turns may be summarized into a system message before the newest turns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |
 | GET | `/api/agent/roles/catalog` | reviewed starter personas the user can install into `AIDIR_AGENT_ROLES_DIR`, each with category, tools, source/license metadata, and `installed` |
@@ -127,19 +129,25 @@ source/error status and an `error` event, then stops before model generation.
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern (persists messages) |
-| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, use_memory?, doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?}` (council uses members+judge; group_chat uses participants; grounding/memory flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`) |
+| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, use_memory?, doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?, compact_now?, compact_model?, allow_paid_compaction?}` (council uses members+judge; group_chat uses participants; grounding/memory flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`; every run emits `status {phase:"context_budget"}` before model tokens) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
 judge?, participants?, attachments?, use_web?, use_docs?, use_memory?,
 doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?,
-memory_mode?, memory_turns?}` where `attachments` is a list of uploaded attachment ids from
+memory_mode?, memory_turns?, compact_now?, compact_model?,
+allow_paid_compaction?}` where `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
-only); `memory_turns` is clamped from 1-200 and defaults to 24. Text-like
+only); `memory_turns` is clamped from 1-200 and defaults to 24. `compact_now`
+forces an explicit compaction pass before the next model call, and
+`compact_model` can override the summarizer model; paid compacting models are
+blocked unless `allow_paid_compaction` is true. Text-like
 attachments, PDFs, DOCX, and XLSX files are extracted into the current user
 turn; image attachments are sent as multimodal image parts to models/providers
 that support them. The event stream carries `{type, source, text, data}` per
-`StreamEvent`; after a completed turn it emits `status {phase:"usage", usage:{input_tokens_est,
+`StreamEvent`; before tokens it emits `status {phase:"context_budget", ...}` with
+the final prompt budget report, and after a completed turn it emits
+`status {phase:"usage", usage:{input_tokens_est,
 output_tokens_est,total_tokens_est,input_tokens?,output_tokens?,total_tokens?,
 duration_ms,sources,estimated,usage_source}}`. Exact token fields are present
 when LiteLLM/provider stream usage is available; estimate fields remain the

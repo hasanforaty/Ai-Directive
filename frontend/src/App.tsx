@@ -58,6 +58,10 @@ function ChatToolsPopover({
   setMemoryMode,
   memoryTurns,
   setMemoryTurns,
+  compactNext,
+  setCompactNext,
+  compactModel,
+  setCompactModel,
 }: {
   useDocs: boolean
   setUseDocs: (value: boolean) => void
@@ -74,10 +78,14 @@ function ChatToolsPopover({
   setMemoryMode: (value: ChatMemoryMode) => void
   memoryTurns: number
   setMemoryTurns: (value: number) => void
+  compactNext: boolean
+  setCompactNext: (value: boolean) => void
+  compactModel: string
+  setCompactModel: (value: string) => void
 }) {
   const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch'>('main')
   const [urlInput, setUrlInput] = useState('')
-  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto')
+  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto') + Number(compactNext)
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
   const toggleTag = (tag: string) => {
     setSelectedDocTags(selectedDocTags.includes(tag)
@@ -300,6 +308,26 @@ function ChatToolsPopover({
                 />
               </div>
             </div>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2">
+                  <SlidersHorizontal className="size-4 shrink-0 text-primary" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">Context compacting</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {compactNext ? 'Compact before the next turn' : 'Use when starting a larger job'}
+                    </span>
+                  </span>
+                </span>
+                <Switch checked={compactNext} onCheckedChange={setCompactNext} />
+              </div>
+              <Input
+                value={compactModel}
+                onChange={(event) => setCompactModel(event.target.value)}
+                placeholder="Compacting model: auto"
+                className="h-8"
+              />
+            </div>
           </div>
         )}
       </PopoverContent>
@@ -331,6 +359,8 @@ export default function App() {
     const saved = Number(localStorage.getItem(CHAT_MEMORY_TURNS_KEY))
     return Number.isFinite(saved) && saved >= 1 ? Math.min(200, Math.max(1, Math.round(saved))) : 24
   })
+  const [compactNext, setCompactNext] = useState(false)
+  const [compactModel, setCompactModel] = useState('')
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
   const [view, setView] = useState<View>('chat')
   const activeRef = useRef<Conversation | null>(null)
@@ -545,6 +575,8 @@ export default function App() {
         use_memory: useSecondMind || undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
+        compact_now: compactNext || undefined,
+        compact_model: compactModel.trim() || undefined,
       }
     } else {
       const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
@@ -576,6 +608,8 @@ export default function App() {
         use_memory: useSecondMind || undefined,
         memory_mode: memoryMode,
         memory_turns: memoryTurns,
+        compact_now: compactNext || undefined,
+        compact_model: compactModel.trim() || undefined,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -592,6 +626,7 @@ export default function App() {
         return next
       })
     } finally {
+      if (compactNext) setCompactNext(false)
       setStreaming(false)
       await refreshConversations()
       const queue = [...queuedRef.current]
@@ -624,6 +659,10 @@ export default function App() {
       setMemoryMode={setMemoryMode}
       memoryTurns={memoryTurns}
       setMemoryTurns={setMemoryTurns}
+      compactNext={compactNext}
+      setCompactNext={setCompactNext}
+      compactModel={compactModel}
+      setCompactModel={setCompactModel}
     />
   )
 

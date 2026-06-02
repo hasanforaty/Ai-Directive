@@ -75,7 +75,10 @@ def resolve_model(model: str | None) -> str:
 def stream_complete(messages: list[dict], model_id: str, council: bool,
                     members: list[str] | None, judge: str | None,
                     live: bool, use_memory: bool = False,
-                    memory_tags: list[str] | None = None) -> str:
+                    memory_tags: list[str] | None = None,
+                    compact_now: bool = False,
+                    compact_model: str | None = None,
+                    allow_paid_compaction: bool = False) -> str:
     """POST /api/complete; return the final (judge for council) text.
 
     If live, print the streaming answer to the terminal as it arrives. (Used by
@@ -90,7 +93,9 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
     try:
         for ev in backend.stream_events(messages, model_id, pattern, mem,
                                         judge or (model_id if council else None),
-                                        use_memory=use_memory, memory_tags=memory_tags):
+                                        use_memory=use_memory, memory_tags=memory_tags,
+                                        compact_now=compact_now, compact_model=compact_model,
+                                        allow_paid_compaction=allow_paid_compaction):
             if ev["type"] == "token":
                 by_source[ev["source"]] = by_source.get(ev["source"], "") + ev["text"]
                 if live and ev["source"] == final_source:
@@ -99,6 +104,10 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
                 data = ev.get("data") or {}
                 if data.get("phase") == "usage":
                     usage = data.get("usage")
+                elif live and data.get("phase") == "context_budget" and data.get("compacted"):
+                    before = data.get("input_tokens_before")
+                    after = data.get("input_tokens_after")
+                    console.print(f"[dim]context compacted: {before} → {after} input tokens[/]")
                 elif council and live and data.get("phase") == "judge":
                     sys.stdout.write("\n\n— judge —\n"); sys.stdout.flush()
             elif ev["type"] == "error":
@@ -351,6 +360,9 @@ def ask(
     judge: str = typer.Option(None, "--judge", help="Council judge model id."),
     memory: bool = typer.Option(False, "--memory", help="Use explicit Second Mind recall."),
     memory_tag: list[str] = typer.Option(None, "--memory-tag", help="Restrict memory recall to a tag."),
+    compact_now: bool = typer.Option(False, "--compact-now", help="Compact context before sending."),
+    compact_model: str = typer.Option(None, "--compact-model", help="Model id to use for context compaction."),
+    allow_paid_compaction: bool = typer.Option(False, "--allow-paid-compaction", help="Allow a paid model to compact context."),
 ) -> None:
     """Ask a question, optionally with file context."""
     ctx = ""
@@ -359,9 +371,26 @@ def ask(
             ctx += f"\n\n--- {f} ---\n{f.read_text()}"
     model_id = resolve_model(model)
     messages = [{"role": "user", "content": prompt + (f"\n\nFiles:{ctx}" if ctx else "")}]
+    try:
+        report = backend.context_preflight(
+            messages,
+            model_id,
+            compact_now=compact_now,
+            compact_model=compact_model,
+            allow_paid_compaction=allow_paid_compaction,
+        )
+        console.print(
+            f"[dim]context: {report.get('input_tokens_after', report.get('input_tokens_before'))}/"
+            f"{report.get('budget_tokens')} input tokens"
+            f"{' · compacted' if report.get('compacted') else ''}[/]"
+        )
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
     console.print(f"[dim]{'council' if council else model_id}[/]\n")
     stream_complete(messages, model_id, council, None, resolve_model(judge) if judge else None,
-                    live=True, use_memory=memory, memory_tags=memory_tag or None)
+                    live=True, use_memory=memory, memory_tags=memory_tag or None,
+                    compact_now=compact_now, compact_model=compact_model,
+                    allow_paid_compaction=allow_paid_compaction)
 
 
 @app.command()

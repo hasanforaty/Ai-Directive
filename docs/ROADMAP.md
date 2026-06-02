@@ -287,11 +287,14 @@ Scope:
 Goal: every model call should fit deterministically inside the selected model's
 context window and avoid accidental high-cost paid calls.
 
-Status: planned. The app already has basic chat-history compaction through
-`context.build()`: recent turns are kept and older turns can be folded into a
-rolling summary. The missing piece is a shared final budgeter that also accounts
-for Knowledge/RAG chunks, Second Mind memories, web search/fetch blocks,
-attachments, tool context, CLI project files, and paid-model cost risk.
+Status: implemented as the first shared budgeter and manual compaction surface.
+The app already had basic chat-history compaction through `context.build()`:
+recent turns are kept and older turns can be folded into a rolling summary. It
+now also performs a final budget pass after Knowledge/RAG chunks, Second Mind
+memories, web search/fetch blocks, attachments, and CLI project files are
+combined; chat streams emit a `context_budget` status report, the Tools popover
+can arm compacting for the next turn, and the CLI has `/context`, `/compact`,
+`--compact-now`, and `--compact-model`.
 
 Scope:
 

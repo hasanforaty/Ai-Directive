@@ -72,7 +72,9 @@ def _send(line: str, session: commands.Session) -> None:
     try:
         events = backend.stream_events(
             session.messages, session.model_id, session.pattern, members, judge, participants,
-            use_memory=session.use_memory, memory_tags=session.memory_tags)
+            use_memory=session.use_memory, memory_tags=session.memory_tags,
+            compact_model=session.compact_model,
+            allow_paid_compaction=session.allow_paid_compaction)
         final, canceled = render.render_stream(events, session.pattern)
     except backend.BackendError as exc:
         render.console.print(f"[red]{exc}[/]")

@@ -38,7 +38,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, memory, observability, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -316,6 +316,9 @@ class ChatBody(BaseModel):
     # the current user turn.
     memory_mode: str = "auto"
     memory_turns: int = context.DEFAULT_MEMORY_TURNS
+    compact_now: bool = False
+    compact_model: str | None = None
+    allow_paid_compaction: bool = False
 
 
 class CompleteBody(BaseModel):
@@ -334,6 +337,19 @@ class CompleteBody(BaseModel):
     memory_scope: str = "app"
     memory_project_path: str | None = None
     fetch_urls: list[str] = []
+    compact_now: bool = False
+    compact_model: str | None = None
+    allow_paid_compaction: bool = False
+
+
+class ContextPreflightBody(BaseModel):
+    """Context budget preview/compaction for CLI and future chat controls."""
+    messages: list[dict]
+    model_id: str
+    compact_now: bool = False
+    compact_model: str | None = None
+    allow_paid_compaction: bool = False
+    memory_turns: int = context.DEFAULT_MEMORY_TURNS
 
 
 class NodeCompleteBody(BaseModel):
@@ -2025,10 +2041,33 @@ async def complete(body: CompleteBody) -> StreamingResponse:
             ground_sources.extend(memory_sources)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
+    compact_model: str | None = None
+    try:
+        compact_model = prompt_budget.validate_compact_model(
+            body.compact_model,
+            allow_paid_compaction=body.allow_paid_compaction,
+        )
+    except prompt_budget.PromptBudgetError as exc:
+        raise HTTPException(400, str(exc))
+    compact_report: dict | None = None
+    if body.compact_now:
+        messages, compact_report = await context.compact_message_list(
+            messages,
+            body.model_id,
+            compact_model=compact_model,
+            keep_last=context.DEFAULT_MEMORY_TURNS,
+        )
     if context_blocks:
         messages = _with_grounded_latest_user(messages, "\n\n".join(context_blocks))
+    try:
+        budgeted = prompt_budget.fit_messages(body.model_id, _apply_response_profile(messages))
+    except prompt_budget.PromptBudgetError as exc:
+        raise HTTPException(400, str(exc))
+    budget_report = budgeted.report
+    if compact_report:
+        budget_report = {**budget_report, "manual_compaction": compact_report, "compacted": True}
     req = ChatRequest(
-        messages=_apply_response_profile(messages),
+        messages=budgeted.messages,
         model_id=body.model_id,
         options={"members": body.members, "judge": body.judge,
                  "participants": body.participants},
@@ -2039,6 +2078,8 @@ async def complete(body: CompleteBody) -> StreamingResponse:
         if ground_sources:
             yield _sse({"type": "status", "source": "grounding", "text": "",
                         "data": {"phase": "sources", "sources": ground_sources}})
+        yield _sse({"type": "status", "source": "context", "text": "",
+                    "data": budget_report})
         if grounding_error:
             yield _sse({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
             return
@@ -2058,6 +2099,55 @@ async def complete(body: CompleteBody) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/api/context/preflight")
+async def context_preflight(body: ContextPreflightBody) -> dict:
+    """Return prompt budget status without calling a model."""
+    try:
+        compact_model = prompt_budget.validate_compact_model(
+            body.compact_model,
+            allow_paid_compaction=body.allow_paid_compaction,
+        )
+        messages = body.messages
+        if body.compact_now:
+            messages, compact_report = await context.compact_message_list(
+                messages, body.model_id, compact_model=compact_model,
+                keep_last=body.memory_turns,
+            )
+        else:
+            compact_report = None
+        budgeted = prompt_budget.fit_messages(body.model_id, _apply_response_profile(messages))
+    except prompt_budget.PromptBudgetError as exc:
+        raise HTTPException(400, str(exc))
+    report = budgeted.report
+    if compact_report:
+        report = {**report, "manual_compaction": compact_report, "compacted": True}
+    return {"report": report}
+
+
+@app.post("/api/context/compact")
+async def context_compact(body: ContextPreflightBody) -> dict:
+    """Compact a stateless message list for the CLI/REPL."""
+    try:
+        compact_model = prompt_budget.validate_compact_model(
+            body.compact_model,
+            allow_paid_compaction=body.allow_paid_compaction,
+        )
+        messages, compact_report = await context.compact_message_list(
+            body.messages,
+            body.model_id,
+            compact_model=compact_model,
+            keep_last=body.memory_turns,
+        )
+        budgeted = prompt_budget.fit_messages(body.model_id, _apply_response_profile(messages))
+    except prompt_budget.PromptBudgetError as exc:
+        raise HTTPException(400, str(exc))
+    return {
+        "messages": messages,
+        "report": {**budgeted.report, "manual_compaction": compact_report,
+                   "compacted": bool(compact_report.get("compacted") or budgeted.report.get("compacted"))},
+    }
 
 
 @app.post("/v1/messages")
@@ -2785,6 +2875,15 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         combined_context = "\n\n".join(context_blocks)
         grounded_content = f"{combined_context}\n\n---\n\nQuestion: {model_content}"
 
+    try:
+        compact_model = prompt_budget.validate_compact_model(
+            body.compact_model,
+            allow_paid_compaction=body.allow_paid_compaction,
+        )
+    except prompt_budget.PromptBudgetError as exc:
+        raise HTTPException(400, str(exc))
+    budget_report: dict | None = None
+
     # Build the request per pattern.
     if body.pattern_id == "group_chat" and body.participants:
         # A speaker-labeled transcript (incl. the new user message) for the room.
@@ -2807,6 +2906,11 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             model_id=body.model_id,
             options={"participants": body.participants, "transcript": transcript},
         )
+        rough_messages = [{"role": "user", "content": "\n".join(f"{t['speaker']}: {t['content']}" for t in transcript)}]
+        try:
+            budget_report = prompt_budget.fit_messages(body.model_id, rough_messages).report
+        except prompt_budget.PromptBudgetError as exc:
+            raise HTTPException(400, str(exc))
     elif body.pattern_id == "council" and body.members:
         # Council budgets to its most-constrained member so it fits every model.
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
@@ -2816,10 +2920,18 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             window=win,
             memory_mode=body.memory_mode,
             memory_turns=body.memory_turns,
+            compact_now=body.compact_now,
+            compact_model=compact_model,
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         history = _apply_response_profile(history)
+        try:
+            budgeted = prompt_budget.fit_messages(body.judge or body.model_id, history, window=win)
+        except prompt_budget.PromptBudgetError as exc:
+            raise HTTPException(400, str(exc))
+        history = budgeted.messages
+        budget_report = budgeted.report
         req = ChatRequest(messages=history, model_id=body.model_id,
                           options={"members": body.members, "judge": body.judge})
     else:
@@ -2828,10 +2940,18 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             body.model_id,
             memory_mode=body.memory_mode,
             memory_turns=body.memory_turns,
+            compact_now=body.compact_now,
+            compact_model=compact_model,
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
         history = _apply_response_profile(history)
+        try:
+            budgeted = prompt_budget.fit_messages(body.model_id, history)
+        except prompt_budget.PromptBudgetError as exc:
+            raise HTTPException(400, str(exc))
+        history = budgeted.messages
+        budget_report = budgeted.report
         req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
@@ -2840,6 +2960,12 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         if ground_sources:
             yield _sse({"type": "status", "source": "grounding", "text": "",
                         "data": {"phase": "sources", "sources": ground_sources}})
+        if budget_report:
+            report = budget_report
+            if body.compact_now:
+                report = {**budget_report, "manual_compaction": {"requested": True}, "compacted": True}
+            yield _sse({"type": "status", "source": "context", "text": "",
+                        "data": report})
         if grounding_error:
             yield _sse({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
             return

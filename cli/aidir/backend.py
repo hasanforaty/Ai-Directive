@@ -63,6 +63,9 @@ def stream_events(
     participants: list[str] | None = None,
     use_memory: bool = False,
     memory_tags: list[str] | None = None,
+    compact_now: bool = False,
+    compact_model: str | None = None,
+    allow_paid_compaction: bool = False,
 ) -> Iterator[dict]:
     """Yield parsed SSE event dicts from `POST /api/complete`.
 
@@ -81,6 +84,12 @@ def stream_events(
         body["use_memory"] = True
         if memory_tags:
             body["memory_tags"] = memory_tags
+    if compact_now:
+        body["compact_now"] = True
+    if compact_model:
+        body["compact_model"] = compact_model
+    if allow_paid_compaction:
+        body["allow_paid_compaction"] = True
     try:
         with httpx.stream(
             "POST", f"{API}/api/complete", json=body,
@@ -92,6 +101,41 @@ def stream_events(
                     yield json.loads(line[6:])
     except httpx.HTTPError as exc:
         raise BackendError(f"request failed: {exc}") from exc
+
+
+def context_preflight(
+    messages: list[dict],
+    model_id: str,
+    *,
+    compact_now: bool = False,
+    compact_model: str | None = None,
+    allow_paid_compaction: bool = False,
+) -> dict:
+    body = {
+        "messages": messages,
+        "model_id": model_id,
+        "compact_now": compact_now,
+        "compact_model": compact_model,
+        "allow_paid_compaction": allow_paid_compaction,
+    }
+    return _post("/api/context/preflight", body)["report"]
+
+
+def context_compact(
+    messages: list[dict],
+    model_id: str,
+    *,
+    compact_model: str | None = None,
+    allow_paid_compaction: bool = False,
+) -> dict:
+    body = {
+        "messages": messages,
+        "model_id": model_id,
+        "compact_now": True,
+        "compact_model": compact_model,
+        "allow_paid_compaction": allow_paid_compaction,
+    }
+    return _post("/api/context/compact", body)
 
 
 # --- agent (poll-based: run, poll, approve, cancel) --------------------------
