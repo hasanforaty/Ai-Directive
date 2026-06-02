@@ -282,7 +282,45 @@ Scope:
 - Default to local Ollama models only; require explicit opt-in before exposing
   cloud-keyed or remote-node routes so the app cannot become a paid-key relay.
 
-### 8. RAG Quality Follow-Up
+### 8. Prompt Budget And Context Compacting
+
+Goal: every model call should fit deterministically inside the selected model's
+context window and avoid accidental high-cost paid calls.
+
+Status: planned. The app already has basic chat-history compaction through
+`context.build()`: recent turns are kept and older turns can be folded into a
+rolling summary. The missing piece is a shared final budgeter that also accounts
+for Knowledge/RAG chunks, Second Mind memories, web search/fetch blocks,
+attachments, tool context, CLI project files, and paid-model cost risk.
+
+Scope:
+
+- Add a shared prompt budgeter that receives model id, base messages, current
+  user turn, Knowledge hits, memory notes, web/search/fetch blocks, attachments,
+  and tool context, then returns a fitted prompt plus a budget report.
+- Define source priority for trimming/compacting: system/developer constraints,
+  current user request, explicitly selected files/attachments, exact fetched
+  URLs, selected Knowledge tags, selected memories, recent conversation turns,
+  then older summaries.
+- Add a final global token-budget pass after grounding and memory are appended,
+  so a small local model does not receive an over-window prompt.
+- Return a clear error when the current user turn or explicitly selected files
+  alone exceed the model window and cannot be compacted safely.
+- Add paid-route guards: preflight token estimate, optional estimated cost when
+  pricing metadata is known, and confirmation thresholds before very large paid
+  calls.
+- Add a configurable summarizer model so paid models are not automatically used
+  for background compaction unless the user chooses that.
+- Make CLI preflight project-aware: show model window, estimated input tokens,
+  history mode, included Knowledge/Memory/files, paid/free route status, and
+  whether context was compacted.
+- Add CLI task modes for programming use (`ask`, `edit`, `audit`, `agent`,
+  `plan`) so the CLI reads relevant files and project memory instead of dumping
+  an entire repository into the prompt.
+- Add regression tests for huge history, huge docs/web/memory, too-large current
+  turns, paid threshold confirmation, and CLI budget reporting.
+
+### 9. RAG Quality Follow-Up
 
 Goal: improve citation precision beyond the first hybrid retrieval pass.
 
@@ -291,7 +329,7 @@ Scope:
 - Optional LLM/cross-encoder-style reranking for ambiguous Knowledge corpora.
 - Stronger inline citation rendering, hovercards, and source-title polish.
 
-### 9. Security / MCP Hardening Follow-Up
+### 10. Security / MCP Hardening Follow-Up
 
 Goal: continue hardening host-executed and stored-context surfaces.
 
@@ -302,7 +340,7 @@ Scope:
 - Additional prompt-injection and stored-memory safety benches.
 - Symlink/TOCTOU hardening review for file tools if new memory paths expose it.
 
-### 10. Advanced Chat Tools Contracts: Remaining Designs
+### 11. Advanced Chat Tools Contracts: Remaining Designs
 
 Goal: expand the composer Tools popover only when backend contracts exist.
 
@@ -312,7 +350,7 @@ Scope:
 - Optional response-profile controls if they should become per-chat instead of
   app-wide settings.
 
-### 11. No-Docker / Desktop Launcher Follow-Up
+### 12. No-Docker / Desktop Launcher Follow-Up
 
 Goal: finish the first-run experience so users do not manually assemble local
 services.
@@ -323,7 +361,7 @@ Scope:
 - Keep first-run launch paths simple for non-developer installs.
 - Continue reducing required manual configuration.
 
-### 12. Faster Local Inference
+### 13. Faster Local Inference
 
 Goal: reduce local model latency where the runtime supports it.
 
@@ -344,5 +382,6 @@ as the practical performance path.
 ## Recommended Immediate Start
 
 Second Mind Phase 0-6 first pass and the Anthropic-compatible endpoint are
-complete. The next recommended phase is **RAG Quality Follow-Up**, followed by
-Security/MCP hardening and advanced chat tool contracts.
+complete. The next recommended phase is **Prompt Budget And Context
+Compacting**, followed by RAG Quality Follow-Up, Security/MCP hardening, and
+advanced chat tool contracts.

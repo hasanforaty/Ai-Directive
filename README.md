@@ -312,6 +312,7 @@ Open logical gaps from the latest audit live in
 - [x] Second Mind memory inspector and CLI commands
 - [x] Second Mind memory reviewed proposal queue plus first eval/safety hardening
 - [x] Anthropic-compatible local `/v1/messages` endpoint for external clients
+- [ ] Prompt budget + context compacting: final budget pass for history, RAG, memory, web, files, CLI project context, and paid-route preflight
 - [ ] RAG quality follow-up: stronger reranking and inline citation polish
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
