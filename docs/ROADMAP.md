@@ -311,9 +311,18 @@ Scope:
   calls.
 - Add a configurable summarizer model so paid models are not automatically used
   for background compaction unless the user chooses that.
+- Expose compaction controls in the chat Tools popover: compacting model
+  (`auto`, local/free preferred, or explicit model override), manual "Compact
+  now", and a visible report showing which context categories were summarized,
+  trimmed, or kept.
+- Add matching global Settings defaults for compaction model and paid-compaction
+  policy, with per-chat Tools overrides.
 - Make CLI preflight project-aware: show model window, estimated input tokens,
   history mode, included Knowledge/Memory/files, paid/free route status, and
   whether context was compacted.
+- Add CLI controls for compaction: `--compact-model <model_id>`, `--compact-now`,
+  a REPL `/compact` command, `/context` budget status, and default
+  no-paid-compaction behavior unless explicitly allowed.
 - Add CLI task modes for programming use (`ask`, `edit`, `audit`, `agent`,
   `plan`) so the CLI reads relevant files and project memory instead of dumping
   an entire repository into the prompt.
