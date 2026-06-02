@@ -14,8 +14,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 
 ## Modules
 - **`backend.py`** — the single HTTP layer (`API`, `get_json`, `get_models`,
-  `available_models`, `resolve_model`, `stream_events`, and the memory helpers
-  for note/proposal list, search, add, delete, apply, and reject). Raises `BackendError`
+  `available_models`, `resolve_model`, `stream_events`, `context_preflight`,
+  `context_compact`, and the memory helpers for note/proposal list, search, add,
+  delete, apply, and reject). Raises `BackendError`
   (never exits) so the REPL can recover; the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
@@ -96,7 +97,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
   `--memory` enables explicit Second Mind recall; repeat `--memory-tag` to scope
-  recall.
+  recall. `--compact-now` runs a compaction pass before the request,
+  `--compact-model <model_id>` chooses the summarizer, and
+  `--allow-paid-compaction` is required before a paid compacting model is used.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
   (`parse_edits`), shown as colored diffs (`show_diff`), applied atomically
   (`apply_edit`) after a **git checkpoint** (`git_checkpoint`). Safe-by-default.
@@ -118,6 +121,10 @@ Chat:
 - `/memory tags <a,b>` — restrict recall to selected memory tags.
 - `/memory list|search|add|forget|proposals|apply|reject` — manage memory notes
   and reviewed proposals without leaving the REPL.
+- `/context` — show the current prompt budget, model window, reserve, and trim
+  warnings for the in-memory CLI conversation.
+- `/compact [model_id]` — manually summarize older CLI turns now, optionally
+  setting the compacting model for future turns.
 
 Agent (Phase 2):
 - `/agent <goal>` — run a ReAct agent: tools + step-by-step approval. Steps print

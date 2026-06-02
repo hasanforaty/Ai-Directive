@@ -20,7 +20,7 @@ COMMANDS = [
     "/help", "/model", "/models", "/single", "/council", "/group",
     "/agent", "/team", "/mode", "/workspace", "/tools",
     "/panel", "/members", "/memory", "/sessions", "/resume", "/approvals",
-    "/status", "/clear", "/quit", "/exit",
+    "/context", "/compact", "/status", "/clear", "/quit", "/exit",
 ]
 
 # Short descriptions shown beside each command in the autocomplete menu.
@@ -42,6 +42,8 @@ COMMAND_META = {
     "/sessions": "list locally remembered agent/team runs",
     "/resume": "resume/poll a known agent/team run id",
     "/approvals": "list or reset local approval policy",
+    "/context": "show current prompt budget",
+    "/compact": "compact the current chat context",
     "/status": "show current model / pattern / agent config",
     "/clear": "forget the conversation so far",
     "/quit": "leave",
@@ -65,6 +67,8 @@ class Session:
     tools: list[str] = field(default_factory=list)     # [] → backend default set
     use_memory: bool = False
     memory_tags: list[str] = field(default_factory=list)
+    compact_model: str | None = None
+    allow_paid_compaction: bool = False
 
 
 def expand_files(text: str) -> tuple[str, list[str]]:
@@ -125,6 +129,10 @@ def handle_command(line: str, session: Session, console) -> bool:
         _list_sessions(console)
     elif cmd == "/approvals":
         _approval_policy(arg, console)
+    elif cmd == "/context":
+        _context_status(session, console)
+    elif cmd == "/compact":
+        _compact_session(arg, session, console)
     elif cmd == "/status":
         _status(session, console)
     elif cmd == "/clear":
@@ -185,6 +193,8 @@ def _help(console) -> None:
         "[bold]Session[/]\n"
         "  /memory on|off|tags <tags>   use Second Mind recall for chat\n"
         "  /memory list|search|add|forget|proposals|apply|reject\n"
+        "  /context            show prompt budget for the current session\n"
+        "  /compact [model]    summarize older turns now (paid models need explicit policy later)\n"
         "  /status   show config    ·   /clear   forget conversation\n"
         "  /help     this help      ·   /quit    leave\n"
         "[dim]Type a message to chat. @path includes a file. Ctrl-C cancels a reply/run.[/]")
@@ -351,7 +361,54 @@ def _status(session: Session, console) -> None:
         f"tools={', '.join(session.tools) or '(backend default)'}\n"
         f"[bold]memory[/]     {'on' if session.use_memory else 'off'}"
         f"{' · tags=' + ', '.join(session.memory_tags) if session.memory_tags else ''}\n"
+        f"[bold]compact[/]    model={session.compact_model or 'auto'} · "
+        f"paid={'allowed' if session.allow_paid_compaction else 'blocked'}\n"
         f"[bold]turns[/]      {len(session.messages)}")
+
+
+def _context_status(session: Session, console) -> None:
+    try:
+        report = backend.context_preflight(
+            session.messages or [{"role": "user", "content": ""}],
+            session.model_id,
+            compact_model=session.compact_model,
+            allow_paid_compaction=session.allow_paid_compaction,
+        )
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
+        return
+    console.print(
+        f"[bold]context[/] {report.get('input_tokens_after', report.get('input_tokens_before'))}/"
+        f"{report.get('budget_tokens')} input tokens · window {report.get('window_tokens')} · "
+        f"reserve {report.get('response_reserve_tokens')} · "
+        f"{'compacted' if report.get('compacted') else 'fits'}"
+    )
+    for warning in report.get("warnings") or []:
+        console.print(f"[yellow]• {warning}[/]")
+
+
+def _compact_session(arg: str, session: Session, console) -> None:
+    if arg:
+        session.compact_model = arg.strip()
+    try:
+        result = backend.context_compact(
+            session.messages,
+            session.model_id,
+            compact_model=session.compact_model,
+            allow_paid_compaction=session.allow_paid_compaction,
+        )
+    except backend.BackendError as exc:
+        console.print(f"[red]{exc}[/]")
+        return
+    session.messages = result.get("messages") or session.messages
+    report = result.get("report") or {}
+    manual = report.get("manual_compaction") or {}
+    console.print(
+        f"[green]compacted[/] {manual.get('summarized_messages', 0)} older message(s), "
+        f"kept {manual.get('kept_messages', len(session.messages))}; "
+        f"input {report.get('input_tokens_after', report.get('input_tokens_before'))}/"
+        f"{report.get('budget_tokens')} tokens"
+    )
 
 
 # --- questionary pickers (lazy import so the module stays dependency-light) ---

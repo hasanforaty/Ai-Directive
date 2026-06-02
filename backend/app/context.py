@@ -61,7 +61,24 @@ def _count(model_id: str, messages: list[dict]) -> int:
     try:
         return litellm.token_counter(model=_lite_model(model_id), messages=messages)
     except Exception:
-        return sum(len(m.get("content") or "") for m in messages) // 4 + 1
+        return sum(_content_len(m.get("content")) for m in messages) // 4 + 1
+
+
+def _content_len(content) -> int:
+    if isinstance(content, str):
+        return len(content)
+    if isinstance(content, list):
+        total = 0
+        for item in content:
+            if isinstance(item, dict):
+                total += len(str(item.get("text") or item.get("content") or ""))
+        return total
+    return len(str(content or ""))
+
+
+def count_messages(model_id: str, messages: list[dict]) -> int:
+    """Best-effort token count for a model/message payload."""
+    return _count(model_id, messages)
 
 
 def context_window(model_id: str) -> int:
@@ -97,12 +114,50 @@ async def _summarize(model_id: str, prev_summary: str | None, new_msgs: list[dic
         return prev_summary or ""  # keep the old summary rather than lose context
 
 
+async def compact_message_list(
+    messages: list[dict],
+    model_id: str,
+    *,
+    compact_model: str | None = None,
+    keep_last: int = DEFAULT_MEMORY_TURNS,
+) -> tuple[list[dict], dict]:
+    """Manual stateless compaction for CLI/complete-style sessions.
+
+    It summarizes older turns into a system message and keeps the newest turns
+    verbatim. This does not mutate DB summaries; persisted chat history uses
+    `build(..., compact_now=True)` instead.
+    """
+    keep_last = clamp_memory_turns(keep_last)
+    if len(messages) <= keep_last:
+        return messages, {
+            "phase": "context_budget",
+            "compacted": False,
+            "compact_model": compact_model or model_id,
+            "summarized_messages": 0,
+            "kept_messages": len(messages),
+        }
+    older = messages[:-keep_last]
+    keep = messages[-keep_last:]
+    summary = await _summarize(compact_model or model_id, None, older)
+    compacted = ([{"role": "system", "content": f"Summary of earlier conversation:\n{summary}"}]
+                 if summary else []) + keep
+    return compacted, {
+        "phase": "context_budget",
+        "compacted": True,
+        "compact_model": compact_model or model_id,
+        "summarized_messages": len(older),
+        "kept_messages": len(keep),
+    }
+
+
 async def build(
     cid: int,
     model_id: str,
     window: int | None = None,
     memory_mode: str | None = "auto",
     memory_turns: int | None = DEFAULT_MEMORY_TURNS,
+    compact_now: bool = False,
+    compact_model: str | None = None,
 ) -> list[dict]:
     """The message list to send for this conversation, fit to the model's window.
 
@@ -116,12 +171,45 @@ async def build(
     plain = [{"role": r["role"], "content": r["content"]} for r in rows]
     if not plain:
         return plain
+    compacted_plain = False
+
+    if compact_now and mode == "auto":
+        keep_n = clamp_memory_turns(memory_turns)
+        if len(rows) > keep_n:
+            older_rows = rows[:-keep_n]
+            keep_rows = rows[-keep_n:]
+            summary, through = db.get_summary(cid)
+            newly = [r for r in older_rows if r["id"] > through]
+            if newly:
+                summary = await _summarize(
+                    compact_model or model_id,
+                    summary,
+                    [{"role": r["role"], "content": r["content"]} for r in newly],
+                )
+                db.set_summary(cid, summary, newly[-1]["id"])
+            out: list[dict] = []
+            if summary:
+                out.append({"role": "system", "content": f"Summary of earlier conversation:\n{summary}"})
+            out.extend({"role": r["role"], "content": r["content"]} for r in keep_rows)
+            plain = out
+            compacted_plain = True
 
     win = window if window is not None else context_window(model_id)
     budget = max(512, win - config.RESPONSE_RESERVE_TOKENS)
 
     if _count(model_id, plain) <= budget:
         return plain  # whole history fits
+
+    if compacted_plain:
+        keep: list[dict] = []
+        used = 0
+        for msg in reversed(plain):
+            t = _count(model_id, [msg])
+            if keep and used + t > budget:
+                break
+            keep.insert(0, msg)
+            used += t
+        return keep
 
     if mode != "auto":
         keep: list[dict] = []

@@ -113,6 +113,21 @@ export interface UsageTelemetry {
   }>
 }
 
+export interface ContextBudgetReport {
+  phase: 'context_budget'
+  model_id?: string
+  window_tokens?: number
+  response_reserve_tokens?: number
+  budget_tokens?: number
+  input_tokens_before?: number
+  input_tokens_after?: number
+  compacted?: boolean
+  trimmed_messages?: number
+  trimmed_context_chars?: number
+  warnings?: string[]
+  manual_compaction?: Record<string, unknown>
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string

@@ -578,6 +578,9 @@ export const api = {
       fetch_urls?: string[]
       memory_mode?: 'auto' | 'last_n' | 'off'
       memory_turns?: number
+      compact_now?: boolean
+      compact_model?: string
+      allow_paid_compaction?: boolean
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {
@@ -621,6 +624,9 @@ export const api = {
       doc_tags?: string[]
       memory_tags?: string[]
       fetch_urls?: string[]
+      compact_now?: boolean
+      compact_model?: string
+      allow_paid_compaction?: boolean
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

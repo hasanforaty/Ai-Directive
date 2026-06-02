@@ -34,10 +34,12 @@ in `index.css`.
   its own conversation `kind`. `navigate()` swaps page + history. Renders
   Compare / Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
   Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
-  grounding (`useDocs`/`useWeb`), exact URL Web Fetch (`fetchUrls`), and chat
-  memory controls (`memoryMode` / `memoryTurns`) passed to `streamChat` as
-  `use_docs`/`use_web`/`fetch_urls` and `memory_mode`/`memory_turns`; memory
-  preferences are stored in `localStorage`.
+  grounding (`useDocs`/`useWeb`), exact URL Web Fetch (`fetchUrls`), chat memory
+  controls (`memoryMode` / `memoryTurns`), and context compaction controls
+  (`compactNext` / `compactModel`) passed to `streamChat` as
+  `use_docs`/`use_web`/`fetch_urls`, `memory_mode`/`memory_turns`, and
+  `compact_now`/`compact_model`; memory preferences are stored in
+  `localStorage`.
   The `status {phase:"sources"}` event is captured onto the assistant message's
   `sources` for the `SourcesStrip` (or onto every Group participant reply for
   that room round). While a turn is streaming, composer submissions append to an
