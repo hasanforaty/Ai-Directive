@@ -560,6 +560,7 @@ async def _searxng_service_row() -> dict:
 async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
     node_info = _node_serving_info(request)
     mcp_rows = mcp_client.list_server_rows()
+    mcp_scan = mcp_client.scan_configured_servers()
     enabled_mcp = [row for row in mcp_rows if row.get("enabled")]
     connected_mcp = [row for row in enabled_mcp if row.get("connected")]
     remote_nodes = db.list_remote_nodes()
@@ -594,9 +595,9 @@ async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
         _service_row(
             "mcp",
             "MCP servers",
-            "ok" if enabled_mcp and len(connected_mcp) == len(enabled_mcp) else ("warn" if enabled_mcp else "disabled"),
-            f"{len(connected_mcp)}/{len(enabled_mcp)} connected",
-            f"{len(mcp_rows)} configured server rows.",
+            "error" if not mcp_scan["ok"] else "ok" if enabled_mcp and len(connected_mcp) == len(enabled_mcp) else ("warn" if enabled_mcp else "disabled"),
+            "scan failed" if not mcp_scan["ok"] else f"{len(connected_mcp)}/{len(enabled_mcp)} connected",
+            f"{len(mcp_rows)} configured server rows; {mcp_scan['error_count']} scan error(s).",
             page="Settings -> MCP servers",
         ),
         _service_row(
@@ -1272,6 +1273,12 @@ async def mcp_catalog_list() -> dict:
     return {"entries": [
         {**asdict(e), "installed": e.key in installed} for e in mcp_catalog.CATALOG
     ]}
+
+
+@app.get("/api/mcp/scan")
+async def mcp_scan() -> dict:
+    """Local safety scan over configured MCP server commands/env."""
+    return mcp_client.scan_configured_servers()
 
 
 @app.post("/api/mcp/install")

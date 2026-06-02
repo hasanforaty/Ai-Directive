@@ -43,6 +43,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/mcp/servers` | configured MCP servers with effective `enabled`, last `connected` status, `tool_count`, and `error` |
 | PUT | `/api/mcp/servers/{name}` | `{enabled}` persists a per-server enabled override, resyncs MCP tools, returns that server row; 404 when not configured |
 | POST | `/api/mcp/refresh` | rediscover enabled MCP servers, rebuild registered MCP tools, returns `{servers,total_tools}` |
+| GET | `/api/mcp/scan` | run the local MCP config safety scanner without starting servers → `{ok,server_count,error_count,servers:[{name,enabled,command,args_count,catalog_reviewed,status,issues}]}` |
 | GET | `/api/mcp/catalog` | curated "recommended" MCP servers for one-click add, each with `installed` state |
 | POST | `/api/mcp/install` | `{key, env?, trust_confirmed:true}` adds a catalog server to the config as disabled (400 without explicit trust confirmation or required env value, 409 if already configured), resyncs without starting the disabled server → `{servers,total_tools}` |
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |

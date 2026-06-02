@@ -156,9 +156,12 @@ Before an enabled server starts, `validate_server_config()` runs a deterministic
 local scan over the server name, command, args, and env. It rejects empty
 commands, path-traversal names, shell interpreters for non-catalog configs,
 shell metacharacters in the command string, remote `curl`/`wget | sh` launch
-patterns, malformed `args`/`env`, and suspicious secret-looking env keys unless
-they are explicitly required by a reviewed catalog entry. Rejections are surfaced
-as the server status `error`; startup/refresh continues for other servers.
+patterns, malformed `args`/`env`, control characters in args, NUL/oversized env
+values, and suspicious secret-looking env keys unless they are explicitly
+required by a reviewed catalog entry. `GET /api/mcp/scan` exposes the same
+scanner as a safe report without starting servers, and Dev status marks MCP as
+`error` when configured rows fail that scan. Rejections are surfaced as the
+server status `error`; startup/refresh continues for other servers.
 Each call opens a short-lived stdio session (`asyncio.run` inside the threaded
 sync `run`); the subprocess gets the MCP client's default environment plus only
 the server's declared safe `env` entries, never the app's full secrets
