@@ -34,7 +34,7 @@ Every quality claim must be verified by the eval harness.
 
 ## Build Order
 
-1. **Solo Performance Prompting P1**: backend pattern + tool, tests, docs.
+1. **Solo Performance Prompting P1**: backend pattern + tool, tests, docs. **Done.**
 2. **Self-Refine P1**: backend pattern + tool, tests, docs.
 3. **Multi-Agent Debate P1**: backend pattern + tool, tests, docs.
 4. **Chain-of-Agents P1**: long-input summarization tool, tests, docs.

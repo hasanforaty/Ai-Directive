@@ -11,10 +11,18 @@ from .council import CouncilPattern
 from .group_chat import GroupChatPattern
 from .agent import AgentPattern
 from .team import TeamPattern
+from .solo_performance import SoloPerformancePattern
 
 # id -> instance. Add new patterns here as you build them.
 PATTERNS: dict[str, Pattern] = {
-    p.id: p for p in [SingleChatPattern(), CouncilPattern(), GroupChatPattern(), AgentPattern(), TeamPattern()]
+    p.id: p for p in [
+        SingleChatPattern(),
+        CouncilPattern(),
+        GroupChatPattern(),
+        AgentPattern(),
+        TeamPattern(),
+        SoloPerformancePattern(),
+    ]
 }
 
 
