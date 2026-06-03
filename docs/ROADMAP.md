@@ -257,7 +257,9 @@ Scope:
 Goal: prove memory improves useful recall without corrupting unrelated tasks.
 
 Status: first regression coverage done. Remaining follow-up: full memory-on/off
-eval fixtures, project isolation tests, and broader stored-context attack bench.
+eval fixtures, project isolation tests, broader stored-context attack bench, and
+graph UI. Backlink/mention inspection plus per-note recall usage APIs are now
+implemented.
 
 Scope:
 

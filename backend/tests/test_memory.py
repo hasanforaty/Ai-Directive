@@ -53,6 +53,39 @@ def test_memory_recall_spotlights_untrusted_notes():
     assert "Relevant Second Mind memories" in block
 
 
+def test_memory_extracts_wikilinks_and_reports_backlinks():
+    target = memory.write_note(memory.MemoryWrite(
+        title="Project Cobalt",
+        body="Primary project note.",
+        tags=["project"],
+    ))
+    source = memory.write_note(memory.MemoryWrite(
+        title="Launch plan",
+        body="Coordinate with [[Project Cobalt]] before release.",
+        tags=["project"],
+    ))
+
+    links = memory.note_links(target["id"])
+
+    assert links["backlinks"][0]["id"] == source["id"]
+    assert source["links"] == ["Project Cobalt"]
+
+
+def test_memory_recall_usage_api_lists_note_events():
+    note = memory.write_note(memory.MemoryWrite(
+        title="Release ritual",
+        body="Run the smoke screen before release.",
+        tags=["release"],
+    ))
+    memory.recall("smoke", tags=["release"])
+
+    client = TestClient(main.app)
+    usage = client.get(f"/api/memory/notes/{note['id']}/usage")
+
+    assert usage.status_code == 200
+    assert usage.json()["events"][0]["note_ids"] == [note["id"]]
+
+
 def test_project_memory_is_isolated_by_project_path(tmp_path, monkeypatch):
     project_a = tmp_path / "project-a"
     project_b = tmp_path / "project-b"
@@ -110,6 +143,23 @@ def test_memory_api_crud_and_recall():
     assert recall.status_code == 200
     assert recall.json()["sources"][0]["id"] == note_id
     assert client.delete(f"/api/memory/notes/{note_id}").json()["ok"] is True
+
+
+def test_memory_links_api():
+    client = TestClient(main.app)
+    target = client.post("/api/memory/notes", json={
+        "title": "System Boundary",
+        "body": "Important boundary note.",
+    }).json()["note"]
+    client.post("/api/memory/notes", json={
+        "title": "Review note",
+        "body": "See [[System Boundary]].",
+    })
+
+    resp = client.get(f"/api/memory/notes/{target['id']}/links")
+
+    assert resp.status_code == 200
+    assert resp.json()["backlinks"][0]["title"] == "Review note"
 
 
 def test_memory_search_tool_registered_and_tag_scope_safe():

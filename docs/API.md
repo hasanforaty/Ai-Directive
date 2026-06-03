@@ -73,6 +73,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/memory/notes` | create a file-backed memory note `{title, body, scope=app, project_path?, tags?, links?, pinned?, importance?, source?, source_ref?}` → `{note}` |
 | PUT | `/api/memory/notes/{note_id}` | replace a memory note body/metadata and rewrite its Markdown file |
 | DELETE | `/api/memory/notes/{note_id}` | delete a memory note file and its derived index row |
+| GET | `/api/memory/notes/{note_id}/links` | inspect one memory note's explicit wikilinks/backlinks and unlinked mentions: `{note,links,backlinks,mentions}` |
+| GET | `/api/memory/notes/{note_id}/usage` | recent recall audit events for a memory note: `{events:[{query,note_ids,scores,scope,project_path,created_at}]}` |
 | POST | `/api/memory/search` | lexical memory search `{query, scope=app, project_path?, tags?, k?}` → `{results:[note...]}` |
 | POST | `/api/memory/recall` | explicit recall for chat/agent clients; returns `{block, sources}` where note bodies are spotlighted as untrusted data |
 | POST | `/api/memory/reindex` | rescan app/project memory Markdown files into SQLite |

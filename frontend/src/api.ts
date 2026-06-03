@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryNote, MemoryProposal, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -132,6 +132,16 @@ export const api = {
 
   async deleteMemoryNote(id: string): Promise<void> {
     await json<{ ok: boolean }>(await fetch(`/api/memory/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+  },
+
+  async memoryLinks(id: string): Promise<MemoryLinks> {
+    return json<MemoryLinks>(await fetch(`/api/memory/notes/${encodeURIComponent(id)}/links`))
+  },
+
+  async memoryUsage(id: string): Promise<MemoryUsageEvent[]> {
+    return (await json<{ events: MemoryUsageEvent[] }>(
+      await fetch(`/api/memory/notes/${encodeURIComponent(id)}/usage`),
+    )).events
   },
 
   async searchMemory(query: string, tags?: string[]): Promise<MemoryNote[]> {

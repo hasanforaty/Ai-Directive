@@ -1174,6 +1174,22 @@ async def memory_delete_note(note_id: str) -> dict:
     return {"ok": memory.delete_note(note_id)}
 
 
+@app.get("/api/memory/notes/{note_id}/links")
+async def memory_note_links(note_id: str) -> dict:
+    try:
+        return memory.note_links(note_id)
+    except KeyError:
+        raise HTTPException(404, "memory note not found")
+
+
+@app.get("/api/memory/notes/{note_id}/usage")
+async def memory_note_usage(note_id: str, limit: int = 20) -> dict:
+    try:
+        return {"events": memory.recall_usage(note_id, limit=limit)}
+    except KeyError:
+        raise HTTPException(404, "memory note not found")
+
+
 @app.post("/api/memory/search")
 async def memory_search(body: MemorySearchBody) -> dict:
     try:

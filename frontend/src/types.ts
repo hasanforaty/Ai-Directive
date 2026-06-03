@@ -96,6 +96,23 @@ export interface MemoryProposal {
   decided_at: number | null
 }
 
+export interface MemoryLinks {
+  note: MemoryNote
+  links: string[]
+  backlinks: MemoryNote[]
+  mentions: MemoryNote[]
+}
+
+export interface MemoryUsageEvent {
+  id: number
+  query: string
+  note_ids: string[]
+  scores: Record<string, number>
+  scope: 'app' | 'project'
+  project_path: string | null
+  created_at: number
+}
+
 export interface UsageTelemetry {
   input_tokens_est: number
   output_tokens_est: number

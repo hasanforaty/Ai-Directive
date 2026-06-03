@@ -126,10 +126,14 @@ Add regression coverage before treating memory as a default product surface:
 - forget/delete tests that prove removed notes cannot be recalled;
 - recall audit rows that store note ids, scores, and scopes, not prompt bodies.
 
+Status update: backlinks/usage foundation is implemented. Note bodies with
+`[[wikilinks]]` derive link metadata when explicit links are absent, and the API
+can inspect backlinks/unlinked mentions plus recent recall audit events per note.
+
 ## Later Work
 
 - React force-graph / Sigma graph view.
-- Recursive backlinks and unlinked mentions.
+- Recursive backlinks and richer unlinked mention UI.
 - HippoRAG/PPR multi-hop expansion.
 - RAPTOR/reflection hub notes.
 - MemGPT-style core/recall/archival paging tools.
