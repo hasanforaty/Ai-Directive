@@ -25,6 +25,7 @@ _SECRET_RE = re.compile(
     r"(?i)(api[_-]?key|secret|token|password|bearer)\s*[:=]\s*[A-Za-z0-9_./+=:-]{8,}"
 )
 _TERM_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]*")
+_WIKILINK_RE = re.compile(r"\[\[([^\]\n]{1,120})\]\]")
 
 
 @dataclass
@@ -149,6 +150,25 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _normalize_link(value: str) -> str:
+    value = " ".join(str(value).strip().split())
+    if "|" in value:
+        value = value.split("|", 1)[0].strip()
+    return value[:120]
+
+
+def extract_links(text: str) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for match in _WIKILINK_RE.finditer(text or ""):
+        link = _normalize_link(match.group(1))
+        key = link.lower()
+        if link and key not in seen:
+            out.append(link)
+            seen.add(key)
+    return out
+
+
 def _read_note_file(path: Path, *, scope: str, project_path: str | None = None) -> dict | None:
     raw = path.read_text(errors="replace")
     meta, body = _parse_frontmatter(raw)
@@ -167,7 +187,7 @@ def _read_note_file(path: Path, *, scope: str, project_path: str | None = None) 
         "path": str(path),
         "body": body,
         "tags": _normalize_tags(meta.get("tags") if isinstance(meta.get("tags"), list) else []),
-        "links": meta.get("links") if isinstance(meta.get("links"), list) else [],
+        "links": meta.get("links") if isinstance(meta.get("links"), list) else extract_links(body),
         "pinned": bool(meta.get("pinned") or False),
         "importance": float(meta.get("importance") or 0),
         "source": meta.get("source"),
@@ -223,7 +243,7 @@ def write_note(data: MemoryWrite) -> dict:
         "scope": scope,
         "project_path": str(data.project_path) if scope == SCOPE_PROJECT else None,
         "tags": _normalize_tags(data.tags),
-        "links": data.links or [],
+        "links": data.links if data.links else extract_links(data.body),
         "pinned": bool(data.pinned),
         "importance": max(0.0, min(1.0, float(data.importance or 0))),
         "source": data.source,
@@ -308,6 +328,39 @@ def recall(query: str, *, scope: str = SCOPE_APP, project_path: str | None = Non
         + body
     )
     return block, sources
+
+
+def note_links(note_id: str) -> dict:
+    note = get_note(note_id)
+    if not note:
+        raise KeyError(note_id)
+    notes = list_notes(scope=note["scope"], project_path=note.get("project_path"))
+    title_key = note["title"].strip().lower()
+    id_key = note["id"].strip().lower()
+    backlinks = []
+    mentions = []
+    for other in notes:
+        if other["id"] == note["id"]:
+            continue
+        other_links = {str(link).strip().lower() for link in other.get("links") or []}
+        if title_key in other_links or id_key in other_links:
+            backlinks.append(other)
+            continue
+        body_terms = " ".join(_terms(other.get("body") or ""))
+        if title_key and title_key in body_terms:
+            mentions.append(other)
+    return {
+        "note": note,
+        "links": note.get("links") or [],
+        "backlinks": backlinks,
+        "mentions": mentions,
+    }
+
+
+def recall_usage(note_id: str, limit: int = 20) -> list[dict]:
+    if not get_note(note_id):
+        raise KeyError(note_id)
+    return db.list_memory_recall_events(note_id=note_id, limit=limit)
 
 
 def _redact_secret_like(text: str) -> str:

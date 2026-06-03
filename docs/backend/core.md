@@ -149,8 +149,10 @@ Owns long-lived memory storage. It validates app/project scopes, resolves app
 memory under `AIDIR_MEMORY_DIR` and project memory under
 `<project>/.aidir/memory`, writes simple frontmatter Markdown files, rescans
 files into `memory_notes`, ranks lexical recall by title/tag/body/importance,
-records recall audits, and manages the reviewed proposal queue. It deliberately
-does not silently mutate memory during chat; proposals must be applied.
+extracts `[[wikilinks]]` into note links when explicit links are not supplied,
+reports backlinks/unlinked mentions, records recall audits, and manages the
+reviewed proposal queue. It deliberately does not silently mutate memory during
+chat; proposals must be applied.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.

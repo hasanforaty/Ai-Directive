@@ -493,6 +493,27 @@ def add_memory_recall_event(*, query: str, notes: list[dict], scope: str,
     return dict(row)
 
 
+def list_memory_recall_events(note_id: str | None = None, limit: int = 20) -> list[dict]:
+    requested_limit = max(1, min(200, int(limit)))
+    fetch_limit = 1000 if note_id else requested_limit
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM memory_recall_events ORDER BY created_at DESC LIMIT ?",
+            (fetch_limit,),
+        ).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["note_ids"] = json.loads(item.get("note_ids") or "[]")
+        item["scores"] = json.loads(item.get("scores") or "{}")
+        if note_id and note_id not in item["note_ids"]:
+            continue
+        out.append(item)
+        if len(out) >= requested_limit:
+            break
+    return out
+
+
 def add_memory_proposal(*, operation: str, payload: dict, note_id: str | None = None,
                         reason: str | None = None, source: str | None = None,
                         source_ref: str | None = None) -> dict:
