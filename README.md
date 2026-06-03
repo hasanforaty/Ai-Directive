@@ -316,6 +316,7 @@ Open logical gaps from the latest audit live in
 - [x] RAG quality follow-up: diversity reranking, source/citation labels, and cleaner grounded source prompts
 - [x] Compare N models side-by-side
 - [x] No-Docker / desktop-style first-run launcher
+- [ ] Research-backed orchestration patterns: Solo Performance Prompting, Self-Refine, Debate, Chain-of-Agents, and Co-STORM scaffold
 - [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
 
 ## Contributing

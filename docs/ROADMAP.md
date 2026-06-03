@@ -392,6 +392,27 @@ Status: parked. True speculative decoding remains blocked until Ollama supports
 the needed GGUF path in our target setup; keep current warm/keep-alive controls
 as the practical performance path.
 
+### 14. Research-Backed Orchestration Patterns
+
+Goal: turn the latest community-pattern research into small, testable
+AI Directive surfaces without overstating quality claims.
+
+Status: planned. See [ORCHESTRATION_RESEARCH_PLAN.md](ORCHESTRATION_RESEARCH_PLAN.md)
+for the durable phase contract.
+
+Scope:
+
+- Add Solo Performance Prompting as a low-cost single-model "inner council"
+  pattern/tool.
+- Add Self-Refine as a bounded draft → critique → revise pattern/tool.
+- Add Multi-Agent Debate as a council-derived critique-round pattern/tool.
+- Add Chain-of-Agents as a long-input tool that carries compact state across
+  chunks instead of overflowing context.
+- Add Co-STORM as a research scaffold tool first, then a dedicated cited
+  research workspace later.
+- Follow with UI controls, persistence metadata, and eval gates before promoting
+  any orchestration quality claims.
+
 ## Parallel Work Rules For Upcoming Phases
 
 - Use a new worktree for every independent phase or fix.
@@ -404,7 +425,9 @@ as the practical performance path.
 
 ## Recommended Immediate Start
 
-Second Mind Phase 0-6 first pass and the Anthropic-compatible endpoint are
-complete. The next recommended phase is **Prompt Budget And Context
-Compacting**, followed by RAG Quality Follow-Up, Security/MCP hardening, and
-advanced chat tool contracts.
+Second Mind Phase 0-6, the Anthropic-compatible endpoint, Prompt Budget,
+RAG Quality Follow-Up, and Security/MCP hardening are complete. The next
+recommended sequence is the research-backed orchestration set:
+**Solo Performance Prompting**, **Self-Refine**, **Multi-Agent Debate**,
+**Chain-of-Agents**, and **Co-STORM P1**, each in its own worktree with tests
+before merge.
