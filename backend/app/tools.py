@@ -485,6 +485,31 @@ register(Tool(
 ))
 
 
+async def _self_refine_prompt(params: dict, ctx: ToolContext) -> dict:
+    from .patterns.self_refine import run_self_refine
+    prompt = str(params["prompt"])
+    model_id = str(params["model_id"])
+    result = await run_self_refine(model_id, [{"role": "user", "content": prompt}])
+    return {"model_id": model_id, **result}
+
+
+register(Tool(
+    name="self_refine_prompt",
+    description="Ask one model to draft, critique, and revise an answer. "
+                "Use for polishing or checking a response when an extra model call budget is acceptable.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "model_id": {"type": "string", "description": "model id to call"},
+            "prompt": {"type": "string", "description": "question or task to refine"},
+        },
+        "required": ["model_id", "prompt"],
+    },
+    run=_async_tool_only,
+    run_async=_self_refine_prompt,
+))
+
+
 def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
     # delegate is control-flow: the agent loop intercepts it and spawns a
     # sub-agent. It must never reach a worker context (e.g. a workflow step).

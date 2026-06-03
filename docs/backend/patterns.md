@@ -40,8 +40,8 @@ messages.
 
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
-GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern()]}`.
-`get_pattern(id)` / `list_patterns()`.
+GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern(),
+SelfRefinePattern()]}`. `get_pattern(id)` / `list_patterns()`.
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
@@ -69,6 +69,9 @@ GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern()]}`.
   (planner/skeptic/domain expert) before answering directly. It is the
   lowest-cost research-backed orchestration mode because it makes one model
   call and does not claim multiple real models were involved.
+- **self_refine.py** — one model drafts, critiques, and revises. Intermediate
+  draft/critique artifacts are emitted as status metadata while the revised
+  answer is streamed as the user-facing response.
 - **research_common.py** — shared stream/collect helpers for research-backed
   patterns and matching tools.
 
