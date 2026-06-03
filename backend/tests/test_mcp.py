@@ -211,8 +211,48 @@ def test_mcp_config_scan_rejects_empty_command():
         mcp_client.validate_server_config("bad", {"command": ""})
 
 
+def test_mcp_config_scan_rejects_control_chars_in_args():
+    with pytest.raises(mcp_client.McpConfigError, match="control characters"):
+        mcp_client.validate_server_config("bad", {"command": "uvx", "args": ["server\n--flag"]})
+
+
+def test_mcp_config_scan_rejects_huge_env_values():
+    with pytest.raises(mcp_client.McpConfigError, match="too large"):
+        mcp_client.validate_server_config("bad", {"command": "uvx", "args": ["server"], "env": {"SAFE": "x" * 5000}})
+
+
 def test_mcp_config_scan_accepts_normal_local_command():
     mcp_client.validate_server_config("local-dev", {"command": "uvx", "args": ["my-local-mcp-server"]})
+
+
+def test_mcp_scan_report_lists_config_errors(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {
+        "mcpServers": {
+            "good": {"command": "uvx", "args": ["mcp-server-time"], "enabled": False},
+            "bad": {"command": "bash", "args": ["-lc", "echo hi"]},
+        }
+    }))
+
+    report = mcp_client.scan_configured_servers()
+
+    assert report["ok"] is False
+    assert report["server_count"] == 2
+    assert report["error_count"] == 1
+    rows = {row["name"]: row for row in report["servers"]}
+    assert rows["good"]["status"] == "ok"
+    assert rows["bad"]["status"] == "error"
+    assert "shell interpreters" in "; ".join(rows["bad"]["issues"])
+
+
+def test_mcp_scan_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDIR_MCP_CONFIG", _write_config(tmp_path, {
+        "mcpServers": {"good": {"command": "uvx", "args": ["mcp-server-time"]}}
+    }))
+    with TestClient(main.app) as client:
+        resp = client.get("/api/mcp/scan")
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert resp.json()["server_count"] == 1
 
 
 def test_taskgroup_errors_are_unwrapped_with_stderr():

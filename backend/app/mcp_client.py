@@ -215,8 +215,7 @@ def _command_basename(command: str) -> str:
     return Path(command.strip().split()[0]).name.lower()
 
 
-def validate_server_config(name: str, cfg: dict) -> None:
-    """Reject risky local MCP stdio configs before they are written or started."""
+def _server_config_issues(name: str, cfg: dict) -> list[str]:
     issues: list[str] = []
 
     if not isinstance(name, str) or not name.strip():
@@ -242,6 +241,9 @@ def validate_server_config(name: str, cfg: dict) -> None:
     else:
         arg_texts = [str(a) for a in args]
         combined = " ".join([command_text, *arg_texts])
+        for arg in arg_texts:
+            if "\x00" in arg or "\n" in arg or "\r" in arg:
+                issues.append("args must not contain control characters")
         if _PIPE_TO_SHELL_RE.search(combined):
             issues.append("remote curl/wget pipe-to-shell launch pattern is blocked")
 
@@ -254,10 +256,46 @@ def validate_server_config(name: str, cfg: dict) -> None:
             key_text = str(key)
             if _SUSPICIOUS_ENV_KEY_RE.search(key_text) and key_text not in allowed_catalog_env:
                 issues.append(f"env key '{key_text}' looks like a secret; use a reviewed catalog entry or avoid passing host secrets")
+        for key, value in env.items():
+            value_text = str(value)
+            if "\x00" in value_text:
+                issues.append(f"env value for '{key}' contains a NUL byte")
+            if len(value_text) > 4000:
+                issues.append(f"env value for '{key}' is too large")
+
+    return list(dict.fromkeys(issues))
+
+
+def validate_server_config(name: str, cfg: dict) -> None:
+    """Reject risky local MCP stdio configs before they are written or started."""
+    issues = _server_config_issues(name, cfg)
 
     if issues:
-        detail = "; ".join(dict.fromkeys(issues))
+        detail = "; ".join(issues)
         raise McpConfigError(f"MCP server '{name}' rejected by local config scan: {detail}")
+
+
+def scan_configured_servers() -> dict:
+    """Return a safe local scan report for every configured MCP server."""
+    rows = []
+    for name, cfg in load_configured_servers().items():
+        issues = _server_config_issues(name, cfg)
+        rows.append({
+            "name": name,
+            "enabled": effective_enabled(name, cfg),
+            "command": cfg.get("command"),
+            "args_count": len(cfg.get("args") or []) if isinstance(cfg.get("args") or [], list) else 0,
+            "catalog_reviewed": _is_catalog_reviewed(name, cfg),
+            "status": "error" if issues else "ok",
+            "issues": issues,
+        })
+    ok = all(row["status"] == "ok" for row in rows)
+    return {
+        "ok": ok,
+        "server_count": len(rows),
+        "error_count": sum(1 for row in rows if row["status"] == "error"),
+        "servers": rows,
+    }
 
 
 def list_server_rows() -> list[dict]:

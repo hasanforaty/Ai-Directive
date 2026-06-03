@@ -350,6 +350,10 @@ Scope:
 
 Goal: continue hardening host-executed and stored-context surfaces.
 
+Status: MCP scan follow-up implemented. Configured MCP servers now have a safe
+`GET /api/mcp/scan` report, Dev status marks scan failures before startup, and
+validation catches control-character args plus oversized/NUL env values.
+
 Scope:
 
 - mcp-scan or equivalent MCP config/tool scan before enabling high-risk servers.
