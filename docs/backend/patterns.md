@@ -3,7 +3,7 @@ covers: backend/app/patterns/*.py
 directive: If you add/change a pattern or the Pattern interface, update this file
            in the same change (the contract, the pattern list, the "how to add
            one" steps). Register new patterns in patterns/__init__.py.
-last-verified: 2026-06-28
+last-verified: 2026-06-29
 -->
 
 # Patterns
@@ -40,8 +40,8 @@ messages.
 
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
-GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
-`list_patterns()`.
+GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern()]}`.
+`get_pattern(id)` / `list_patterns()`.
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
@@ -65,6 +65,12 @@ GroupChatPattern(), AgentPattern(), TeamPattern()]}`. `get_pattern(id)` /
   bounded review loop. Emits the same event shape as a delegate step, so it
   reuses `/api/agent/run` + the Agent UI (run with `team:true`). See
   [agent.md](agent.md) for delegation (Phase A) and the shared collector.
+- **solo_performance.py** — one model simulates a small internal panel
+  (planner/skeptic/domain expert) before answering directly. It is the
+  lowest-cost research-backed orchestration mode because it makes one model
+  call and does not claim multiple real models were involved.
+- **research_common.py** — shared stream/collect helpers for research-backed
+  patterns and matching tools.
 
 ## How to add a pattern
 1. New file `patterns/<id>.py` with a `Pattern` subclass; `stream()` yields

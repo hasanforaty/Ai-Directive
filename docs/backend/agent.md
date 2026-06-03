@@ -133,6 +133,9 @@ web access when the user selects it). See [core.md](core.md) → `web.py`.
 returns hybrid-ranked passages with their source for citation, including
 `score`/`vector_score`/`lexical_score`, and accepts optional `tags` to limit
 retrieval to selected Knowledge scopes; also opt-in, not a default).
+`solo_performance_prompt` (read-only model call) asks one selected model to
+simulate a compact internal panel before returning one answer; use it for cheap
+perspective checks when a full council is unnecessary.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so

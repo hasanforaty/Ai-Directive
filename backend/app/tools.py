@@ -456,6 +456,35 @@ register(Tool(
 ))
 
 
+async def _solo_performance_prompt(params: dict, ctx: ToolContext) -> dict:
+    from .patterns.solo_performance import run_solo_performance
+    prompt = str(params["prompt"])
+    model_id = str(params["model_id"])
+    answer = await run_solo_performance(model_id, [{"role": "user", "content": prompt}])
+    return {"model_id": model_id, "answer": answer}
+
+
+def _async_tool_only(params: dict, ctx: ToolContext) -> dict:
+    raise RuntimeError("this tool must be called through tools.run_tool")
+
+
+register(Tool(
+    name="solo_performance_prompt",
+    description="Ask one model to simulate a small internal panel before returning one concise answer. "
+                "Use for cheap perspective checks when a full multi-model council is unnecessary.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "model_id": {"type": "string", "description": "model id to call"},
+            "prompt": {"type": "string", "description": "question or task for the simulated panel"},
+        },
+        "required": ["model_id", "prompt"],
+    },
+    run=_async_tool_only,
+    run_async=_solo_performance_prompt,
+))
+
+
 def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
     # delegate is control-flow: the agent loop intercepts it and spawns a
     # sub-agent. It must never reach a worker context (e.g. a workflow step).
