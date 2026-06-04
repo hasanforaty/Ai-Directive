@@ -263,3 +263,41 @@ async def test_chain_of_agents_tool_chunks_and_synthesizes(monkeypatch):
     assert result["answer"] == "final-answer"
     assert len(calls) == 4
     assert "Previous running state:\nstate-1" in calls[1]["messages"][1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_co_storm_scaffold_tool_builds_research_plan_prompt(monkeypatch):
+    captured = {}
+
+    async def fake_acompletion(model_id, *, messages, stream=False, **kwargs):
+        captured["model_id"] = model_id
+        captured["messages"] = messages
+        assert stream is False
+        return _Response("expert scaffold")
+
+    monkeypatch.setattr("app.patterns.research_common.model_runtime.acompletion", fake_acompletion)
+
+    tool = tools.get("co_storm_scaffold")
+    result = await tools.run_tool(
+        tool,
+        {
+            "model_id": "ollama/test",
+            "question": "How should we evaluate local councils?",
+            "sources": ["paper A", "https://example.test/source"],
+            "perspective_count": 20,
+        },
+        tools.ToolContext(),
+    )
+
+    assert tool is not None
+    assert tool.mutates is False
+    assert result == {
+        "model_id": "ollama/test",
+        "question": "How should we evaluate local councils?",
+        "perspective_count": 8,
+        "source_count": 2,
+        "scaffold": "expert scaffold",
+    }
+    assert captured["model_id"] == "ollama/test"
+    assert "Co-STORM-style research scaffold" in captured["messages"][0]["content"]
+    assert "paper A" in captured["messages"][1]["content"]
