@@ -41,7 +41,7 @@ messages.
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
 GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern(),
-SelfRefinePattern()]}`. `get_pattern(id)` / `list_patterns()`.
+SelfRefinePattern(), DebatePattern()]}`. `get_pattern(id)` / `list_patterns()`.
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
@@ -72,6 +72,9 @@ SelfRefinePattern()]}`. `get_pattern(id)` / `list_patterns()`.
 - **self_refine.py** — one model drafts, critiques, and revises. Intermediate
   draft/critique artifacts are emitted as status metadata while the revised
   answer is streamed as the user-facing response.
+- **debate.py** — selected members answer in parallel, critique the panel, and
+  then a judge streams the final verdict. It uses the same `members`/`judge`
+  request options as council but adds an explicit critique phase.
 - **research_common.py** — shared stream/collect helpers for research-backed
   patterns and matching tools.
 

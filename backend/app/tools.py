@@ -510,6 +510,43 @@ register(Tool(
 ))
 
 
+async def _multi_agent_debate(params: dict, ctx: ToolContext) -> dict:
+    from .patterns.debate import run_debate
+    prompt = str(params["prompt"])
+    model_id = str(params.get("model_id") or "")
+    members = [str(m) for m in params.get("members", []) if str(m).strip()]
+    if not model_id and not members:
+        raise ValueError("multi_agent_debate requires model_id or members")
+    if not model_id:
+        model_id = members[0]
+    return await run_debate(
+        model_id,
+        prompt,
+        members or [model_id],
+        judge=params.get("judge"),
+    )
+
+
+register(Tool(
+    name="multi_agent_debate",
+    description="Run a small debate: selected member models answer, critique each other, "
+                "then a judge returns the final answer. Use for high-stakes reasoning checks "
+                "when extra model calls are acceptable.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "model_id": {"type": "string", "description": "fallback model id when members are omitted"},
+            "members": {"type": "array", "items": {"type": "string"}, "description": "model ids that answer and critique"},
+            "judge": {"type": "string", "description": "model id that writes the final answer"},
+            "prompt": {"type": "string", "description": "question or task to debate"},
+        },
+        "required": ["prompt"],
+    },
+    run=_async_tool_only,
+    run_async=_multi_agent_debate,
+))
+
+
 def _delegate_unavailable(params: dict, ctx: ToolContext) -> dict:
     # delegate is control-flow: the agent loop intercepts it and spawns a
     # sub-agent. It must never reach a worker context (e.g. a workflow step).
