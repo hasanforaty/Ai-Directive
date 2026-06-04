@@ -145,6 +145,9 @@ call count is justified.
 `chain_of_agents_summarize` (read-only model calls) chunks long pasted text,
 carries a compact running state, and synthesizes a final answer so oversized
 inputs can be handled without sending one huge prompt.
+`co_storm_scaffold` (read-only model call) creates a Co-STORM-style research
+scaffold from a question and optional source notes: expert perspectives,
+evidence gaps, report outline, and next sources to gather.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so
