@@ -136,6 +136,9 @@ retrieval to selected Knowledge scopes; also opt-in, not a default).
 `solo_performance_prompt` (read-only model call) asks one selected model to
 simulate a compact internal panel before returning one answer; use it for cheap
 perspective checks when a full council is unnecessary.
+`self_refine_prompt` (read-only model call) asks one selected model to draft,
+critique, and revise; use it when polish or a second-pass check is worth the
+extra calls.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so

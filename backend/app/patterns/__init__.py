@@ -12,6 +12,7 @@ from .group_chat import GroupChatPattern
 from .agent import AgentPattern
 from .team import TeamPattern
 from .solo_performance import SoloPerformancePattern
+from .self_refine import SelfRefinePattern
 
 # id -> instance. Add new patterns here as you build them.
 PATTERNS: dict[str, Pattern] = {
@@ -22,6 +23,7 @@ PATTERNS: dict[str, Pattern] = {
         AgentPattern(),
         TeamPattern(),
         SoloPerformancePattern(),
+        SelfRefinePattern(),
     ]
 }
 
