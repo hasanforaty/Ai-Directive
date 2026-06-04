@@ -59,6 +59,8 @@ app.add_middleware(
 
 RESPONSE_PROFILE_KEY = "response_profile"
 RESPONSE_PROFILES = {"balanced", "concise"}
+GROUNDED_CHAT_PATTERNS = {"single_chat", "council", "group_chat", "solo_performance", "self_refine", "debate"}
+MEMBER_JUDGE_PATTERNS = {"council", "debate"}
 NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (
     "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
@@ -2043,7 +2045,7 @@ async def complete(body: CompleteBody) -> StreamingResponse:
     ground_sources: list[dict] = []
     grounding_error: str | None = None
     context_blocks: list[str] = []
-    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
+    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         question = _latest_user_text(messages)
         block, ground_sources = grounding.gather(
             question, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
@@ -2052,7 +2054,7 @@ async def complete(body: CompleteBody) -> StreamingResponse:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
             context_blocks.append(block)
-    if body.use_memory and body.pattern_id in ("single_chat", "council", "group_chat"):
+    if body.use_memory and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         try:
             block, memory_sources = _memory_recall_for_turn(
                 _latest_user_text(messages), use_memory=body.use_memory,
@@ -2874,7 +2876,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     ground_sources: list[dict] = []
     grounding_error: str | None = None
     context_blocks: list[str] = []
-    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in ("single_chat", "council", "group_chat"):
+    if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         block, ground_sources = grounding.gather(
             body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )
@@ -2882,7 +2884,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             grounding_error = grounding.web_failure_message(ground_sources)
         if block:
             context_blocks.append(block)
-    if body.use_memory and body.pattern_id in ("single_chat", "council", "group_chat"):
+    if body.use_memory and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         try:
             block, memory_sources = _memory_recall_for_turn(
                 body.content, use_memory=body.use_memory,
@@ -2934,8 +2936,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             budget_report = prompt_budget.fit_messages(body.model_id, rough_messages).report
         except prompt_budget.PromptBudgetError as exc:
             raise HTTPException(400, str(exc))
-    elif body.pattern_id == "council" and body.members:
-        # Council budgets to its most-constrained member so it fits every model.
+    elif body.pattern_id in MEMBER_JUDGE_PATTERNS and body.members:
+        # Council/debate budget to the most-constrained participant so it fits every model.
         win = min(context.context_window(m) for m in body.members + [body.judge or body.model_id])
         history = await context.build(
             body.conversation_id,
@@ -3034,19 +3036,19 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                     db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps(meta_obj))
             return
 
-        # Persist the canonical answer: the judge's for council, else the lone source.
+        # Persist the canonical answer: the judge's for council/debate, else the lone source.
         final = by_source.get("judge")
         final_model = body.judge or body.model_id
         if final is None and len(by_source) == 1:
             (only_source, final), = by_source.items()
             final_model = only_source
 
-        # For council, also store the panel so the turn can be re-expanded later;
+        # For council/debate, also store the panel so the turn can be re-expanded later;
         # for any grounded turn, store the sources so they reload with the message.
         meta_obj: dict = {}
-        if body.pattern_id == "council" and body.members:
+        if body.pattern_id in MEMBER_JUDGE_PATTERNS and body.members:
             meta_obj = {
-                "pattern": "council",
+                "pattern": body.pattern_id,
                 "memberOrder": body.members,
                 "judgeId": body.judge,
                 "members": {m: by_source.get(m, "") for m in body.members},

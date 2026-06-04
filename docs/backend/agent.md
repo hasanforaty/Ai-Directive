@@ -139,6 +139,9 @@ perspective checks when a full council is unnecessary.
 `self_refine_prompt` (read-only model call) asks one selected model to draft,
 critique, and revise; use it when polish or a second-pass check is worth the
 extra calls.
+`multi_agent_debate` (read-only model calls) runs selected members through an
+answer/critique round and returns a judge verdict; use it only when the extra
+call count is justified.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so
