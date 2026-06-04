@@ -37,7 +37,7 @@ Every quality claim must be verified by the eval harness.
 1. **Solo Performance Prompting P1**: backend pattern + tool, tests, docs. **Done.**
 2. **Self-Refine P1**: backend pattern + tool, tests, docs. **Done.**
 3. **Multi-Agent Debate P1**: backend pattern + tool, tests, docs. **Done.**
-4. **Chain-of-Agents P1**: long-input summarization tool, tests, docs.
+4. **Chain-of-Agents P1**: long-input summarization tool, tests, docs. **Done.**
 5. **Co-STORM P1**: research scaffold tool, tests, docs.
 6. **Chat Integration P2**: Chat/Council/Group/Compare UI controls for the new
    pattern ids; persistence metadata for debate/solo/refine internals.

@@ -142,6 +142,9 @@ extra calls.
 `multi_agent_debate` (read-only model calls) runs selected members through an
 answer/critique round and returns a judge verdict; use it only when the extra
 call count is justified.
+`chain_of_agents_summarize` (read-only model calls) chunks long pasted text,
+carries a compact running state, and synthesizes a final answer so oversized
+inputs can be handled without sending one huge prompt.
 
 ### MCP tools (`mcp_client.py`)
 External **MCP** (Model Context Protocol) servers extend the *same* registry, so

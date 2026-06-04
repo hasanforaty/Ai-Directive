@@ -229,3 +229,37 @@ def test_chat_forwards_debate_members_and_judge(monkeypatch):
 
     assert response.status_code == 200
     assert capture.req.options == {"members": ["member-a", "member-b"], "judge": "judge-model"}
+
+
+@pytest.mark.asyncio
+async def test_chain_of_agents_tool_chunks_and_synthesizes(monkeypatch):
+    calls = []
+    responses = iter(["state-1", "state-2", "state-3", "final-answer"])
+
+    async def fake_acompletion(model_id, *, messages, stream=False, **kwargs):
+        calls.append({"model_id": model_id, "messages": messages, "stream": stream})
+        assert stream is False
+        return _Response(next(responses))
+
+    monkeypatch.setattr("app.patterns.research_common.model_runtime.acompletion", fake_acompletion)
+
+    tool = tools.get("chain_of_agents_summarize")
+    result = await tools.run_tool(
+        tool,
+        {
+            "model_id": "ollama/test",
+            "task": "Find risks.",
+            "text": "a" * 1200,
+            "chunk_chars": 500,
+        },
+        tools.ToolContext(),
+    )
+
+    assert tool is not None
+    assert tool.mutates is False
+    assert result["chunk_count"] == 3
+    assert result["partials"] == ["state-1", "state-2", "state-3"]
+    assert result["state"] == "state-3"
+    assert result["answer"] == "final-answer"
+    assert len(calls) == 4
+    assert "Previous running state:\nstate-1" in calls[1]["messages"][1]["content"]
