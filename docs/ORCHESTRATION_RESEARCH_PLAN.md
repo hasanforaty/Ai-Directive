@@ -39,16 +39,23 @@ Every quality claim must be verified by the eval harness.
 3. **Multi-Agent Debate P1**: backend pattern + tool, tests, docs. **Done.**
 4. **Chain-of-Agents P1**: long-input summarization tool, tests, docs. **Done.**
 5. **Co-STORM P1**: research scaffold tool, tests, docs. **Done.**
-6. **Chat Integration P2**: Chat/Council/Group/Compare UI controls for the new
-   pattern ids; persistence metadata for debate/solo/refine internals.
+6. **Chat/CLI Integration P2**: expose Solo Performance and Self-Refine as
+   single-model chat modes, expose Debate as a council-style mode with
+   members+judge, and add matching CLI pattern switches. **In progress next.**
 7. **Eval Gate P2**: add local fixtures comparing single, solo, refine, council,
-   and debate; include negative controls and cost-per-correct.
-8. **Co-STORM P2**: dedicated research page with source review, expert rounds,
-   cited report export, and graph/mind-map integration with Second Mind.
+   and debate; include negative controls and cost-per-correct. **In progress next.**
+8. **Co-STORM P2**: dedicated research workspace scaffold with source review,
+   report export, and a backend API wrapper around `co_storm_scaffold`; graph/
+   mind-map integration with Second Mind stays later. **In progress next.**
 9. **MoA / Self-MoA P2**: add layered aggregation only after the eval gate proves
-   where extra calls help.
+   where extra calls help. First slice should be a backend pattern/tool plus
+   tests, not a large UI surface. **In progress next.**
 10. **Tree/Graph-of-Thoughts Later**: defer until graph UI and budget controls
     are mature because these modes are token-heavy.
+11. **Context Compacting Tools UX Follow-Up**: after phases 6-9, fix the chat
+    Tools popover so compacting model selection uses the existing model picker
+    instead of a raw text input, and move Chat memory + compacting settings
+    behind drill-in rows (`>`) like Web Fetch.
 
 ## Safety And Product Rules
 
