@@ -64,10 +64,10 @@ def _prompt(session: commands.Session) -> HTML:
 def _send(line: str, session: commands.Session) -> None:
     body, _files = commands.expand_files(line)
     session.messages.append({"role": "user", "content": body})
-    is_council = session.pattern == "council"
+    is_panel = session.pattern in ("council", "debate")
     is_group = session.pattern == "group_chat"
-    members = session.members or None if is_council else None
-    judge = session.judge or None if is_council else None
+    members = session.members or None if is_panel else None
+    judge = session.judge or None if is_panel else None
     participants = session.members or None if is_group else None
     try:
         events = backend.stream_events(

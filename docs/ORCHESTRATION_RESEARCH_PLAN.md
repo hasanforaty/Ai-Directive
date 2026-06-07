@@ -41,7 +41,7 @@ Every quality claim must be verified by the eval harness.
 5. **Co-STORM P1**: research scaffold tool, tests, docs. **Done.**
 6. **Chat/CLI Integration P2**: expose Solo Performance and Self-Refine as
    single-model chat modes, expose Debate as a council-style mode with
-   members+judge, and add matching CLI pattern switches. **In progress next.**
+   members+judge, and add matching CLI pattern switches. **Done.**
 7. **Eval Gate P2**: add local fixtures comparing single, solo, refine, council,
    and debate; include negative controls and cost-per-correct. **In progress next.**
 8. **Co-STORM P2**: dedicated research workspace scaffold with source review,

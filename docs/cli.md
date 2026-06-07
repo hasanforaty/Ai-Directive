@@ -114,9 +114,11 @@ orchestration):
 Chat:
 - `/model [name]` — set the active model (no name → picker; tab-completes).
 - `/models` — list available models.
-- `/single`, `/council`, `/group` — how the next message is answered (group =
-  models converse in turn, via `CompleteBody.participants`).
-- `/panel` (`/members`) — choose council/group members, then the judge.
+- `/single`, `/solo`, `/refine`, `/council`, `/debate`, `/group` — how the next
+  message is answered. Solo Performance and Self-Refine are single-model
+  research modes; Debate uses members + judge like Council; Group models
+  converse in turn via `CompleteBody.participants`.
+- `/panel` (`/members`) — choose council/debate/group members, then the judge.
 - `/memory on|off` — enable or disable explicit Second Mind recall for chat.
 - `/memory tags <a,b>` — restrict recall to selected memory tags.
 - `/memory list|search|add|forget|proposals|apply|reject` — manage memory notes

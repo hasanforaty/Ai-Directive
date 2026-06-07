@@ -29,7 +29,7 @@ export interface SourceState {
 }
 
 export interface CouncilState {
-  phase: 'members' | 'judge' | 'done'
+  phase: 'members' | 'critique' | 'judge' | 'done'
   memberOrder: string[]
   judgeId: string
   members: Record<string, SourceState>

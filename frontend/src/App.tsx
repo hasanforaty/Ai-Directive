@@ -31,6 +31,8 @@ const LAST_MODEL_KEY = 'ai-directive:last-model'
 const CHAT_MEMORY_MODE_KEY = 'ai-directive:chat-memory-mode'
 const CHAT_MEMORY_TURNS_KEY = 'ai-directive:chat-memory-turns'
 type ChatMemoryMode = 'auto' | 'last_n' | 'off'
+type ChatMode = 'single_chat' | 'solo_performance' | 'self_refine'
+type PanelMode = 'council' | 'debate'
 type QueuedChatMessage = { id: number; content: string; attachments: ChatAttachment[] }
 
 function normalizeUrls(value: string): string[] {
@@ -361,6 +363,8 @@ export default function App() {
   })
   const [compactNext, setCompactNext] = useState(false)
   const [compactModel, setCompactModel] = useState('')
+  const [chatMode, setChatMode] = useState<ChatMode>('single_chat')
+  const [panelMode, setPanelMode] = useState<PanelMode>('council')
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
   const [view, setView] = useState<View>('chat')
   const activeRef = useRef<Conversation | null>(null)
@@ -369,7 +373,8 @@ export default function App() {
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
-  const pattern = view === 'council' ? 'council' : view === 'group' ? 'group_chat' : 'single_chat'
+  const pattern = view === 'council' ? panelMode : view === 'group' ? 'group_chat' : chatMode
+  const panelPattern = pattern === 'council' || pattern === 'debate'
   // Chat-capable only: embedding models (chat === false) can't do completions.
   const chatModels = useMemo(() => models.filter((m) => m.chat), [models])
   const availableModels = useMemo(() => chatModels.filter((m) => m.available), [chatModels])
@@ -479,11 +484,11 @@ export default function App() {
   }
 
   const canSend =
-    pattern === 'single_chat' ? Boolean(modelId)
+    !panelPattern && pattern !== 'group_chat' ? Boolean(modelId)
       : pattern === 'group_chat' ? participants.length >= 1
       : members.length >= 1 && Boolean(judge)
 
-  const primaryModel = pattern === 'council' ? judge
+  const primaryModel = panelPattern ? judge
     : pattern === 'group_chat' ? (participants[0] ?? modelId) : modelId
 
   async function send(text: string, attachments: ChatAttachment[] = []) {
@@ -580,7 +585,7 @@ export default function App() {
       }
     } else {
       const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
-      if (pattern === 'council') assistant.council = blankCouncil(members, judge)
+      if (panelPattern) assistant.council = blankCouncil(members, judge)
       const render = () => {
         const next = { ...conv, messages: [...history, userMsg, structuredClone(assistant)] }
         activeRef.current = next
@@ -593,14 +598,14 @@ export default function App() {
         } else if (ev.type === 'status' && ev.data?.phase === 'usage') {
           assistant.usage = ev.data.usage as Message['usage']
         } else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
-        else if (pattern === 'council' && assistant.council) applyCouncilEvent(assistant.council, ev)
+        else if (panelPattern && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
         render()
       }
       body = {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: pattern,
-        members: pattern === 'council' ? members : undefined,
-        judge: pattern === 'council' ? judge : undefined,
+        members: panelPattern ? members : undefined,
+        judge: panelPattern ? judge : undefined,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
@@ -716,6 +721,16 @@ export default function App() {
                     placeholder="Select a model"
                     className="w-full sm:w-[300px]"
                   />
+                  <Select value={chatMode} onValueChange={(value) => setChatMode(value as ChatMode)}>
+                    <SelectTrigger className="w-full sm:w-[190px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="single_chat">Single</SelectItem>
+                      <SelectItem value="solo_performance">Solo panel</SelectItem>
+                      <SelectItem value="self_refine">Self-refine</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>
@@ -733,6 +748,15 @@ export default function App() {
                 </>
               ) : (
                 <>
+                  <Select value={panelMode} onValueChange={(value) => setPanelMode(value as PanelMode)}>
+                    <SelectTrigger className="w-full sm:w-[170px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="council">Council</SelectItem>
+                      <SelectItem value="debate">Debate</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <Button variant="outline" onClick={() => setShowParticipants(true)}>
                     Members ({members.length}) · judge {judge.split('/').pop()?.split(':')[0] || '—'}
                   </Button>
@@ -782,9 +806,17 @@ function blankCouncil(members: string[], judge: string): CouncilState {
 
 function applyCouncilEvent(c: CouncilState, ev: StreamEvent) {
   if (ev.type === 'status') {
-    if (ev.data.phase === 'members') {
+    if (ev.data.phase === 'members' || ev.data.phase === 'debate_answers') {
       c.memberOrder = (ev.data.members as string[]) ?? c.memberOrder
       c.judgeId = (ev.data.judge as string) ?? c.judgeId
+    } else if (ev.data.phase === 'debate_critiques') {
+      c.phase = 'critique'
+    } else if (ev.data.phase === 'critique') {
+      const member = c.members[ev.source]
+      const critique = typeof ev.data.critique === 'string' ? ev.data.critique.trim() : ''
+      if (member && critique) {
+        member.text += `${member.text ? '\n\n' : ''}Critique:\n${critique}`
+      }
     } else if (ev.data.phase === 'judge') {
       c.phase = 'judge'
     }

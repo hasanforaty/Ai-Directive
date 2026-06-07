@@ -10,7 +10,7 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
-from aidir import approval_policy, backend, commands, session_index, tui
+from aidir import approval_policy, backend, commands, render, session_index, tui
 
 
 def _console() -> Console:
@@ -82,6 +82,29 @@ def test_pattern_switch_and_clear():
     assert s.pattern == "single_chat"
     commands.handle_command("/clear", s, _console())
     assert s.messages == []
+
+
+def test_research_pattern_switches():
+    s = commands.Session(model_id="m", members=["a", "b"], judge="j")
+    assert commands.handle_command("/solo", s, _console()) is True
+    assert s.pattern == "solo_performance"
+    assert commands.handle_command("/refine", s, _console()) is True
+    assert s.pattern == "self_refine"
+    assert commands.handle_command("/debate", s, _console()) is True
+    assert s.pattern == "debate"
+
+
+def test_render_debate_returns_judge_answer():
+    events = [
+        {"type": "status", "source": "assistant", "text": "", "data": {"phase": "debate_answers", "members": ["a", "b"], "judge": "j"}},
+        {"type": "token", "source": "a", "text": "answer a", "data": {}},
+        {"type": "status", "source": "a", "text": "", "data": {"phase": "critique", "critique": "tighten a"}},
+        {"type": "status", "source": "j", "text": "", "data": {"phase": "judge"}},
+        {"type": "token", "source": "j", "text": "verdict", "data": {}},
+    ]
+    final, canceled = render.render_stream(events, "debate", _console())
+    assert canceled is False
+    assert final == "verdict"
 
 
 def test_group_and_team_are_phase2_and_dont_switch():
