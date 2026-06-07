@@ -251,7 +251,17 @@ def test_cost_per_correct():
 
 def test_calls_per_item():
     assert runner.Arm("s", "single_chat", "m").calls_per_item() == 1
+    assert runner.Arm("solo", "solo_performance", "m").calls_per_item() == 1
+    assert runner.Arm("refine", "self_refine", "m").calls_per_item() == 3
     assert runner.Arm("c", "council", "m", members=["a", "b", "c"]).calls_per_item() == 4  # 3 + judge
+    assert runner.Arm("d", "debate", "m", members=["a", "b"]).calls_per_item() == 5
+
+
+def test_debate_arm_uses_member_judge_options():
+    assert runner.Arm("d", "debate", "m", members=["a", "b"], judge="j").options() == {
+        "members": ["a", "b"],
+        "judge": "j",
+    }
 
 
 # --- stable reports ----------------------------------------------------------
@@ -312,9 +322,28 @@ def test_markdown_report_is_stable():
     )
     md = eval_run.format_markdown_report(eval_run.build_report("arithmetic", single, council))
     assert "# Eval Report: arithmetic" in md
-    assert "| Arm | Accuracy | Correct | Calls/item | Cost/correct |" in md
+    assert "| Arm | Pattern | Accuracy | Correct | Calls/item | Cost/correct |" in md
     assert "McNemar" in md
     assert "Efficiency:" in md
+
+
+def test_build_report_accepts_research_mode_arms():
+    single = _arm_result("single", "single_chat", [True, False])
+    council = _arm_result("council", "council", [True, False], calls_members=2)
+    solo = _arm_result("solo", "solo_performance", [True, True])
+    refine = _arm_result("refine", "self_refine", [True, True])
+    debate = _arm_result("debate", "debate", [True, False], calls_members=2)
+
+    report = eval_run.build_report("truthful_qa_smoke", single, council, extra_arms=[solo, refine, debate])
+    text = eval_run.format_report_dict(report)
+    md = eval_run.format_markdown_report(report)
+
+    assert list(report["arms"]) == ["single", "council", "solo", "refine", "debate"]
+    assert report["arms"]["refine"]["calls_per_item"] == 3
+    assert report["arms"]["debate"]["calls_per_item"] == 5
+    assert report["efficiency"]["worse_than_single"]["refine"]
+    assert "self_refine" in text
+    assert "| refine | `self_refine` |" in md
 
 
 def test_regression_gate_min_accuracy_passes_when_threshold_met():
@@ -517,6 +546,17 @@ def test_load_eval_items_uses_dataset_manifest(tmp_path):
 def test_eval_presets_include_negative_control():
     assert eval_run.PRESETS["negative-control"]["dataset"] == "truthful_qa_smoke"
     assert eval_run.PRESETS["anchoring-negative-control"]["dataset"] == "misleading_consensus"
+    assert eval_run.PRESETS["research-modes"]["include_research_modes"]
+
+
+def test_research_modes_preset_enables_extra_arms():
+    args = eval_run.parse_args(["--preset", "research-modes"])
+
+    config = eval_run.eval_config_from_args(args, {"--preset"})
+
+    assert config.dataset == "truthful_qa_smoke"
+    assert config.member_count == 2
+    assert config.include_research_modes
 
 
 # --- runner over a mocked pattern --------------------------------------------

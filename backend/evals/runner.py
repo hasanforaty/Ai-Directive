@@ -18,13 +18,13 @@ from .datasets import EvalItem, score_item
 @dataclass
 class Arm:
     name: str                       # display label
-    pattern_id: str                 # 'single_chat' | 'council' | ...
+    pattern_id: str                 # 'single_chat' | 'council' | research modes
     model_id: str                   # primary model
     members: list[str] = field(default_factory=list)   # council panel
     judge: str = ""                                     # council judge
 
     def options(self) -> dict:
-        if self.pattern_id == "council":
+        if self.pattern_id in {"council", "debate"}:
             return {"members": self.members or [self.model_id], "judge": self.judge or self.model_id}
         return {}
 
@@ -32,6 +32,10 @@ class Arm:
         """Model-call cost proxy per item."""
         if self.pattern_id == "council":
             return len(self.members or [self.model_id]) + 1   # members + judge
+        if self.pattern_id == "debate":
+            return (len(self.members or [self.model_id]) * 2) + 1   # answers + critiques + judge
+        if self.pattern_id == "self_refine":
+            return 3   # draft + critique + revise
         return 1
 
 

@@ -43,7 +43,7 @@ Every quality claim must be verified by the eval harness.
    single-model chat modes, expose Debate as a council-style mode with
    members+judge, and add matching CLI pattern switches. **Done.**
 7. **Eval Gate P2**: add local fixtures comparing single, solo, refine, council,
-   and debate; include negative controls and cost-per-correct. **In progress next.**
+   and debate; include negative controls and cost-per-correct. **Done.**
 8. **Co-STORM P2**: dedicated research workspace scaffold with source review,
    report export, and a backend API wrapper around `co_storm_scaffold`; graph/
    mind-map integration with Second Mind stays later. **In progress next.**

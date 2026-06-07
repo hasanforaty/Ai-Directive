@@ -1,4 +1,4 @@
-"""Eval harness entrypoint — compare single-model vs council on a dataset.
+"""Eval harness entrypoint — compare interaction patterns on a dataset.
 
     cd backend && uv run python -m evals.run                  # auto-picks local models
     uv run python -m evals.run --single ollama/x --members ollama/x,ollama/y --judge ollama/x
@@ -40,6 +40,12 @@ PRESETS: dict[str, dict] = {
     "negative-control": {"dataset": "truthful_qa_smoke", "limit": None, "member_count": 2},
     "anchoring-negative-control": {"dataset": "misleading_consensus", "limit": None, "member_count": 2},
     "council-3": {"dataset": "arithmetic", "limit": None, "member_count": 3},
+    "research-modes": {
+        "dataset": "truthful_qa_smoke",
+        "limit": None,
+        "member_count": 2,
+        "include_research_modes": True,
+    },
 }
 
 
@@ -89,6 +95,7 @@ class EvalConfig:
     dataset_manifest: str | None
     limit: int | None
     member_count: int
+    include_research_modes: bool
 
 
 class RegressionError(Exception):
@@ -126,37 +133,51 @@ def _arm_summary(result: ArmResult) -> dict:
     }
 
 
+def _report_verdict(single_summary: dict, council_summary: dict, p_value: float) -> str:
+    if council_summary["accuracy"] > single_summary["accuracy"] and p_value < 0.05:
+        return "council_win"
+    if council_summary["accuracy"] < single_summary["accuracy"]:
+        return "council_regression"
+    return "no_proven_difference"
+
+
 def build_report(dataset: str, single: ArmResult, council: ArmResult,
-                 gate_config: GateConfig | None = None) -> dict:
+                 gate_config: GateConfig | None = None,
+                 extra_arms: Sequence[ArmResult] | None = None) -> dict:
     single_summary = _arm_summary(single)
     council_summary = _arm_summary(council)
+    extra_summaries = [_arm_summary(result) for result in (extra_arms or [])]
     mc = mcnemar(single.correct_flags, council.correct_flags)
     single_cost = single_summary["cost_per_correct"]
     council_cost = council_summary["cost_per_correct"]
     cost_worsened = council_cost > single_cost
-    verdict = "no_proven_difference"
-    if council_summary["accuracy"] > single_summary["accuracy"] and mc.p_value < 0.05:
-        verdict = "council_win"
-    elif council_summary["accuracy"] < single_summary["accuracy"]:
-        verdict = "council_regression"
     cost_note = "council cost/correct matches single"
     if cost_worsened:
         cost_note = "council cost/correct is worse than single"
     elif council_cost < single_cost:
         cost_note = "council cost/correct is better than single"
+    arms = {"single": single_summary, "council": council_summary}
+    arms.update({summary["name"]: summary for summary in extra_summaries})
+    cost_by_arm = {name: summary["cost_per_correct"] for name, summary in arms.items()}
     report = {
         "dataset": dataset,
         "items": len(single.results),
         "scoring": "normalized expected-answer containment",
-        "arms": {"single": single_summary, "council": council_summary},
+        "arms": arms,
         "mcnemar": {"b": mc.b, "c": mc.c, "p_value": mc.p_value, "note": mc.note},
         "efficiency": {
             "single_cost_per_correct": single_cost,
             "council_cost_per_correct": council_cost,
             "council_cost_per_correct_worse": cost_worsened,
+            "cost_per_correct_by_arm": cost_by_arm,
+            "worse_than_single": {
+                name: cost > single_cost
+                for name, cost in cost_by_arm.items()
+                if name != "single"
+            },
             "note": cost_note,
         },
-        "verdict": verdict,
+        "verdict": _report_verdict(single_summary, council_summary, mc.p_value),
     }
     if gate_config and gate_config.enabled:
         report["regression_gate"] = evaluate_regression_gates(report, gate_config).as_dict()
@@ -284,13 +305,16 @@ def format_gate_result(result: GateResult | dict) -> str:
 
 
 def format_report_dict(report: dict) -> str:
-    single = report["arms"]["single"]
-    council = report["arms"]["council"]
     out = [f"\nEval: {report['dataset']}  ({report['items']} items, verifiable/expected-answer)\n"]
-    out.append(f"{'arm':<10} {'model(s)':<40} {'acc':>6} {'calls/item':>11} {'cost/correct':>13}")
-    for arm in (single, council):
-        models = arm["model_id"] if arm["pattern_id"] != "council" else f"{len(arm['members'])} + judge"
-        out.append(f"{arm['name']:<10} {models:<40} {arm['accuracy']:>6.0%} {arm['calls_per_item']:>11} {arm['cost_per_correct']:>13.2f}")
+    out.append(f"{'arm':<14} {'pattern':<18} {'model(s)':<32} {'acc':>6} {'calls/item':>11} {'cost/correct':>13}")
+    for arm in report["arms"].values():
+        models = arm["model_id"]
+        if arm["pattern_id"] in {"council", "debate"}:
+            models = f"{len(arm['members'])} + judge"
+        out.append(
+            f"{arm['name']:<14} {arm['pattern_id']:<18} {models:<32} "
+            f"{arm['accuracy']:>6.0%} {arm['calls_per_item']:>11} {arm['cost_per_correct']:>13.2f}"
+        )
 
     mc = report["mcnemar"]
     out.append(f"\nMcNemar (single->council): single-only-correct={mc['b']}  council-only-correct={mc['c']}  "
@@ -316,16 +340,14 @@ def format_report_dict(report: dict) -> str:
 
 
 def format_markdown_report(report: dict) -> str:
-    single = report["arms"]["single"]
-    council = report["arms"]["council"]
     mc = report["mcnemar"]
     rows = [
-        "| Arm | Accuracy | Correct | Calls/item | Cost/correct |",
-        "|---|---:|---:|---:|---:|",
+        "| Arm | Pattern | Accuracy | Correct | Calls/item | Cost/correct |",
+        "|---|---|---:|---:|---:|---:|",
     ]
-    for arm in (single, council):
+    for arm in report["arms"].values():
         rows.append(
-            f"| {arm['name']} | {arm['accuracy']:.0%} | {arm['correct']}/{arm['items']} | "
+            f"| {arm['name']} | `{arm['pattern_id']}` | {arm['accuracy']:.0%} | {arm['correct']}/{arm['items']} | "
             f"{arm['calls_per_item']} | {arm['cost_per_correct']:.2f} |"
         )
     body = [
@@ -380,7 +402,8 @@ async def run_comparison_report(dataset: str, single_model: str, members: list[s
                                 gate_config: GateConfig | None = None,
                                 dataset_file: str | Path | None = None,
                                 dataset_manifest: str | Path | None = None,
-                                manifest: DatasetManifest | None = None) -> dict:
+                                manifest: DatasetManifest | None = None,
+                                include_research_modes: bool = False) -> dict:
     dataset_label, items = load_eval_items(
         dataset,
         limit,
@@ -391,7 +414,14 @@ async def run_comparison_report(dataset: str, single_model: str, members: list[s
     single = await run_arm(Arm("single", "single_chat", single_model), items)
     council = await run_arm(
         Arm("council", "council", members[0], members=members, judge=judge), items)
-    return build_report(dataset_label, single, council, gate_config)
+    extra_arms: list[ArmResult] = []
+    if include_research_modes:
+        extra_arms = [
+            await run_arm(Arm("solo", "solo_performance", single_model), items),
+            await run_arm(Arm("refine", "self_refine", single_model), items),
+            await run_arm(Arm("debate", "debate", members[0], members=members, judge=judge), items),
+        ]
+    return build_report(dataset_label, single, council, gate_config, extra_arms=extra_arms)
 
 
 async def run_comparison(dataset: str, single_model: str, members: list[str],
@@ -436,6 +466,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--members", help="comma-separated council member model ids")
     ap.add_argument("--judge", help="council judge model id")
     ap.add_argument("--member-count", type=int, default=None, help="auto-selected council size when --members is omitted")
+    ap.add_argument(
+        "--include-research-modes",
+        action="store_true",
+        help="also evaluate solo_performance, self_refine, and debate arms",
+    )
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--json-out", help="write stable JSON report to this path")
     ap.add_argument("--markdown-out", help="write Markdown report to this path")
@@ -568,6 +603,7 @@ def eval_config_from_args(args: argparse.Namespace, raw_args: set[str] | None = 
         dataset_manifest=args.dataset_manifest,
         limit=limit,
         member_count=member_count,
+        include_research_modes=bool(args.include_research_modes or preset.get("include_research_modes")),
     )
 
 
@@ -598,6 +634,7 @@ async def _amain() -> None:
             dataset_file=config.dataset_file,
             dataset_manifest=config.dataset_manifest,
             manifest=manifest,
+            include_research_modes=config.include_research_modes,
         )
     except DatasetLoadError as exc:
         raise SystemExit(str(exc)) from exc

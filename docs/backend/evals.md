@@ -7,10 +7,10 @@ last-verified: 2026-06-29
 
 # Evaluation harness (`backend/evals/`)
 
-Measures whether orchestration (council/group/team) actually beats a single
-model — the "prove the moat" track. Self-contained package; it *reads* the real
-`patterns/` code (so it measures the product, not a reimplementation) and edits
-no existing module.
+Measures whether orchestration modes actually beat a single model — the "prove
+the moat" track. Self-contained package; it *reads* the real `patterns/` code
+(so it measures the product, not a reimplementation) and edits no existing
+module.
 
 ## Pieces
 - **`datasets.py`** — `EvalItem(id, question, answer, category,
@@ -24,9 +24,10 @@ no existing module.
   JSONL files behind a JSON manifest, applying default category/tags/limit/gate
   settings.
 - **`runner.py`** — an `Arm` (name, pattern_id, model_id, members/judge) with
-  `options()` and a `calls_per_item()` cost proxy (single=1; council=members+1).
-  `run_arm(arm, items)` drives `get_pattern(...).stream(req)`, collects the final
-  answer (`judge` source for council, else the model's), and exact-scores it.
+  `options()` and a `calls_per_item()` cost proxy (single=1, solo=1,
+  self-refine=3, council=members+1, debate=members*2+judge). `run_arm(arm,
+  items)` drives `get_pattern(...).stream(req)`, collects the final answer
+  (`judge` source for council/debate, else the model's), and exact-scores it.
 - **`metrics.py`** — `accuracy`; `mcnemar` (paired, **exact two-sided binomial**
   over discordant pairs — pure Python, no scipy); `cost_per_correct` (calls per
   correct answer).
@@ -37,11 +38,13 @@ no existing module.
   preserving preset defaults for limit/member count and all regression-gate
   flags. `--dataset-manifest path/to/manifest.json` loads multiple local JSONL
   suites from one manifest; it is mutually exclusive with `--dataset-file`.
-  `--preset local-smoke|negative-control|anchoring-negative-control|council-3`
-  gives repeatable defaults; `--json-out` and `--markdown-out` write stable
-  reports. `db.init_db()` first so registry can read the Ollama host. Prints
-  accuracy, call cost, cost-per-correct, the single→council McNemar test, an
-  efficiency note, and a verdict. Optional regression-gate flags keep default
+  `--preset local-smoke|negative-control|anchoring-negative-control|council-3|research-modes`
+  gives repeatable defaults; `--include-research-modes` or the `research-modes`
+  preset adds `solo_performance`, `self_refine`, and `debate` arms beside the
+  default single+council comparison. `--json-out` and `--markdown-out` write
+  stable reports. `db.init_db()` first so registry can read the Ollama host.
+  Prints accuracy, call cost, cost-per-correct, the single→council McNemar test,
+  an efficiency note, and a verdict. Optional regression-gate flags keep default
   behavior unchanged unless supplied: `--min-accuracy ARM=FLOAT`,
   `--max-cost-per-correct ARM=FLOAT`, and `--max-relative-cost ARM=FLOAT`
   (`--relative-cost-baseline single` by default). When enabled, `run.py`
@@ -113,7 +116,10 @@ as `--min-accuracy council=0.9` override matching manifest defaults.
   just wins.
 - **Cost honesty**: reports include an `efficiency` block and printed note when
   council cost-per-correct is worse than single. A tied accuracy result with
-  higher council cost remains `no_proven_difference`.
+  higher council cost remains `no_proven_difference`. When research-mode arms
+  are included, the report also includes a per-arm `cost_per_correct_by_arm` map
+  and a `worse_than_single` map so Solo/Self-Refine/Debate cannot hide their
+  extra call cost.
 - **Regression gates**: gate mode is hermetic and report-based, so unit tests do
   not need live models. Accuracy gates fail when an arm is below its configured
   threshold. Cost-per-correct gates fail when an arm exceeds a configured calls
@@ -127,6 +133,6 @@ and answer aliases, built-in datasets, local JSONL loading/validation, metadata
 and tags, dataset manifest loading/path safety/defaults, McNemar exactness, cost
 proxy, structured reports, no-improvement/cost-worse reporting, regression-gate
 pass/fail behavior, cost-per-correct and relative-cost failures, CLI flag
-parsing/report text, and the runner over a fake pattern. Run with the normal
-`uv run pytest`. A live run (`python -m evals.run --preset negative-control`)
-needs local Ollama.
+parsing/report text, research-mode preset/report coverage, and the runner over a
+fake pattern. Run with the normal `uv run pytest`. A live run (`python -m
+evals.run --preset research-modes`) needs local Ollama.
