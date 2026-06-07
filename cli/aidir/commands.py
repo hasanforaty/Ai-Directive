@@ -13,11 +13,18 @@ from pathlib import Path
 
 from . import approval_policy, backend, session_index
 
-# Chat patterns set by /single, /council, /group (applied to typed messages).
-_PATTERNS = {"/single": "single_chat", "/council": "council", "/group": "group_chat"}
+# Chat patterns set by slash commands (applied to typed messages).
+_PATTERNS = {
+    "/single": "single_chat",
+    "/solo": "solo_performance",
+    "/refine": "self_refine",
+    "/council": "council",
+    "/debate": "debate",
+    "/group": "group_chat",
+}
 
 COMMANDS = [
-    "/help", "/model", "/models", "/single", "/council", "/group",
+    "/help", "/model", "/models", "/single", "/solo", "/refine", "/council", "/debate", "/group",
     "/agent", "/team", "/mode", "/workspace", "/tools",
     "/panel", "/members", "/memory", "/sessions", "/resume", "/approvals",
     "/context", "/compact", "/status", "/clear", "/quit", "/exit",
@@ -29,7 +36,10 @@ COMMAND_META = {
     "/model": "set the active model",
     "/models": "list available models",
     "/single": "one model answers",
+    "/solo": "one model simulates an inner panel",
+    "/refine": "draft, critique, revise",
     "/council": "many models + a judge",
+    "/debate": "members answer, critique, judge",
     "/group": "models converse in turn",
     "/agent": "run an agent on a goal (tools + approval)",
     "/team": "run the planner→coder→reviewer team on a goal",
@@ -106,7 +116,7 @@ def handle_command(line: str, session: Session, console) -> bool:
         _set_model(arg, session, console)
     elif cmd in _PATTERNS:
         session.pattern = _PATTERNS[cmd]
-        if session.pattern in ("council", "group_chat") and not session.members:
+        if session.pattern in ("council", "debate", "group_chat") and not session.members:
             configure_panel(session, console)
         console.print(f"[dim]pattern → {session.pattern}[/]")
     elif cmd in ("/agent", "/team"):
@@ -179,8 +189,8 @@ def _help(console) -> None:
         "[bold]Chat[/]\n"
         "  /model [name]        set the active model (no name → pick from a list)\n"
         "  /models              list available models\n"
-        "  /single /council /group   how your next message is answered\n"
-        "  /panel /members      choose council/group members (+ judge)\n"
+        "  /single /solo /refine /council /debate /group   how your next message is answered\n"
+        "  /panel /members      choose council/debate/group members (+ judge)\n"
         "[bold]Agent[/]\n"
         "  /agent <goal>        run an agent (tools + step-by-step approval)\n"
         "  /team <goal>         run the planner→coder→reviewer team\n"

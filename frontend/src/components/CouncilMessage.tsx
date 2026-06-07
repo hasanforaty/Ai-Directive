@@ -36,6 +36,7 @@ export function CouncilMessage({ council }: { council: CouncilState }) {
   const n = council.memberOrder.length
   const selectedIndex = Math.min(selected, Math.max(0, n - 1))
   const selectedId = council.memberOrder[selectedIndex]
+  const waitingLabel = council.phase === 'critique' ? ' (critiquing panel...)' : council.phase === 'members' ? ' (waiting for panel...)' : ''
 
   function move(delta: number) {
     if (!n) return
@@ -47,7 +48,7 @@ export function CouncilMessage({ council }: { council: CouncilState }) {
       <div className={cn('rounded-lg border border-primary/40 bg-secondary p-3.5', council.phase === 'members' && 'opacity-70')}>
         <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
           <StatusIcon status={council.judge.status} /> judge · {council.judgeId}
-          {council.phase === 'members' && <span className="font-normal text-muted-foreground"> (waiting for panel…)</span>}
+          {waitingLabel && <span className="font-normal text-muted-foreground">{waitingLabel}</span>}
         </div>
         <div className="leading-relaxed">
           {council.judge.text
