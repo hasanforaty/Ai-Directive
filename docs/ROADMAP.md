@@ -397,8 +397,9 @@ as the practical performance path.
 Goal: turn the latest community-pattern research into small, testable
 AI Directive surfaces without overstating quality claims.
 
-Status: planned. See [ORCHESTRATION_RESEARCH_PLAN.md](ORCHESTRATION_RESEARCH_PLAN.md)
-for the durable phase contract.
+Status: P1 backend/tool set implemented. P2-P4 are the active work order. See
+[ORCHESTRATION_RESEARCH_PLAN.md](ORCHESTRATION_RESEARCH_PLAN.md) for the durable
+phase contract.
 
 Scope:
 
@@ -410,8 +411,22 @@ Scope:
   chunks instead of overflowing context.
 - Add Co-STORM as a research scaffold tool first, then a dedicated cited
   research workspace later.
-- Follow with UI controls, persistence metadata, and eval gates before promoting
-  any orchestration quality claims.
+- Follow with UI/CLI controls, eval gates, Co-STORM research workspace, and a
+  first MoA/Self-MoA backend surface before promoting any orchestration quality
+  claims.
+
+### 15. Context Compacting Tools UX Follow-Up
+
+Goal: make compaction controls feel like the rest of the chat Tools popover.
+
+Status: queued after Research-Backed Orchestration P2-P4.
+
+Scope:
+
+- Replace the raw compacting-model text input with the existing model picker.
+- Move Chat memory mode/turns and Context compacting controls behind drill-in
+  rows (`>`) like Web Fetch, instead of showing every setting at the top level.
+- Keep the one-click "compact next turn" affordance visible in the drill-in view.
 
 ## Parallel Work Rules For Upcoming Phases
 
@@ -426,8 +441,8 @@ Scope:
 ## Recommended Immediate Start
 
 Second Mind Phase 0-6, the Anthropic-compatible endpoint, Prompt Budget,
-RAG Quality Follow-Up, and Security/MCP hardening are complete. The next
-recommended sequence is the research-backed orchestration set:
-**Solo Performance Prompting**, **Self-Refine**, **Multi-Agent Debate**,
-**Chain-of-Agents**, and **Co-STORM P1**, each in its own worktree with tests
-before merge.
+RAG Quality Follow-Up, Security/MCP hardening, and orchestration P1 tools are
+complete. The next recommended sequence is:
+**Chat/CLI Integration P2**, **Eval Gate P2**, **Co-STORM P2**, and
+**MoA/Self-MoA P2**, each in its own worktree with tests before merge. After
+those, fix the Context Compacting Tools UX.
