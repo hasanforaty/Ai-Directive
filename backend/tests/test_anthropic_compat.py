@@ -66,6 +66,7 @@ def test_anthropic_messages_maps_text_blocks_to_single_chat(monkeypatch):
     monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
     monkeypatch.setattr(config, "ANTHROPIC_COMPAT_ALLOW_CLOUD", False)
     monkeypatch.setattr(main.registry, "list_models", _models)
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
     captured: dict = {}
 
     class _FakePattern:
