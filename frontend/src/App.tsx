@@ -65,6 +65,7 @@ function ChatToolsPopover({
   setCompactNext,
   compactModel,
   setCompactModel,
+  models,
 }: {
   useDocs: boolean
   setUseDocs: (value: boolean) => void
@@ -85,11 +86,14 @@ function ChatToolsPopover({
   setCompactNext: (value: boolean) => void
   compactModel: string
   setCompactModel: (value: string) => void
+  models: Model[]
 }) {
-  const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch'>('main')
+  const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch' | 'memory' | 'compacting'>('main')
   const [urlInput, setUrlInput] = useState('')
   const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto') + Number(compactNext)
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
+  const memorySummary = memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'
+  const compactModelLabel = compactModel ? (models.find((model) => model.id === compactModel)?.label ?? compactModel) : 'Auto model'
   const toggleTag = (tag: string) => {
     setSelectedDocTags(selectedDocTags.includes(tag)
       ? selectedDocTags.filter((item) => item !== tag)
@@ -218,6 +222,98 @@ function ChatToolsPopover({
               </div>
             )}
           </div>
+        ) : panel === 'memory' ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPanel('main')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-1 flex items-center gap-2">
+                <Brain className="size-4 text-primary" />
+                <div className="text-sm font-medium">Chat memory settings</div>
+              </div>
+              <div className="text-xs text-muted-foreground">Control how much conversation history is sent with each request.</div>
+            </div>
+            <div className="space-y-2 px-2">
+              <label className="text-xs font-medium text-muted-foreground">Mode</label>
+              <Select value={memoryMode} onValueChange={(value) => setMemoryMode(value as ChatMemoryMode)}>
+                <SelectTrigger size="sm" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto</SelectItem>
+                  <SelectItem value="last_n">Last messages</SelectItem>
+                  <SelectItem value="off">Off</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2 px-2">
+              <label className="text-xs font-medium text-muted-foreground">Messages</label>
+              <Input
+                type="number"
+                min={1}
+                max={200}
+                value={memoryTurns}
+                disabled={memoryMode !== 'last_n'}
+                onChange={(e) => setMemoryTurns(Number(e.target.value))}
+                aria-label="Memory message count"
+                className="h-8"
+              />
+            </div>
+          </div>
+        ) : panel === 'compacting' ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPanel('main')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-1 flex items-center gap-2">
+                <SlidersHorizontal className="size-4 text-primary" />
+                <div className="text-sm font-medium">Context compacting</div>
+              </div>
+              <div className="text-xs text-muted-foreground">Summarize older turns before a larger job or when the prompt budget is tight.</div>
+            </div>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-accent">
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Compact next turn</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {compactNext ? 'Will compact before the next request' : 'Run manually before the next request'}
+                </span>
+              </span>
+              <Switch checked={compactNext} onCheckedChange={setCompactNext} />
+            </label>
+            <div className="space-y-2 px-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-muted-foreground">Compacting model</label>
+                {compactModel && (
+                  <button
+                    type="button"
+                    onClick={() => setCompactModel('')}
+                    className="text-xs text-primary hover:underline"
+                  >
+                    Use auto
+                  </button>
+                )}
+              </div>
+              <ModelSelector
+                value={compactModel}
+                onChange={setCompactModel}
+                models={models}
+                placeholder="Auto compaction model"
+                className="w-full"
+              />
+            </div>
+          </div>
         ) : (
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-accent">
@@ -278,59 +374,36 @@ function ChatToolsPopover({
               </span>
               <Switch checked={useSecondMind} onCheckedChange={setUseSecondMind} />
             </label>
-            <div className="rounded-md px-2 py-2">
-              <div className="mb-2 flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPanel('memory')}
+              className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-accent"
+            >
+              <span className="flex min-w-0 items-center gap-2">
                 <Brain className="size-4 shrink-0 text-primary" />
-                <div className="min-w-0">
-                  <div className="text-sm font-medium">Chat memory</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'}
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-[1fr_86px] gap-2">
-                <Select value={memoryMode} onValueChange={(value) => setMemoryMode(value as ChatMemoryMode)}>
-                  <SelectTrigger size="sm" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="auto">Auto</SelectItem>
-                    <SelectItem value="last_n">Last messages</SelectItem>
-                    <SelectItem value="off">Off</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={memoryTurns}
-                  disabled={memoryMode !== 'last_n'}
-                  onChange={(e) => setMemoryTurns(Number(e.target.value))}
-                  aria-label="Memory message count"
-                  className="h-8"
-                />
-              </div>
-            </div>
-            <div className="rounded-md px-2 py-2">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2">
-                  <SlidersHorizontal className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">Context compacting</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {compactNext ? 'Compact before the next turn' : 'Use when starting a larger job'}
-                    </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Chat memory</span>
+                  <span className="block truncate text-xs text-muted-foreground">{memorySummary}</span>
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanel('compacting')}
+              className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-accent"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <SlidersHorizontal className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Context compacting</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {compactNext ? `Next turn · ${compactModelLabel}` : compactModelLabel}
                   </span>
                 </span>
-                <Switch checked={compactNext} onCheckedChange={setCompactNext} />
-              </div>
-              <Input
-                value={compactModel}
-                onChange={(event) => setCompactModel(event.target.value)}
-                placeholder="Compacting model: auto"
-                className="h-8"
-              />
-            </div>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </button>
           </div>
         )}
       </PopoverContent>
@@ -669,6 +742,7 @@ export default function App() {
       setCompactNext={setCompactNext}
       compactModel={compactModel}
       setCompactModel={setCompactModel}
+      models={chatModels}
     />
   )
 
