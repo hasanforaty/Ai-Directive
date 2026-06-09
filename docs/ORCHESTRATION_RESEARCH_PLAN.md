@@ -46,7 +46,7 @@ Every quality claim must be verified by the eval harness.
    and debate; include negative controls and cost-per-correct. **Done.**
 8. **Co-STORM P2**: dedicated research workspace scaffold with source review,
    report export, and a backend API wrapper around `co_storm_scaffold`; graph/
-   mind-map integration with Second Mind stays later. **In progress next.**
+   mind-map integration with Second Mind stays later. **Done.**
 9. **MoA / Self-MoA P2**: add layered aggregation only after the eval gate proves
    where extra calls help. First slice should be a backend pattern/tool plus
    tests, not a large UI surface. **In progress next.**

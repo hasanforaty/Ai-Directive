@@ -31,6 +31,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/context/preflight` | prompt-budget preview for CLI/UI controls: `{messages, model_id, compact_now?, compact_model?, allow_paid_compaction?, memory_turns?}` → `{report}` with model window, input estimate, trim/compact flags, and warnings; does not call the answer model |
 | POST | `/api/context/compact` | stateless manual compaction for CLI/UI controls: same body as preflight → `{messages, report}` where older turns may be summarized into a system message before the newest turns |
 | GET | `/api/tools` | registered tools (builtin + discovered MCP): `name, description, mutates, source (builtin\|mcp), server` — for the agent-run tool picker |
+| POST | `/api/research/co-storm` | create a Co-STORM-style scaffold through the registered `co_storm_scaffold` tool: `{model_id, question, sources?, perspective_count?}` → `{result:{model_id,question,perspective_count,source_count,scaffold}}` |
 | GET | `/api/agent/roles` | installed delegated/team personas: `{roles:[{name,description,tools,model,source}], errors, roles_dir}`; `errors` reports malformed local markdown roles that were skipped |
 | GET | `/api/agent/roles/catalog` | reviewed starter personas the user can install into `AIDIR_AGENT_ROLES_DIR`, each with category, tools, source/license metadata, and `installed` |
 | POST | `/api/agent/roles/install` | `{key}` copies a reviewed catalog role into `AIDIR_AGENT_ROLES_DIR`, reloads roles, and returns the installed roles response |
