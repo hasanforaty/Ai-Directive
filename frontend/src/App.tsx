@@ -825,6 +825,9 @@ export default function App() {
                 </>
               ) : (
                 <>
+                  <Button variant="outline" onClick={() => setShowParticipants(true)}>
+                    Members ({members.length}) · judge {judge.split('/').pop()?.split(':')[0] || '—'}
+                  </Button>
                   <Select value={panelMode} onValueChange={(value) => setPanelMode(value as PanelMode)}>
                     <SelectTrigger className="w-full sm:w-[170px]">
                       <SelectValue />
@@ -834,9 +837,6 @@ export default function App() {
                       <SelectItem value="debate">Debate</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" onClick={() => setShowParticipants(true)}>
-                    Members ({members.length}) · judge {judge.split('/').pop()?.split(':')[0] || '—'}
-                  </Button>
                   <ParticipantPicker
                     open={showParticipants} onOpenChange={setShowParticipants}
                     title="Council panel" models={chatModels}
