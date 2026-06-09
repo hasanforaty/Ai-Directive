@@ -398,8 +398,8 @@ Goal: turn the latest community-pattern research into small, testable
 AI Directive surfaces without overstating quality claims.
 
 Status: P1 backend/tool set implemented, Chat/CLI Integration P2 implemented,
-Eval Gate P2 implemented, and Co-STORM P2 implemented. MoA/Self-MoA P2 is the
-active work order. See
+Eval Gate P2 implemented, Co-STORM P2 implemented, and MoA/Self-MoA P2
+implemented. See
 [ORCHESTRATION_RESEARCH_PLAN.md](ORCHESTRATION_RESEARCH_PLAN.md) for the durable
 phase contract.
 
@@ -419,7 +419,9 @@ Scope:
   `--include-research-modes` flag to compare single, solo, self-refine, council,
   and debate with per-arm call-cost reporting. The Research page now exposes a
   Co-STORM scaffold workspace through `/api/research/co-storm`, with source
-  notes, perspective count, and Markdown export.
+  notes, perspective count, and Markdown export. The first Self-MoA backend
+  slice adds a `self_moa` pattern plus `self_moa_prompt` tool: one model creates
+  several candidate answers and aggregates a final response.
 
 ### 15. Context Compacting Tools UX Follow-Up
 
@@ -448,7 +450,7 @@ Scope:
 
 Second Mind Phase 0-6, the Anthropic-compatible endpoint, Prompt Budget,
 RAG Quality Follow-Up, Security/MCP hardening, and orchestration P1 tools are
-complete. Chat/CLI Integration P2, Eval Gate P2, and Co-STORM P2 are also
-complete. The next recommended sequence is: **MoA/Self-MoA P2** in its own
-worktree with tests before merge. After that, fix the Context Compacting Tools
-UX.
+complete. Chat/CLI Integration P2, Eval Gate P2, Co-STORM P2, and
+MoA/Self-MoA P2 are also complete. The next recommended sequence is the Context
+Compacting Tools UX follow-up, then promotion decisions based on eval results
+instead of adding more orchestration surfaces blindly.

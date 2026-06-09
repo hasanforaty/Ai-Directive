@@ -253,6 +253,7 @@ def test_calls_per_item():
     assert runner.Arm("s", "single_chat", "m").calls_per_item() == 1
     assert runner.Arm("solo", "solo_performance", "m").calls_per_item() == 1
     assert runner.Arm("refine", "self_refine", "m").calls_per_item() == 3
+    assert runner.Arm("self-moa", "self_moa", "m").calls_per_item() == 4
     assert runner.Arm("c", "council", "m", members=["a", "b", "c"]).calls_per_item() == 4  # 3 + judge
     assert runner.Arm("d", "debate", "m", members=["a", "b"]).calls_per_item() == 5
 
