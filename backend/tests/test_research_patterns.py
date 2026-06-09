@@ -301,3 +301,41 @@ async def test_co_storm_scaffold_tool_builds_research_plan_prompt(monkeypatch):
     assert captured["model_id"] == "ollama/test"
     assert "Co-STORM-style research scaffold" in captured["messages"][0]["content"]
     assert "paper A" in captured["messages"][1]["content"]
+
+
+def test_co_storm_scaffold_api_uses_registered_tool(monkeypatch):
+    captured = {}
+
+    async def fake_run_tool(tool, params, ctx):
+        captured["tool"] = tool.name
+        captured["params"] = params
+        assert isinstance(ctx, tools.ToolContext)
+        return {
+            "model_id": params["model_id"],
+            "question": params["question"],
+            "perspective_count": 3,
+            "source_count": len(params["sources"]),
+            "scaffold": "api scaffold",
+        }
+
+    monkeypatch.setattr(main.tools, "run_tool", fake_run_tool)
+
+    with TestClient(main.app) as client:
+        resp = client.post("/api/research/co-storm", json={
+            "model_id": " ollama/test ",
+            "question": " Build a plan ",
+            "sources": [" first ", "", "second"],
+            "perspective_count": 3,
+        })
+
+    assert resp.status_code == 200
+    assert resp.json()["result"]["scaffold"] == "api scaffold"
+    assert captured == {
+        "tool": "co_storm_scaffold",
+        "params": {
+            "model_id": "ollama/test",
+            "question": "Build a plan",
+            "sources": ["first", "second"],
+            "perspective_count": 3,
+        },
+    }

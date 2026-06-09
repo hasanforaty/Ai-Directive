@@ -19,6 +19,7 @@ import { WorkflowsPage } from './components/WorkflowsPage'
 import { AgentPage } from './components/AgentPage'
 import { RagPage } from './components/RagPage'
 import { ComparePage } from './components/ComparePage'
+import { ResearchPage } from './components/ResearchPage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
 import { DevPage } from './components/DevPage'
@@ -693,6 +694,8 @@ export default function App() {
         <AgentPage />
       ) : view === 'compare' ? (
         <ComparePage models={chatModels} />
+      ) : view === 'research' ? (
+        <ResearchPage models={chatModels} />
       ) : view === 'knowledge' ? (
         <RagPage onChanged={() => { void refreshRagTags() }} />
       ) : view === 'memory' ? (

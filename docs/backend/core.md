@@ -41,6 +41,9 @@ combined: it reports model window/reserve/input estimates, trims older messages
 or retrieved context when safe, and fails closed when the current task itself
 does not fit. Agent/workflow rollups are estimates because those paths use
 non-stream structured calls that do not currently expose provider token chunks.
+`/api/research/co-storm` is a thin Research-page wrapper around the registered
+`co_storm_scaffold` tool, so the page and agent/workflow tool surface share the
+same prompt path and safety assumptions.
 
 Untrusted input on two routes is validated before use: `_validate_ollama_host`
 (on `PUT /api/settings`) rejects non-http(s) schemes and link-local/reserved IPs

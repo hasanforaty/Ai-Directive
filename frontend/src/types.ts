@@ -148,6 +148,14 @@ export interface ContextBudgetReport {
   manual_compaction?: Record<string, unknown>
 }
 
+export interface CoStormScaffoldResult {
+  model_id: string
+  question: string
+  perspective_count: number
+  source_count: number
+  scaffold: string
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string

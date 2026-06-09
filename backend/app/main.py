@@ -354,6 +354,13 @@ class ContextPreflightBody(BaseModel):
     memory_turns: int = context.DEFAULT_MEMORY_TURNS
 
 
+class CoStormScaffoldBody(BaseModel):
+    model_id: str
+    question: str
+    sources: list[str] = []
+    perspective_count: int = 4
+
+
 class NodeCompleteBody(BaseModel):
     """Stateless completion served to another AI Directive controller."""
     messages: list[dict]
@@ -932,6 +939,29 @@ async def patterns() -> dict:
 async def list_tools_endpoint() -> dict:
     """All registered tools (builtin + discovered MCP), for the agent-run picker."""
     return {"tools": tools.list_specs()}
+
+
+@app.post("/api/research/co-storm")
+async def co_storm_scaffold_endpoint(body: CoStormScaffoldBody) -> dict:
+    """Create a Co-STORM-style research scaffold for the Research page."""
+    if not body.model_id.strip():
+        raise HTTPException(400, "model_id is required")
+    if not body.question.strip():
+        raise HTTPException(400, "question is required")
+    tool = tools.get("co_storm_scaffold")
+    if tool is None:
+        raise HTTPException(500, "co_storm_scaffold tool is not registered")
+    result = await tools.run_tool(
+        tool,
+        {
+            "model_id": body.model_id.strip(),
+            "question": body.question.strip(),
+            "sources": [source.strip() for source in body.sources if source.strip()],
+            "perspective_count": body.perspective_count,
+        },
+        tools.ToolContext(),
+    )
+    return {"result": result}
 
 
 def _role_rows() -> list[dict]:

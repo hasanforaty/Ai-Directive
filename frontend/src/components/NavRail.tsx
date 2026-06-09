@@ -1,14 +1,15 @@
-import { Activity, BookOpen, Bot, Boxes, Brain, Columns2, MessageSquare, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
+import { Activity, BookOpen, Bot, Boxes, Brain, Columns2, MessageSquare, Search, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type View = 'chat' | 'council' | 'group' | 'compare' | 'agent' | 'workflows' | 'knowledge' | 'memory' | 'models' | 'dev' | 'settings'
+export type View = 'chat' | 'council' | 'group' | 'compare' | 'research' | 'agent' | 'workflows' | 'knowledge' | 'memory' | 'models' | 'dev' | 'settings'
 
 const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
   { id: 'council', label: 'Council', hint: 'Many models, one judge', icon: Scale },
   { id: 'group', label: 'Group', hint: 'AIs discuss together', icon: Users },
   { id: 'compare', label: 'Compare', hint: 'Same prompt, many models', icon: Columns2 },
+  { id: 'research', label: 'Research', hint: 'Co-STORM scaffold', icon: Search },
   { id: 'agent', label: 'Agent', hint: 'Reasons & uses tools', icon: Bot },
   { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps', icon: Workflow },
   { id: 'knowledge', label: 'Knowledge', hint: 'Documents + retrieval', icon: BookOpen },
