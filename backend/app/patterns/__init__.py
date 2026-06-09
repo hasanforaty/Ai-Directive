@@ -14,6 +14,7 @@ from .team import TeamPattern
 from .solo_performance import SoloPerformancePattern
 from .self_refine import SelfRefinePattern
 from .debate import DebatePattern
+from .self_moa import SelfMoAPattern
 
 # id -> instance. Add new patterns here as you build them.
 PATTERNS: dict[str, Pattern] = {
@@ -26,6 +27,7 @@ PATTERNS: dict[str, Pattern] = {
         SoloPerformancePattern(),
         SelfRefinePattern(),
         DebatePattern(),
+        SelfMoAPattern(),
     ]
 }
 

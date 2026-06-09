@@ -59,7 +59,7 @@ app.add_middleware(
 
 RESPONSE_PROFILE_KEY = "response_profile"
 RESPONSE_PROFILES = {"balanced", "concise"}
-GROUNDED_CHAT_PATTERNS = {"single_chat", "council", "group_chat", "solo_performance", "self_refine", "debate"}
+GROUNDED_CHAT_PATTERNS = {"single_chat", "council", "group_chat", "solo_performance", "self_refine", "debate", "self_moa"}
 MEMBER_JUDGE_PATTERNS = {"council", "debate"}
 NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (

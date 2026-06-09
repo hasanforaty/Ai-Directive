@@ -547,6 +547,36 @@ register(Tool(
 ))
 
 
+async def _self_moa_prompt(params: dict, ctx: ToolContext) -> dict:
+    from .patterns.self_moa import run_self_moa
+    model_id = str(params["model_id"])
+    prompt = str(params["prompt"])
+    return await run_self_moa(
+        model_id,
+        [{"role": "user", "content": prompt}],
+        candidate_count=int(params.get("candidate_count") or 3),
+    )
+
+
+register(Tool(
+    name="self_moa_prompt",
+    description="Ask one model to generate several independent candidate answers, "
+                "then aggregate the best final answer. Use when extra calls are acceptable "
+                "but a full multi-model council is unnecessary.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "model_id": {"type": "string", "description": "model id to call"},
+            "prompt": {"type": "string", "description": "question or task to answer"},
+            "candidate_count": {"type": "integer", "description": "number of candidate answers, clamped 2-6"},
+        },
+        "required": ["model_id", "prompt"],
+    },
+    run=_async_tool_only,
+    run_async=_self_moa_prompt,
+))
+
+
 def _text_chunks(text: str, chunk_chars: int) -> list[str]:
     size = max(500, min(12000, int(chunk_chars or 4000)))
     return [text[i:i + size] for i in range(0, len(text), size)] or [""]

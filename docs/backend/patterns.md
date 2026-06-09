@@ -41,7 +41,8 @@ messages.
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
 GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern(),
-SelfRefinePattern(), DebatePattern()]}`. `get_pattern(id)` / `list_patterns()`.
+SelfRefinePattern(), DebatePattern(), SelfMoAPattern()]}`. `get_pattern(id)` /
+`list_patterns()`.
 
 ## The patterns
 - **single_chat.py** — stream one model's reply. The base everything reuses;
@@ -75,6 +76,10 @@ SelfRefinePattern(), DebatePattern()]}`. `get_pattern(id)` / `list_patterns()`.
 - **debate.py** — selected members answer in parallel, critique the panel, and
   then a judge streams the final verdict. It uses the same `members`/`judge`
   request options as council but adds an explicit critique phase.
+- **self_moa.py** — one selected model produces several independent candidate
+  answers, then an aggregator prompt streams the final answer from source
+  `aggregator`. `candidate_count` is clamped to 2-6; the default is three
+  candidates plus one aggregate call.
 - **research_common.py** — shared stream/collect helpers for research-backed
   patterns and matching tools.
 

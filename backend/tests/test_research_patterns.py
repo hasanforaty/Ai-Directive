@@ -9,6 +9,8 @@ from app.patterns.base import ChatRequest
 from app.patterns.debate import CRITIQUE_SYSTEM as DEBATE_CRITIQUE_SYSTEM
 from app.patterns.debate import JUDGE_SYSTEM as DEBATE_JUDGE_SYSTEM
 from app.patterns.self_refine import CRITIQUE_SYSTEM, DRAFT_SYSTEM, REVISE_SYSTEM
+from app.patterns.self_moa import AGGREGATOR_SYSTEM as SELF_MOA_AGGREGATOR_SYSTEM
+from app.patterns.self_moa import CANDIDATE_SYSTEM as SELF_MOA_CANDIDATE_SYSTEM
 from app.patterns.solo_performance import SOLO_SYSTEM
 
 
@@ -229,6 +231,62 @@ def test_chat_forwards_debate_members_and_judge(monkeypatch):
 
     assert response.status_code == 200
     assert capture.req.options == {"members": ["member-a", "member-b"], "judge": "judge-model"}
+
+
+@pytest.mark.asyncio
+async def test_self_moa_pattern_samples_candidates_and_streams_aggregate(monkeypatch):
+    calls = []
+    responses = iter(["candidate-1", "candidate-2"])
+
+    async def fake_acompletion(model_id, *, messages, stream=False, **kwargs):
+        calls.append({"model_id": model_id, "messages": messages, "stream": stream})
+        if stream:
+            return _stream("aggregate ", "answer")
+        return _Response(next(responses))
+
+    monkeypatch.setattr("app.patterns.research_common.model_runtime.acompletion", fake_acompletion)
+
+    pattern = get_pattern("self_moa")
+    events = [event async for event in pattern.stream(ChatRequest(
+        messages=[{"role": "user", "content": "Choose a design."}],
+        model_id="ollama/test",
+        options={"candidate_count": 2},
+    ))]
+
+    assert any(row["id"] == "self_moa" for row in list_patterns())
+    assert calls[0]["messages"][0]["content"] == SELF_MOA_CANDIDATE_SYSTEM
+    assert calls[1]["messages"][0]["content"] == SELF_MOA_CANDIDATE_SYSTEM
+    assert calls[2]["messages"][0]["content"] == SELF_MOA_AGGREGATOR_SYSTEM
+    assert calls[2]["stream"] is True
+    assert "".join(event.text for event in events if event.source == "aggregator" and event.type == "token") == "aggregate answer"
+    assert [event.data.get("phase") for event in events if event.type == "status"] == ["candidate", "candidate", "aggregate"]
+
+
+@pytest.mark.asyncio
+async def test_self_moa_tool_returns_candidates_and_final_answer(monkeypatch):
+    responses = iter(["candidate-a", "candidate-b", "candidate-c", "final"])
+
+    async def fake_acompletion(model_id, *, messages, stream=False, **kwargs):
+        assert stream is False
+        return _Response(next(responses))
+
+    monkeypatch.setattr("app.patterns.research_common.model_runtime.acompletion", fake_acompletion)
+
+    tool = tools.get("self_moa_prompt")
+    result = await tools.run_tool(
+        tool,
+        {"model_id": "ollama/test", "prompt": "Pick a route.", "candidate_count": 3},
+        tools.ToolContext(),
+    )
+
+    assert tool is not None
+    assert tool.mutates is False
+    assert result == {
+        "model_id": "ollama/test",
+        "candidate_count": 3,
+        "candidates": ["candidate-a", "candidate-b", "candidate-c"],
+        "answer": "final",
+    }
 
 
 @pytest.mark.asyncio

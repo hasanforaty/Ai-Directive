@@ -49,7 +49,7 @@ Every quality claim must be verified by the eval harness.
    mind-map integration with Second Mind stays later. **Done.**
 9. **MoA / Self-MoA P2**: add layered aggregation only after the eval gate proves
    where extra calls help. First slice should be a backend pattern/tool plus
-   tests, not a large UI surface. **In progress next.**
+   tests, not a large UI surface. **Done.**
 10. **Tree/Graph-of-Thoughts Later**: defer until graph UI and budget controls
     are mature because these modes are token-heavy.
 11. **Context Compacting Tools UX Follow-Up**: after phases 6-9, fix the chat

@@ -25,9 +25,10 @@ module.
   settings.
 - **`runner.py`** — an `Arm` (name, pattern_id, model_id, members/judge) with
   `options()` and a `calls_per_item()` cost proxy (single=1, solo=1,
-  self-refine=3, council=members+1, debate=members*2+judge). `run_arm(arm,
-  items)` drives `get_pattern(...).stream(req)`, collects the final answer
-  (`judge` source for council/debate, else the model's), and exact-scores it.
+  self-refine=3, self-MoA=4, council=members+1, debate=members*2+judge).
+  `run_arm(arm, items)` drives `get_pattern(...).stream(req)`, collects the
+  final answer (`judge` source for council/debate, else the model's), and
+  exact-scores it.
 - **`metrics.py`** — `accuracy`; `mcnemar` (paired, **exact two-sided binomial**
   over discordant pairs — pure Python, no scipy); `cost_per_correct` (calls per
   correct answer).

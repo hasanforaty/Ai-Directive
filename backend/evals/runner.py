@@ -36,6 +36,8 @@ class Arm:
             return (len(self.members or [self.model_id]) * 2) + 1   # answers + critiques + judge
         if self.pattern_id == "self_refine":
             return 3   # draft + critique + revise
+        if self.pattern_id == "self_moa":
+            return 4   # three candidates + aggregate
         return 1
 
 
