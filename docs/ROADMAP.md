@@ -427,7 +427,9 @@ Scope:
 
 Goal: make compaction controls feel like the rest of the chat Tools popover.
 
-Status: queued after Research-Backed Orchestration P2-P4.
+Status: implemented. Chat memory and Context compacting now live behind
+drill-in rows in the chat Tools popover, and compacting model selection uses the
+shared searchable model picker with a clear-to-auto action.
 
 Scope:
 

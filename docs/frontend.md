@@ -36,7 +36,10 @@ in `index.css`.
   Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
   grounding (`useDocs`/`useWeb`), exact URL Web Fetch (`fetchUrls`), chat memory
   controls (`memoryMode` / `memoryTurns`), and context compaction controls
-  (`compactNext` / `compactModel`) passed to `streamChat` as
+  (`compactNext` / `compactModel`). Knowledge, Web Fetch, Chat memory, and
+  Context compacting use drill-in rows in the popover; compacting model
+  selection uses the shared searchable `ModelSelector` instead of a free-text
+  input. These values are passed to `streamChat` as
   `use_docs`/`use_web`/`fetch_urls`, `memory_mode`/`memory_turns`, and
   `compact_now`/`compact_model`; memory preferences are stored in
   `localStorage`.
