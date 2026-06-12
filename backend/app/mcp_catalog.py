@@ -97,6 +97,13 @@ CATALOG: list[CatalogEntry] = [
         homepage="https://github.com/modelcontextprotocol/servers/tree/main/src/time",
         note="No config; local only.",
     ),
+    CatalogEntry(
+        key="markitdown", name="MarkItDown", category="data",
+        description="Convert local files, URLs, and office documents into Markdown.",
+        command="uvx", args=["markitdown-mcp"],
+        homepage="https://github.com/microsoft/markitdown/tree/main/packages/markitdown-mcp",
+        note="Microsoft MarkItDown MCP exposes convert_to_markdown(uri); only enable it for trusted files/URLs.",
+    ),
 ]
 
 

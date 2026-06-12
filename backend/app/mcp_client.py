@@ -40,6 +40,7 @@ _READ_ONLY_TOOL_NAMES = {
     "git_show",
     "git_branch",
     "git_tag",
+    "convert_to_markdown",
     "sequentialthinking",
 }
 
