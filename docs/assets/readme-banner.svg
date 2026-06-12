@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">AI Directive banner</title>
+  <desc id="desc">A dark banner for AI Directive showing a local-first AI hub connected to local models, cloud models, workflows, agents, knowledge, memory, and remote nodes.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#090b12"/>
+      <stop offset="0.55" stop-color="#111624"/>
+      <stop offset="1" stop-color="#151127"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" x2="1">
+      <stop offset="0" stop-color="#65d6ff"/>
+      <stop offset="0.5" stop-color="#7c6cff"/>
+      <stop offset="1" stop-color="#36e6a2"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="1280" height="360" rx="28" fill="url(#bg)"/>
+  <path d="M78 264 C260 122 407 102 566 202 S888 285 1192 116" fill="none" stroke="#2d3754" stroke-width="2"/>
+  <path d="M84 279 C281 138 407 126 555 218 S886 304 1198 134" fill="none" stroke="url(#accent)" stroke-width="3" opacity="0.75"/>
+  <g opacity="0.14">
+    <circle cx="1050" cy="60" r="170" fill="#7c6cff"/>
+    <circle cx="230" cy="318" r="170" fill="#36e6a2"/>
+  </g>
+  <g transform="translate(78 70)">
+    <rect x="0" y="0" width="128" height="128" rx="28" fill="#151c2e" stroke="#33405f"/>
+    <path d="M64 22 L78 50 L109 55 L86 78 L91 110 L64 94 L37 110 L42 78 L19 55 L50 50 Z" fill="none" stroke="url(#accent)" stroke-width="8" stroke-linejoin="round" filter="url(#glow)"/>
+  </g>
+  <text x="235" y="118" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="54" font-weight="800" fill="#f5f7fb">AI Directive</text>
+  <text x="237" y="163" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="22" font-weight="500" fill="#b7c0d8">Local-first AI hub for chat, councils, agents, workflows, knowledge, memory, and provider routing.</text>
+  <g font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+    <g transform="translate(238 212)">
+      <rect width="118" height="38" rx="19" fill="#182133" stroke="#35425f"/>
+      <text x="21" y="25" fill="#dfe7ff">Ollama</text>
+    </g>
+    <g transform="translate(370 212)">
+      <rect width="128" height="38" rx="19" fill="#182133" stroke="#35425f"/>
+      <text x="20" y="25" fill="#dfe7ff">LiteLLM</text>
+    </g>
+    <g transform="translate(512 212)">
+      <rect width="158" height="38" rx="19" fill="#182133" stroke="#35425f"/>
+      <text x="20" y="25" fill="#dfe7ff">FastAPI + React</text>
+    </g>
+    <g transform="translate(684 212)">
+      <rect width="118" height="38" rx="19" fill="#182133" stroke="#35425f"/>
+      <text x="20" y="25" fill="#dfe7ff">SQLite</text>
+    </g>
+    <g transform="translate(816 212)">
+      <rect width="142" height="38" rx="19" fill="#182133" stroke="#35425f"/>
+      <text x="20" y="25" fill="#dfe7ff">Docker tools</text>
+    </g>
+  </g>
+  <g transform="translate(999 88)" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">
+    <rect width="200" height="148" rx="18" fill="#101827" stroke="#34415f"/>
+    <text x="22" y="39" font-size="17" font-weight="800" fill="#f5f7fb">One window</text>
+    <text x="22" y="70" font-size="14" fill="#aeb8d2">Local models</text>
+    <text x="22" y="96" font-size="14" fill="#aeb8d2">Cloud providers</text>
+    <text x="22" y="122" font-size="14" fill="#aeb8d2">LAN model nodes</text>
+  </g>
+</svg>

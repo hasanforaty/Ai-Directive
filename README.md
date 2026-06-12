@@ -1,335 +1,426 @@
 <div align="center">
 
+<img src="docs/assets/readme-banner.svg" alt="AI Directive banner" width="100%" />
+
 # AI Directive
 
-**A local-first hub for many AI models — local, remote LAN nodes, and cloud/provider profiles — through one window.**
-
-Beyond plain chat: a council of models with a judge, multi-AI group chat, a typed
-workflow engine, and an autonomous agent that writes and runs code in a Docker sandbox.
+**A local-first AI hub for chat, councils, agents, workflows, knowledge, memory, and provider routing.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB.svg)
 ![React](https://img.shields.io/badge/react-19-61DAFB.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688.svg)
+![SQLite](https://img.shields.io/badge/storage-SQLite-003B57.svg)
+![Local first](https://img.shields.io/badge/design-local--first-36e6a2.svg)
 
 </div>
 
----
+AI Directive is a desktop-style web app for running many AI workflows from one
+local machine. It talks to local Ollama models, cloud providers through LiteLLM,
+custom OpenAI-compatible provider profiles, and trusted AI Directive nodes on
+your LAN.
 
-## What it does
+It is not only a chat UI. The app includes a model council, multi-model group
+rooms, side-by-side comparison, local Knowledge/RAG, inspectable long-term
+Memory, a typed workflow engine, and an autonomous agent that can use tools and
+run code in a Docker sandbox.
 
-| Feature | What you get |
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [What you can do](#what-you-can-do)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Using models](#using-models)
+- [CLI](#cli)
+- [Safety model](#safety-model)
+- [Testing](#testing)
+- [Documentation map](#documentation-map)
+- [Roadmap status](#roadmap-status)
+- [Contributing](#contributing)
+
+## Why this exists
+
+Most AI apps make you choose between local control and product features. AI
+Directive aims to keep the control local while still giving you higher-level
+interaction patterns:
+
+- **One model window** for local, cloud, custom gateway, and remote-node models.
+- **Explicit orchestration** instead of hidden agent magic.
+- **Inspectable context**: Knowledge, Memory, web sources, usage, and tool calls
+  are visible in the UI.
+- **Local-first state**: SQLite for app state, Markdown files for Memory, and
+  local folders for imported/downloaded models.
+- **Safe extension seams**: patterns are plugins, tools are registered once, and
+  model-produced JSON goes through schema validation and retry.
+
+## What you can do
+
+| Area | What it does |
 |---|---|
-| **Chat** | Stream a reply from any one model — local or cloud — in a single window. |
-| **Council / Judge** | Fan a question out to N models in parallel; a judge model synthesizes the best answer. |
-| **Group chat** | Several AIs take turns in one thread, each responding to you *and* to each other. |
-| **Compare** | Run the same prompt against selected models side by side with route, source, usage, and export details. |
-| **Knowledge + Web** | Ingest pasted text, files, URLs, PDFs/DOCX/XLSX into local RAG, tag Knowledge for scoped retrieval, use SearXNG search or exact URL web-fetch grounding, and keep source chips on answers. |
-| **Memory** | Keep inspectable Second Mind notes as local Markdown files, search/edit/forget them, review proposed memories, and opt chat/agent/CLI runs into explicit recall. |
-| **Workflows** | Chain typed steps (`ai`, `code`, `tool`, `council`, `loop`, `map`) into a validated pipeline. Build one by hand or let the planner draft typed input/output contracts. Schedule it with a friendly builder. |
-| **Agent** | A reason → act → observe loop that picks tools one at a time, can use SKILL.md packs, delegate to sub-agents by role, and writes/runs code in a cancellable sandbox — with an optional human approval gate. |
-| **Model manager** | Browse a curated catalog, search Ollama's library and Hugging Face GGUFs, pull/import/download with hardening, load/unload models, and manage cloud/custom provider routes. |
-| **Settings + Dev** | Manage encrypted provider keys, provider-profile JSON, remote nodes, agent roles/skills, MCP servers, response profile, service health, and live provider smoke checks. |
-| **CLI (`aidir`)** | Terminal chat and **safe** code edits (diff preview + git checkpoint) backed by your local models or a council. |
-
-The core design choice: **a "pattern" is a plugin** (`backend/app/patterns/`). Each
-interaction concept is one file implementing the same `Pattern` interface — adding the
-next idea is a new file, not a rewrite. The reliability spine is
-`structured.complete_json` (schema-constrain → validate → retry), reused everywhere a
-model must return well-formed data: workflow steps, agent tool selection, team verdicts.
+| **Chat** | Stream a reply from one selected model. Supports local/cloud/remote models, file/image attachments, web/Knowledge/Memory grounding, usage chips, queued messages, and context compacting. |
+| **Council** | Send a prompt to multiple member models, then have a judge synthesize one final answer. Debate mode adds a critique round before judging. |
+| **Group** | Put several models in one room. Same-round replies run in parallel; the next user turn includes the room transcript. |
+| **Compare** | Run the same prompt against selected models side by side with sources, usage, and Markdown export. |
+| **Research** | Create a Co-STORM-style research scaffold from a question and optional source notes. |
+| **Knowledge** | Ingest pasted text, files, URLs, PDF, DOCX, and XLSX into local RAG. Tag documents and scope retrieval by tag. |
+| **Memory** | Store long-lived notes as local Markdown, search/edit/forget them, review memory proposals, and opt chat/agent/CLI into explicit recall. |
+| **Workflows** | Build typed pipelines with `ai`, `code`, `tool`, `council`, `map`, and `loop` steps. The planner prefers input/output schemas for every generated step. |
+| **Agent** | Run a reason -> act -> observe loop with selected tools, optional approval, delegated roles, SKILL.md packs, and sandboxed code execution. |
+| **Models** | Pull Ollama models, import local GGUFs, discover Hugging Face GGUFs, manage resident memory, activate cloud/free/paid models, and install custom provider profiles. |
+| **Remote nodes** | Share models from another AI Directive instance over an authenticated LAN route. |
+| **MCP** | Install reviewed MCP servers disabled by default, enable them explicitly, and use their tools from agents/workflows. |
+| **Dev** | Check backend/Ollama/SearXNG/SQLite/sandbox/MCP/remote/cloud health and run provider smoke tests. |
+| **CLI** | Use `aidir` for terminal chat, council/debate modes, safe code edits, memory, and project context. |
 
 ## Architecture
 
-```
-Browser (React 19 + Vite, Tailwind + shadcn/ui)
-        │  /api  +  SSE  (Vite proxy in dev)
-        ▼
-FastAPI backend
-        ├── patterns/        single · council · group · agent · team   (plugins)
-        ├── workflow.py      typed step pipeline + APScheduler
-        ├── tools.py         one builtin/MCP tool registry shared by agent + workflows
-        ├── sandbox.py       cancellable Docker isolation (no network, ro-rootfs, cpu/mem/pid caps)
-        ├── structured.py    complete_json — the reliability core
-        ├── grounding.py     Docs/Web context for Chat/Council/Group
-        ├── rag.py           local Knowledge ingestion + retrieval
-        ├── memory.py        file-backed Second Mind notes + recall review queue
-        ├── context.py       per-model history budgeting + memory controls
-        ├── registry.py      local/cloud/custom/remote model id → route
-        ├── provider_profiles.py  provider JSON import
-        ├── remote_nodes.py  authenticated remote model nodes
-        └── diagnostics.py   first-run/dev health checks
-        │
-        ▼
-LiteLLM gateway  ──►  Ollama local/cloud + OpenAI / Anthropic / Gemini + OpenRouter / custom profiles
-        │
-        ├── Remote AI Directive nodes
-        ├── SearXNG / web fetch
-        └── MCP stdio servers
-        ▼
-SQLite (conversations, messages, workflows, runs, agent sessions, Knowledge, memory index, settings)
-```
+<img src="docs/assets/architecture.svg" alt="AI Directive architecture diagram" width="100%" />
 
-## Requirements
+The backend is intentionally explicit async Python rather than a heavy agent
+framework. Important seams:
 
-- Python 3.11+ with [uv](https://docs.astral.sh/uv/)
-- Node 20+
-- (Optional) [Ollama](https://ollama.com) for free local models
-- (Optional) Docker — used for bundled SearXNG web search and required for the
-  agent's build/run sandbox
-- (Optional) API keys for OpenAI / Anthropic / Gemini / OpenRouter or imported
-  OpenAI-compatible provider profiles
+- `backend/app/patterns/` contains interaction patterns such as single chat,
+  council, group, debate, self-refine, Self-MoA, team, and agent.
+- `backend/app/tools.py` is the one registry shared by agents and workflows.
+- `backend/app/structured.py` is the reliability core for JSON-shaped model
+  outputs: schema constrain -> validate -> retry.
+- `backend/app/registry.py` maps model ids to local, cloud, custom provider, or
+  remote-node routes.
+- `backend/app/context.py` and `backend/app/prompt_budget.py` decide how much
+  context fits before a model call.
+- `backend/app/rag.py`, `memory.py`, `grounding.py`, and `web.py` build explicit
+  cited context blocks for chat/council/group/agent/CLI paths.
+
+<img src="docs/assets/patterns.svg" alt="AI Directive interaction pattern diagram" width="100%" />
+
+## Tech stack
+
+| Layer | Stack |
+|---|---|
+| Frontend | React 19, Vite, TypeScript, Tailwind v4, shadcn/ui primitives, lucide icons |
+| Backend | FastAPI, LiteLLM, Ollama APIs, async Python |
+| Storage | SQLite, local Markdown memory notes, local model folders |
+| CLI | Typer, Rich, prompt-toolkit/questionary |
+| Sandbox | Docker container per code run, no network, read-only root filesystem, resource limits |
+| Optional services | SearXNG for local web search, Langfuse for tracing, MCP stdio servers |
 
 ## Quick start
 
-### Option A — Docker (one command, all services)
+### Option A: Docker Compose
+
+Use this when you want the app, Ollama, and SearXNG web search started together.
 
 ```bash
-docker compose up            # then open http://localhost:8080
+git clone https://github.com/<your-org-or-user>/ai-directive.git
+cd ai-directive
+docker compose up
 ```
 
-Starts the app, Ollama, and bundled SearXNG web search. Override
-`AIDIR_SEARXNG_URL` only if you want a different self-hosted search instance.
+Open [http://localhost:8080](http://localhost:8080).
 
-- Cloud keys (optional): create a `.env` next to `docker-compose.yml` with
-  `OPENAI_API_KEY=…`, `ANTHROPIC_API_KEY=…`, `GEMINI_API_KEY=…`.
-- **NVIDIA GPU:** add the CUDA override:
-  ```bash
-  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
-  ```
-- **macOS speed note:** containerized Ollama is CPU-only on macOS (no Metal). For
-  full speed, run Ollama natively and point the app at it — put
-  `OLLAMA_HOST=http://host.docker.internal:11434` in `.env` and start just the app:
-  `docker compose up app`.
+Compose starts:
 
-### Option B — local no-Docker launcher
+- `app` - FastAPI serving the API and built React UI.
+- `ollama` - local model runtime, persisted in `./models`.
+- `searxng` - local web search, published at [http://localhost:8888](http://localhost:8888).
+
+GPU override:
 
 ```bash
-python3 scripts/launch.py          # installs missing app deps, starts servers, opens http://localhost:5173
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
 ```
 
-On macOS you can also double-click `AI Directive.command`. The launcher does not
-require Docker: it starts native Ollama if the `ollama` command is installed,
-starts FastAPI + Vite, and opens the browser. Web search is disabled by default
-in this no-Docker path unless `AIDIR_SEARXNG_URL` is already set; pass
-`--with-search` to start the bundled SearXNG service via Docker Compose.
-
-### Option C — local dev (hot reload)
+macOS note: containerized Ollama is CPU-only on macOS. For Metal acceleration,
+run Ollama natively and put this in `.env`:
 
 ```bash
-# 1. deps — one shot (backend + CLI + frontend, all from lockfiles)
+OLLAMA_HOST=http://host.docker.internal:11434
+```
+
+Then run:
+
+```bash
+docker compose up app
+```
+
+### Option B: no-Docker desktop-style launcher
+
+Use this for local development or first-run testing without Docker.
+
+```bash
+git clone https://github.com/<your-org-or-user>/ai-directive.git
+cd ai-directive
+python3 scripts/launch.py
+```
+
+The launcher installs missing backend/frontend dependencies, starts native
+Ollama if the `ollama` command exists, starts FastAPI and Vite, then opens
+[http://localhost:5173](http://localhost:5173).
+
+Web search is disabled in this path unless `AIDIR_SEARXNG_URL` is set. To start
+the bundled SearXNG service through Docker Compose:
+
+```bash
+python3 scripts/launch.py --with-search
+```
+
+On macOS you can also double-click `AI Directive.command`.
+
+### Option C: local dev with hot reload
+
+```bash
+git clone https://github.com/<your-org-or-user>/ai-directive.git
+cd ai-directive
 ./scripts/setup.sh
-#   …or manually:
-#   cd backend && uv sync && cd ..
-#   cd frontend && npm install && cd ..
-
-# 2. config (optional — app runs without it, just with fewer models)
-cp backend/.env.example backend/.env   # then add cloud keys / Ollama host
-
-# 3. run both servers
-./dev.sh                                # SearXNG if Docker is available, backend :8000 + frontend :5173
+cp backend/.env.example backend/.env
+./dev.sh
 ```
 
-Dependencies are lockfile-managed, so there's nothing to install by hand. For
-updating deps and optional services, see [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
+Open [http://localhost:5173](http://localhost:5173).
 
-Or run them separately:
+`./dev.sh` starts:
+
+- backend at [http://localhost:8000](http://localhost:8000)
+- frontend at [http://localhost:5173](http://localhost:5173)
+- SearXNG at [http://localhost:8888](http://localhost:8888) when Docker is
+  available and no custom `AIDIR_SEARXNG_URL` is configured
+
+Run services manually:
 
 ```bash
-docker compose up -d searxng            # optional, enables Web grounding at http://localhost:8888
+# optional search service
+docker compose up -d searxng
 export AIDIR_SEARXNG_URL=http://localhost:8888
-cd backend  && uv run uvicorn app.main:app --port 8000 --reload
-cd frontend && npm run dev
+
+# backend
+cd backend
+uv run uvicorn app.main:app --port 8000 --reload
+
+# frontend, in another shell
+cd frontend
+npm run dev
 ```
 
-## Using local models (free)
+## Configuration
 
-Install Ollama, then pull a model that fits your hardware:
+Copy the backend example file for local development:
 
 ```bash
-ollama pull llama3.1:8b      # good on an 8GB-VRAM GPU like an RTX 4060
+cp backend/.env.example backend/.env
 ```
 
-To use a remote GPU box from another machine: run Ollama on the box, then in the
-app's **Settings** set the Ollama host to `http://<box-ip>:11434`. The local model
-list refreshes automatically when the daemon is reachable.
+Common settings:
 
-### Tuning Ollama's memory use (native daemon)
+| Variable | Purpose |
+|---|---|
+| `OLLAMA_HOST` | Ollama API base URL. Defaults to local/compose values depending on run mode. |
+| `OPENAI_API_KEY` | Optional OpenAI key. |
+| `ANTHROPIC_API_KEY` | Optional Anthropic key. |
+| `GEMINI_API_KEY` | Optional Gemini key. |
+| `OPENROUTER_API_KEY` | Optional OpenRouter key. Free models can be activated separately from paid routes. |
+| `AIDIR_SEARXNG_URL` | Optional SearXNG base URL for web search. |
+| `AIDIR_WEB_ENABLED=0` | Disable web search probing in no-Docker or offline setups. |
+| `AIDIR_NODE_TOKEN` | Optional fixed token for serving this instance as a remote model node. |
+| `AIDIR_ANTHROPIC_COMPAT_TOKEN` | Token for the local Anthropic-compatible `/v1/messages` adapter. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | Optional tracing. |
 
-Set these on the **Ollama process** (not this app's backend) where you start
-`ollama serve` — they let bigger models / longer context fit in tight VRAM/RAM:
+Provider keys can also be stored from **Settings -> Models & keys**. The app
+uses encrypted local storage when possible and never echoes saved keys back.
 
-- `OLLAMA_FLASH_ATTENTION=1` — cuts KV-cache memory 30–50%, faster, no quality loss.
-- `OLLAMA_KV_CACHE_TYPE=q8_0` — ~halves context memory at a tiny precision cost
-  (requires flash attention).
+Custom providers are installed from JSON profile files in **Settings -> Models &
+keys**. They let you add OpenAI-compatible gateways without changing Python code.
+The provider profile defines ids, labels, base URL, auth, model rows, free/paid
+status, and route tags.
+
+## Using models
+
+### Local Ollama models
+
+Install [Ollama](https://ollama.com), then pull a model:
+
+```bash
+ollama pull llama3.1:8b
+```
+
+In the app, go to **Models** and refresh. You can also point Settings to another
+Ollama host:
+
+```text
+http://<gpu-box-ip>:11434
+```
+
+Useful Ollama runtime settings:
 
 ```bash
 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve
 ```
 
-The bundled Docker `ollama` service already sets both (see `docker-compose.yml`).
+`docker-compose.yml` already sets these for the bundled Ollama service.
 
-### Where downloaded models live (movable folder)
+### Cloud and gateway models
 
-- **Docker:** models live in the project's `./models/` folder (bind-mounted into
-  Ollama) — a plain folder you can copy, move, or back up.
-- **Native:** point Ollama at any folder with `OLLAMA_MODELS=/path/to/folder`.
+Supported built-in cloud routes include OpenAI, Anthropic, Gemini, Ollama Cloud,
+and OpenRouter. Imported provider profiles add more OpenAI-compatible routes.
 
-Ollama stores models as content-addressed blobs (manifests + sha256 layers), so
-back up the **whole folder**, not one file per model.
+Cloud models are shown in **Models -> Cloud** and can be activated/deactivated.
+Paid/default-off routes require explicit activation so they do not silently show
+up in pickers.
 
-### Importing a model file
+### Remote AI Directive nodes
 
-Got a `.gguf` already? In **Models → + Add models → Import a model file**, give it a
-name and a path:
+Remote nodes let another AI Directive instance expose its local chat models over
+your LAN with a bearer token.
 
-- **Docker:** drop the file in `./imports/` and use the path `/imports/yourmodel.gguf`.
-- **Native:** use the absolute path on the machine running the backend.
+High-level flow:
+
+1. On the machine serving models, open **Settings -> Remote nodes**.
+2. Use **Share this computer** to see LAN URLs and generate/copy a serving token.
+3. On the controller machine, add a remote node with name, URL, token, timeout,
+   and request-size limit.
+4. Click **Check**. Remote models appear as `remote/<node>/<model>`.
+
+See [docs/REMOTE_NODES.md](docs/REMOTE_NODES.md) for protocol and hardening
+details.
 
 ## CLI
 
-The `aidir` CLI is a thin, stateless client over the same backend:
+The CLI talks to the same backend.
 
 ```bash
-cd cli && uv sync
-uv run aidir models                       # list models + availability
-uv run aidir ask "explain async in Python"
-uv run aidir ask "summarize" notes.md --council
-uv run aidir edit "add type hints" app.py # diff preview + git checkpoint, then confirm
+cd cli
+uv sync
+uv run aidir models
+uv run aidir ask "Explain async Python in two paragraphs."
+uv run aidir ask "Summarize this file" ../README.md
+uv run aidir edit "add type hints" path/to/file.py
 ```
 
-## API (selected)
+Interactive commands include pattern switches such as `/single`, `/solo`,
+`/refine`, `/council`, `/debate`, and `/group`, plus model/member pickers.
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/health` | liveness + Ollama reachability |
-| GET | `/api/models` | local + cloud models, with availability |
-| GET | `/api/patterns` | registered interaction patterns |
-| GET/POST | `/api/conversations` | list / create |
-| POST | `/api/chat` | **SSE** stream of a reply (persists both messages) |
-| GET/POST | `/api/workflows` | list / create workflows |
-| POST | `/api/workflows/{id}/run` | run a workflow in the background |
-| POST | `/api/agent/run` | start an agent session |
-| POST | `/api/agent/{id}/approve` | approve/reject a pending tool call |
+See [docs/cli.md](docs/cli.md).
 
-See [`docs/API.md`](docs/API.md) for the full surface, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-for the request/data flow and extension seams.
+## Safety model
 
-## Agent & sandbox safety
+AI Directive is local-first, but not trust-everything. Important boundaries:
 
-The **Agent** runs a single agent in a reason → act → observe loop; tool selection is
-schema-constrained, so small local models call tools reliably.
+- **Agent code execution is sandboxed**. Generated commands run in Docker with
+  no network, read-only root filesystem, CPU/memory/pid caps, and only the
+  workspace mounted writable.
+- **Tools are explicit**. Built-in and MCP tools use one registry, and mutating
+  tools are gated in workflows/agent approval paths.
+- **MCP servers install disabled**. Enabling a server is an explicit trust
+  decision because MCP starts host processes.
+- **Web fetch/search are guarded**. URL fetches reject private/reserved targets
+  and cap size/time.
+- **Keys are not exposed to sandboxes**. Provider secrets stay in env/keychain or
+  encrypted local storage.
+- **Grounded answers show sources**. RAG, memory, and web sources are visible as
+  chips/citations instead of hidden prompt stuffing.
+- **Context compacting is visible**. Chat tools expose memory mode, compact-now,
+  and compacting model selection.
 
-- **Read-only mode** (default): `read_file`, `list_dir`.
-- **Build/run workspace**: gives the agent a fresh sandboxed folder plus `write_file`
-  and `run_command`. Commands run in a throwaway Docker container with **no network**,
-  a read-only root filesystem, and CPU/memory/pid limits — only the workspace is
-  writable, and the backend's API keys are never visible inside it.
-- **Approve mode**: pause before every write/command and approve or reject it.
-- **Personas**: delegated/team roles are markdown files. Built-ins live in
-  `backend/app/agents/personas/`; put local role files in `AIDIR_AGENT_ROLES_DIR`
-  to add or override personas without editing Python. Settings also includes a
-  reviewed starter-role catalog you can install locally before editing.
+## Testing
 
-Cloud keys resolve as **env var → OS keychain → encrypted SQLite → none** and are
-never passed into the sandbox. Prefer the keychain/encrypted Settings flow over
-plaintext `.env`:
+Common checks:
 
 ```bash
-keyring set ai-directive OPENAI_API_KEY   # (or ANTHROPIC_API_KEY / GEMINI_API_KEY)
+# backend
+cd backend
+uv run --group dev pytest
+
+# frontend typecheck + production build
+cd frontend
+npm run build
+
+# CLI
+cd cli
+uv run pytest
 ```
 
-## Observability (optional)
-
-Trace every model call — tokens, latency, cost — across chat, council, group,
-workflows, and the agent with [Langfuse](https://langfuse.com). It's **off by
-default** (local-first stays zero-config) and **non-fatal** (if Langfuse is
-unreachable, your chat still works). Turn it on by providing both keys:
+Focused checks used often during development:
 
 ```bash
-# in backend/.env (or the OS keychain: keyring set ai-directive LANGFUSE_PUBLIC_KEY)
-LANGFUSE_PUBLIC_KEY=pk-lf-...
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_HOST=http://localhost:3000     # self-hosted; or https://cloud.langfuse.com
+cd backend
+uv run --group dev pytest tests/test_research_patterns.py tests/test_evals.py tests/test_api_docs.py
+uv run python -c "import app.main"
 ```
 
-Self-host Langfuse with its own Docker Compose (see the
-[Langfuse self-hosting guide](https://langfuse.com/self-hosting)), then restart
-the backend — every `litellm` call is traced automatically via a single global
-callback (no per-feature wiring).
+The CI workflow runs backend tests, frontend build, and security/reporting gates.
 
-## Documentation
+## Documentation map
 
-The `docs/` tree documents every part of the codebase; each doc declares the files it
-covers and is kept in sync with the code. Start with
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Current phase planning lives in
-[`docs/ROADMAP.md`](docs/ROADMAP.md). Multi-computer model routing design and
-implementation notes live in [`docs/REMOTE_NODES.md`](docs/REMOTE_NODES.md).
-Open logical gaps from the latest audit live in
-[`docs/GAP_AUDIT.md`](docs/GAP_AUDIT.md).
+The `docs/` tree is part of the project contract. Each maintained doc declares
+which files it covers in an `AI-DOC` header.
 
-## Roadmap
+| Doc | Use it for |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Request/data flow and extension seams |
+| [docs/API.md](docs/API.md) | HTTP/SSE endpoint contract |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | SQLite schema and persisted state |
+| [docs/frontend.md](docs/frontend.md) | React app shape, components, API client |
+| [docs/backend/core.md](docs/backend/core.md) | FastAPI core modules, model registry, context, RAG, memory, provider routing |
+| [docs/backend/patterns.md](docs/backend/patterns.md) | Pattern interface and interaction modes |
+| [docs/backend/agent.md](docs/backend/agent.md) | Agent loop, tools, sandbox, roles, skills |
+| [docs/backend/workflow.md](docs/backend/workflow.md) | Workflow engine and scheduler |
+| [docs/backend/evals.md](docs/backend/evals.md) | Verifiable eval harness and cost reports |
+| [docs/REMOTE_NODES.md](docs/REMOTE_NODES.md) | Multi-computer model routing |
+| [docs/SECOND_MIND.md](docs/SECOND_MIND.md) | Memory design and safety rules |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Current project plan and completed phases |
+| [docs/MAINTENANCE.md](docs/MAINTENANCE.md) | Dependency and operational notes |
 
-- [x] Model hub + unified streaming chat
-- [x] Council / judge
-- [x] Multi-AI group chat
-- [x] Typed workflow engine + scheduler + AI planner
-- [x] Agent: ReAct loop, Docker sandbox, role delegation, team pipeline
-- [x] UI redesign onto Tailwind + shadcn/ui
-- [x] Observability via opt-in Langfuse tracing
-- [x] MCP tool integration: stdio discovery, Settings UI, catalog, and tool pickers
-- [x] Web search + retrieval-augmented chat: SearXNG/web fetch, local RAG, Knowledge page, sources
-- [x] CI + security gate: tests/build on PRs, gitleaks + pip-audit blocking, Semgrep/Trivy report-only
-- [x] Evaluation harness for single vs council/group/team quality and cost
-- [x] Evaluation harness expansion: negative controls and stable reports
-- [x] File-backed agent roles + skills with reviewed starter roles and Settings management
-- [x] Curated skills catalog and install flow
-- [x] GitHub role/skill import review pipeline
-- [x] OpenRouter provider support with free-model discovery and paid-model opt-in
-- [x] Custom provider profiles with AgentRouter supplied as JSON, namespaced gateway routes, and paid-model opt-in
-- [x] Provider route filters and badges for local/direct/gateway/remote model choices
-- [x] Chat usage telemetry: provider exact tokens when available, estimates as fallback, conversation totals
-- [x] Remote AI Directive nodes: authenticated multi-computer model routing
-- [x] Remote Nodes V2 hardening: timeouts, request limits, latency checks, safe audit events
-- [x] Workflow generated-code safety: AI-planned Python runs in sandbox or needs explicit host-run approval
-- [x] MCP catalog trust gate: recommended servers install disabled and require explicit trust before host execution
-- [x] MCP `npx` cache isolation: catalog Node servers use an app-owned npm cache
-- [x] Chat queued steering: multiple editable queued messages send FIFO while a response streams
-- [x] Direct GGUF download hardening: public-URL guard, redirect checks, timeout, and size cap
-- [x] Agent data-file setup hardening: invalid attachments cannot leave stuck running sessions
-- [x] Dev status + live provider smoke checks with classified provider failures
-- [x] Workflow mutating-tool trust gate for manual and scheduled runs
-- [x] Web-grounding failure semantics: no silent ungrounded answer when web retrieval was requested
-- [x] Web Fetch chat tool: exact public URLs can be fetched into Chat/Council/Group/Compare turns
-- [x] Mobile UI polish for composer controls and the Models memory summary
-- [x] Workflow planner typed step contracts: AI plans prefer input/output schemas and preserve them through review
-- [x] Run cancellation hardening: workflow code and sandboxed commands terminate child processes/containers
-- [x] RAG phase 2: tagged Knowledge scopes for chat/council/group/agent retrieval
-- [x] RAG quality pass: hybrid vector + lexical retrieval
-- [x] Stabilization report intake: classify external tester/debugger reports and turn validated issues into fix phases
-- [x] Second Mind memory design: app/user memory, project memory, CLI behavior, safety rules, and inspectable controls
-- [x] Second Mind memory backend MVP: file-backed stores, APIs, search, tags, and project isolation foundation
-- [x] Second Mind memory recall: Chat/Council/Group/Agent/CLI integration with visible source chips
-- [x] Second Mind memory inspector and CLI commands
-- [x] Second Mind memory reviewed proposal queue plus first eval/safety hardening
-- [x] Anthropic-compatible local `/v1/messages` endpoint for external clients
-- [x] Prompt budget + context compacting: final budget pass for history, RAG, memory, web, files, CLI project context, paid-route preflight, compacting-model selection, and manual compact-now controls
-- [x] RAG quality follow-up: diversity reranking, source/citation labels, and cleaner grounded source prompts
-- [x] Compare N models side-by-side
-- [x] No-Docker / desktop-style first-run launcher
-- [ ] Research-backed orchestration patterns: Solo Performance Prompting, Self-Refine, Debate, Chain-of-Agents, and Co-STORM scaffold
-- [ ] Faster local inference (true speculative decoding is parked until Ollama supports our GGUF path)
+If you change a covered file, update its matching doc in the same change.
+
+## Roadmap status
+
+Implemented:
+
+- Local/cloud/remote model registry and pickers
+- Chat, Council, Debate, Group, Compare, Research, Workflows, Agent
+- Knowledge/RAG with tags, hybrid retrieval, citations, PDF/DOCX/XLSX ingestion
+- Second Mind memory with local Markdown notes, proposals, recall, and CLI hooks
+- OpenRouter and custom provider profiles
+- Remote AI Directive nodes
+- MCP server management and trust gate
+- Prompt budget and context compacting
+- Anthropic-compatible local `/v1/messages`
+- Eval harness with negative controls and cost-per-correct reporting
+- CI/security gates and provider smoke checks
+
+Active/open themes:
+
+- Group UI redesign so group rooms feel like multi-participant rooms, not judged
+  council panels.
+- More real-usecase QA and issue classification after each larger feature batch.
+- Evidence-based promotion of research modes such as Self-MoA into the main UI.
+- Faster local inference experiments when Ollama exposes the required paths.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the detailed plan.
 
 ## Contributing
 
-Issues and PRs welcome. Before changing backend behavior, run the tests:
+Issues and PRs are welcome.
+
+Before opening a PR:
+
+1. Run the relevant tests/builds.
+2. Update docs for files covered by an `AI-DOC` header.
+3. Keep changes scoped. Patterns go in `backend/app/patterns/`; shared tools go
+   in `backend/app/tools.py`; frontend API calls go through `frontend/src/api.ts`.
+4. Do not commit secrets, model weights, local databases, or generated runtime
+   state.
+
+Useful local commands:
 
 ```bash
-cd backend && uv run pytest
-cd frontend && npm run build      # typecheck + build
+git status --short
+cd backend && uv run --group dev pytest
+cd frontend && npm run build
+cd cli && uv run pytest
 ```
-
-If you change a file covered by a doc in `docs/`, update that doc in the same change.
 
 ## License
 
-[Apache License 2.0](LICENSE) © contributors. See [`NOTICE`](NOTICE).
+[Apache License 2.0](LICENSE) © contributors. See [NOTICE](NOTICE).
