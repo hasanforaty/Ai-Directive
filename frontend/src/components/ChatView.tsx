@@ -13,6 +13,7 @@ import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
 import { CitationSourcesProvider } from './Markdown'
+import appBanner from '../assets/app-banner.svg'
 
 interface Props {
   conversation: Conversation | null
@@ -451,7 +452,12 @@ export function ChatView({
         className="flex flex-1 flex-col gap-6 overflow-y-auto p-6 max-lg:p-4"
       >
         {messages.length === 0 && (
-          <div className="m-auto max-w-md text-center text-muted-foreground">
+          <div className="m-auto w-full max-w-3xl text-center text-muted-foreground">
+            <img
+              src={appBanner}
+              alt="AI Directive"
+              className="mx-auto mb-6 w-full max-w-2xl rounded-2xl border border-border shadow-2xl shadow-black/25"
+            />
             <h1 className="mb-2 text-2xl font-semibold text-foreground">Start a conversation</h1>
             <p className="text-sm leading-relaxed">
               Pick a model above and ask anything. Local and cloud models share this one window.
