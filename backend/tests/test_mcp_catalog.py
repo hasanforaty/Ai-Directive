@@ -43,6 +43,19 @@ def test_to_config_can_write_disabled_server():
     assert cfg["enabled"] is False
 
 
+def test_markitdown_catalog_entry_is_trust_gated_and_read_only_tool():
+    entry = mcp_catalog.get("markitdown")
+    assert entry is not None
+    cfg = mcp_catalog.to_config(entry, enabled=False)
+    assert cfg == {
+        "command": "uvx",
+        "args": ["markitdown-mcp"],
+        "_aidir_catalog_review": {"key": "markitdown", "reviewed": True},
+        "enabled": False,
+    }
+    assert mcp_client._mcp_tool_mutates("markitdown", SimpleNamespace(name="convert_to_markdown", annotations=None)) is False
+
+
 def test_add_then_remove_server_roundtrip(tmp_path, monkeypatch):
     cfg_path = tmp_path / "mcp_servers.json"
     monkeypatch.setenv("AIDIR_MCP_CONFIG", str(cfg_path))
