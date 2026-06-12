@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" role="img" aria-labelledby="title desc">
+  <title id="title">AI Directive</title>
+  <desc id="desc">AI Directive brand banner.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#090b12"/>
+      <stop offset="0.58" stop-color="#111624"/>
+      <stop offset="1" stop-color="#151127"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" x2="1">
+      <stop offset="0" stop-color="#65d6ff"/>
+      <stop offset="0.52" stop-color="#7c6cff"/>
+      <stop offset="1" stop-color="#36e6a2"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="900" height="260" rx="24" fill="url(#bg)"/>
+  <path d="M62 194 C188 96 292 80 402 146 S630 213 840 84" fill="none" stroke="#2d3754" stroke-width="2"/>
+  <path d="M66 204 C205 108 292 98 394 158 S628 228 844 98" fill="none" stroke="url(#accent)" stroke-width="3" opacity="0.78"/>
+  <g opacity="0.14">
+    <circle cx="740" cy="52" r="132" fill="#7c6cff"/>
+    <circle cx="162" cy="238" r="128" fill="#36e6a2"/>
+  </g>
+  <g transform="translate(72 64)">
+    <rect width="94" height="94" rx="22" fill="#151c2e" stroke="#33405f"/>
+    <path d="M47 17 L57 38 L80 42 L63 58 L67 81 L47 69 L27 81 L31 58 L14 42 L37 38 Z" fill="none" stroke="url(#accent)" stroke-width="6" stroke-linejoin="round" filter="url(#glow)"/>
+  </g>
+  <text x="194" y="101" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="43" font-weight="800" fill="#f5f7fb">AI Directive</text>
+  <text x="196" y="137" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="500" fill="#b7c0d8">Local-first model hub and orchestration workspace.</text>
+  <g font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+    <g transform="translate(198 170)">
+      <rect width="82" height="30" rx="15" fill="#182133" stroke="#35425f"/>
+      <text x="17" y="20" fill="#dfe7ff">Chat</text>
+    </g>
+    <g transform="translate(292 170)">
+      <rect width="96" height="30" rx="15" fill="#182133" stroke="#35425f"/>
+      <text x="16" y="20" fill="#dfe7ff">Council</text>
+    </g>
+    <g transform="translate(400 170)">
+      <rect width="96" height="30" rx="15" fill="#182133" stroke="#35425f"/>
+      <text x="17" y="20" fill="#dfe7ff">Agent</text>
+    </g>
+    <g transform="translate(508 170)">
+      <rect width="112" height="30" rx="15" fill="#182133" stroke="#35425f"/>
+      <text x="17" y="20" fill="#dfe7ff">Workflows</text>
+    </g>
+    <g transform="translate(632 170)">
+      <rect width="116" height="30" rx="15" fill="#182133" stroke="#35425f"/>
+      <text x="17" y="20" fill="#dfe7ff">Knowledge</text>
+    </g>
+  </g>
+</svg>
