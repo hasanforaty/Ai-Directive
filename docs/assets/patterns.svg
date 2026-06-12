@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="title desc">
+  <title id="title">AI Directive interaction patterns</title>
+  <desc id="desc">Diagram of AI Directive interaction patterns including single chat, council, group room, workflow, agent, research, and compare.</desc>
+  <defs>
+    <linearGradient id="accent" x1="0" x2="1">
+      <stop offset="0" stop-color="#65d6ff"/>
+      <stop offset="0.52" stop-color="#7c6cff"/>
+      <stop offset="1" stop-color="#36e6a2"/>
+    </linearGradient>
+    <style>
+      .bg{fill:#080b12}.hub{fill:#121a2a;stroke:url(#accent);stroke-width:2.5}.node{fill:#111827;stroke:#33405c;stroke-width:1.5}.title{fill:#f5f7fb;font:bold 24px Inter,ui-sans-serif,system-ui}.label{fill:#e7edff;font:800 17px Inter,ui-sans-serif,system-ui}.small{fill:#aeb8d2;font:14px Inter,ui-sans-serif,system-ui}.line{stroke:#52617d;stroke-width:2;fill:none}.hot{stroke:url(#accent);stroke-width:3;fill:none}
+    </style>
+  </defs>
+  <rect class="bg" width="1280" height="520" rx="24"/>
+  <text x="54" y="58" class="title">Interaction patterns</text>
+  <text x="54" y="86" class="small">Different ways to route one user request without changing the app shell.</text>
+  <circle cx="640" cy="268" r="86" class="hub"/>
+  <text x="589" y="260" class="label">Pattern</text>
+  <text x="590" y="286" class="small">same stream contract</text>
+
+  <g transform="translate(74 138)">
+    <rect width="210" height="90" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Single chat</text>
+    <text x="24" y="62" class="small">one model, streamed</text>
+  </g>
+  <g transform="translate(74 300)">
+    <rect width="210" height="90" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Compare</text>
+    <text x="24" y="62" class="small">N models side by side</text>
+  </g>
+  <g transform="translate(374 88)">
+    <rect width="220" height="92" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Council / Debate</text>
+    <text x="24" y="62" class="small">members + judge</text>
+  </g>
+  <g transform="translate(374 358)">
+    <rect width="220" height="92" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Group room</text>
+    <text x="24" y="62" class="small">parallel participants</text>
+  </g>
+  <g transform="translate(686 88)">
+    <rect width="220" height="92" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Research modes</text>
+    <text x="24" y="62" class="small">solo, refine, Self-MoA</text>
+  </g>
+  <g transform="translate(686 358)">
+    <rect width="220" height="92" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Workflows</text>
+    <text x="24" y="62" class="small">typed AI/code/tool steps</text>
+  </g>
+  <g transform="translate(996 138)">
+    <rect width="210" height="90" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Agent</text>
+    <text x="24" y="62" class="small">reason, act, observe</text>
+  </g>
+  <g transform="translate(996 300)">
+    <rect width="210" height="90" rx="16" class="node"/>
+    <text x="24" y="35" class="label">Co-STORM</text>
+    <text x="24" y="62" class="small">research scaffold</text>
+  </g>
+
+  <path d="M284 183 C388 190 456 232 554 257" class="line"/>
+  <path d="M284 345 C386 335 455 300 554 278" class="line"/>
+  <path d="M484 180 C516 214 542 234 566 248" class="hot"/>
+  <path d="M484 358 C520 322 542 302 566 288" class="line"/>
+  <path d="M796 180 C764 214 738 234 714 248" class="hot"/>
+  <path d="M796 358 C760 322 738 302 714 288" class="line"/>
+  <path d="M726 257 C824 232 892 190 996 183" class="line"/>
+  <path d="M726 278 C825 300 894 335 996 345" class="line"/>
+</svg>
