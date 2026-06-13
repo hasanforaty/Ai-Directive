@@ -110,6 +110,17 @@ def test_dev_status_shape(monkeypatch):
     monkeypatch.setattr(main.registry, "list_models", fake_models)
     monkeypatch.setattr(main.config, "provider_key_status", lambda: {"openrouter": {"present": True}})
     monkeypatch.setattr(main.provider_smoke, "recent_results", lambda: [])
+    monkeypatch.setattr(main.db, "list_mcp_tool_calls", lambda limit=50: [{
+        "id": 7,
+        "server": "markitdown",
+        "tool": "convert_to_markdown",
+        "mutates": False,
+        "status": "ok",
+        "error": None,
+        "input_summary": '{"uri": "file.pdf"}',
+        "output_summary": '{"text": "# File"}',
+        "created_at": 123.0,
+    }])
     monkeypatch.setattr(main, "_dev_service_status", fake_services)
 
     with TestClient(main.app) as client:
@@ -121,6 +132,8 @@ def test_dev_status_shape(monkeypatch):
     assert body["models"]["available_chat"] == 2
     assert body["models"]["by_provider"] == {"ollama": 1, "openrouter": 1}
     assert body["services"][0]["id"] == "backend"
+    assert body["mcp_tool_calls"][0]["server"] == "markitdown"
+    assert body["mcp_tool_calls"][0]["mutates"] is False
     assert {cmd["id"] for cmd in body["test_commands"]} >= {"backend", "frontend", "cli"}
 
 

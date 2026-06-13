@@ -468,6 +468,11 @@ agentic tooling/Knowledge hardening plan. Phase 3 is explicitly an opt-in
 Goal: make every tool call visible enough that users can trust agentic behavior
 before normal chat gains tool-calling.
 
+Status: first Dev visibility slice implemented. `/api/dev/status` includes the
+latest MCP audit rows and Dev shows redacted input/output/error summaries with
+server/tool/status and mutating/read-only labels. Follow-up remains to attach
+tool-call cards directly to Agent/Workflow/agentic-chat runs.
+
 Scope:
 
 - Surface recent MCP audit rows and per-run tool-call summaries in a user-facing
