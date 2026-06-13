@@ -90,11 +90,12 @@ export const api = {
     }))
   },
 
-  async ragIngestFile(file: File, title?: string, tags?: string[]): Promise<RagIngestResult> {
+  async ragIngestFile(file: File, title?: string, tags?: string[], converter?: 'built-in' | 'markitdown'): Promise<RagIngestResult> {
     const body = new FormData()
     body.append('file', file)
     if (title?.trim()) body.append('title', title.trim())
     if (tags?.length) body.append('tags', tags.join(','))
+    if (converter) body.append('converter', converter)
     return json<RagIngestResult>(await fetch('/api/rag/files', { method: 'POST', body }))
   },
 

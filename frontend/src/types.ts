@@ -343,6 +343,8 @@ export interface RagIngestResult {
   chunks: number
   dims: number
   tags: string[]
+  converter?: 'built-in' | 'markitdown' | string
+  conversion_warning?: string
 }
 
 export interface ToolSpec {

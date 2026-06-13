@@ -94,6 +94,51 @@ def test_rag_file_upload_ingests_text_file_with_filename_title(monkeypatch):
     assert hits.json()["results"][0]["title"] == "project-notes"
 
 
+def test_rag_file_upload_can_prefer_markitdown_mcp(monkeypatch):
+    _fake_embedder(monkeypatch)
+
+    async def fake_markitdown(params, ctx):
+        assert params["uri"].startswith("file://")
+        return {"is_error": False, "text": "# Converted\n\nThe dog project uses cobalt green.", "structured": None}
+
+    main.tools.register(main.tools.Tool(
+        name=main.MARKITDOWN_TOOL_NAME,
+        description="fake markitdown",
+        input_schema={"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"]},
+        run=lambda _params, _ctx: {},
+        run_async=fake_markitdown,
+        mutates=False,
+    ))
+    try:
+        resp = TestClient(main.app).post(
+            "/api/rag/files",
+            data={"converter": "markitdown"},
+            files={"file": ("project-notes.pdf", b"%PDF fake", "application/pdf")},
+        )
+    finally:
+        main.tools.REGISTRY.pop(main.MARKITDOWN_TOOL_NAME, None)
+
+    assert resp.status_code == 200
+    assert resp.json()["converter"] == "markitdown"
+    hits = TestClient(main.app).post("/api/rag/search", json={"query": "dog", "k": 1})
+    assert hits.status_code == 200
+    assert hits.json()["results"][0]["title"] == "project-notes"
+
+
+def test_rag_file_upload_falls_back_when_markitdown_unavailable(monkeypatch):
+    _fake_embedder(monkeypatch)
+    main.tools.REGISTRY.pop(main.MARKITDOWN_TOOL_NAME, None)
+    resp = TestClient(main.app).post(
+        "/api/rag/files",
+        data={"converter": "markitdown"},
+        files={"file": ("fallback.txt", b"The cat fallback path works.", "text/plain")},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["converter"] == "built-in"
+    assert "MarkItDown MCP tool is not enabled" in resp.json()["conversion_warning"]
+
+
 def test_rag_file_upload_rejects_unsupported_binary(monkeypatch):
     _fake_embedder(monkeypatch)
     resp = TestClient(main.app).post(

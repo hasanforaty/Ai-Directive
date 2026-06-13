@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Backend core modules
@@ -80,9 +80,12 @@ Chat attachment uploads are size-capped; text-like files plus PDF/DOCX/XLSX are
 extracted into the current model turn, while images are passed as multimodal
 message parts. The Knowledge file-upload endpoint reuses the same local-file
 text extraction helper so persistent RAG ingestion and one-turn chat attachments
-behave consistently. Deleting a conversation removes its now-unreferenced
-attachment files, and startup removes old orphaned uploads after
-`CHAT_ATTACHMENT_RETENTION_DAYS`.
+behave consistently. Knowledge file upload can also prefer the enabled
+MarkItDown MCP converter for uploaded files; if the MCP tool is unavailable or
+fails, the endpoint falls back to the built-in extractor and returns conversion
+provenance/warning fields in the ingest response. Deleting a conversation
+removes its now-unreferenced attachment files, and startup removes old orphaned
+uploads after `CHAT_ATTACHMENT_RETENTION_DAYS`.
 Second Mind memory endpoints manage file-backed Markdown notes through
 `memory.py`. Chat, `/api/complete`, and agent runs can opt into explicit memory
 recall with `use_memory`; recalled note bodies are wrapped with
@@ -371,7 +374,9 @@ debugging can see which signal won. Scale path
 and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
 Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
 ingest reuses `web.fetch` (SSRF-safe), and file ingest accepts multipart uploads
-for text-like files, PDF, DOCX, and XLSX using the shared extraction helper.
+for text-like files, PDF, DOCX, and XLSX using the shared extraction helper or,
+when explicitly requested, the enabled MarkItDown MCP converter with built-in
+fallback.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
