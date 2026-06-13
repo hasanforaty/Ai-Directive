@@ -277,6 +277,18 @@ export interface ProviderSmokeResult {
   duration_ms: number
 }
 
+export interface McpToolCall {
+  id: number
+  server: string
+  tool: string
+  mutates: boolean
+  status: 'ok' | 'error' | string
+  error: string | null
+  input_summary: string | null
+  output_summary: string | null
+  created_at: number
+}
+
 export interface DevStatus {
   health: { ok: boolean; ollama_reachable: boolean }
   diagnostics: Diagnostics
@@ -295,6 +307,7 @@ export interface DevStatus {
     url?: string | null
     page?: string | null
   }[]
+  mcp_tool_calls: McpToolCall[]
   smoke_results: ProviderSmokeResult[]
   test_commands: { id: string; label: string; command: string }[]
 }

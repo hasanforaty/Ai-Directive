@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle2, ExternalLink, FlaskConical, Loader2, RefreshCw, Server } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle2, ExternalLink, FlaskConical, Loader2, RefreshCw, Server, Wrench } from 'lucide-react'
 import { api } from '../api'
-import type { DevStatus, Model, ProviderSmokeResult } from '../types'
+import type { DevStatus, McpToolCall, Model, ProviderSmokeResult } from '../types'
 import { cn } from '@/lib/utils'
 import { providerLabel } from '@/lib/modelDisplay'
 import { Badge } from '@/components/ui/badge'
@@ -31,6 +31,49 @@ function SmokeRow({ result }: { result: ProviderSmokeResult }) {
         <span className="text-xs text-muted-foreground">{result.duration_ms} ms</span>
       </div>
       <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">{result.message}</p>
+    </div>
+  )
+}
+
+function formatTime(ts: number) {
+  if (!ts) return 'unknown time'
+  return new Date(ts * 1000).toLocaleString()
+}
+
+function summaryPreview(value: string | null) {
+  if (!value) return 'none'
+  return value.length > 260 ? `${value.slice(0, 260)}…` : value
+}
+
+function McpToolCallRow({ call }: { call: McpToolCall }) {
+  const ok = call.status === 'ok'
+  return (
+    <div className="rounded-lg border border-border bg-secondary/20 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {ok ? <CheckCircle2 className="size-4 text-emerald-400" /> : <AlertTriangle className="size-4 text-red-400" />}
+        <span className="min-w-0 flex-1 truncate font-mono text-xs">
+          {call.server}/{call.tool}
+        </span>
+        <Badge variant="outline" className={tone(ok)}>{call.status}</Badge>
+        <Badge variant="secondary">{call.mutates ? 'mutating' : 'read-only'}</Badge>
+      </div>
+      <div className="mt-2 text-[11px] text-muted-foreground">{formatTime(call.created_at)}</div>
+      <div className="mt-2 grid gap-2 md:grid-cols-2">
+        <div>
+          <div className="mb-1 text-[11px] font-medium uppercase text-muted-foreground">Input</div>
+          <code className="block max-h-24 overflow-hidden rounded bg-background px-2 py-1 text-[11px] text-muted-foreground">
+            {summaryPreview(call.input_summary)}
+          </code>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] font-medium uppercase text-muted-foreground">
+            {call.error ? 'Error' : 'Output'}
+          </div>
+          <code className="block max-h-24 overflow-hidden rounded bg-background px-2 py-1 text-[11px] text-muted-foreground">
+            {summaryPreview(call.error || call.output_summary)}
+          </code>
+        </div>
+      </div>
     </div>
   )
 }
@@ -198,6 +241,18 @@ export function DevPage() {
           </div>
         </section>
       </div>
+
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <Wrench className="size-4 text-primary" />
+          <h2 className="text-sm font-semibold">Recent MCP tool calls</h2>
+        </div>
+        <div className={cn('grid gap-2', (status?.mcp_tool_calls.length ?? 0) > 1 && 'xl:grid-cols-2')}>
+          {(status?.mcp_tool_calls ?? []).length
+            ? status!.mcp_tool_calls.map((call) => <McpToolCallRow key={call.id} call={call} />)
+            : <p className="text-sm text-muted-foreground">No MCP tool calls recorded yet.</p>}
+        </div>
+      </section>
 
       <section className="mt-4 rounded-xl border border-border bg-card p-4">
         <h2 className="mb-3 text-sm font-semibold">Recent smoke results</h2>

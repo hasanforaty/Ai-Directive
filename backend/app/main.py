@@ -657,6 +657,7 @@ async def dev_status(request: Request) -> dict:
             "by_provider": by_provider,
         },
         "services": await _dev_service_status(diag, request),
+        "mcp_tool_calls": db.list_mcp_tool_calls(20),
         "smoke_results": provider_smoke.recent_results(),
         "test_commands": _test_commands(),
     }

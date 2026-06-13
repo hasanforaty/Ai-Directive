@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # HTTP / SSE API
@@ -18,7 +18,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 |---|---|---|
 | GET | `/api/health` | liveness + ollama reachability |
 | GET | `/api/diagnostics` | first-run readiness: `{ok, running_in_docker, ollama, cloud, checks[]}` — each check is `{id, level: ok\|warn\|error, title, detail, fix?, fix_action?}`; `fix_action` (e.g. `set_ollama_host` → `host.docker.internal`) is one-click-applicable |
-| GET | `/api/dev/status` | developer dashboard data: health, service checks (`backend`, `ollama`, `searxng`, `sqlite`, sandbox, MCP, remote nodes, cloud keys), diagnostics, provider key status, model counts by provider, recent provider-smoke results, and local test commands. SearXNG probes use the configured web timeout, report timeout class names instead of empty errors, and classify slow successful probes as `warn`/`slow`. Does not call live model providers |
+| GET | `/api/dev/status` | developer dashboard data: health, service checks (`backend`, `ollama`, `searxng`, `sqlite`, sandbox, MCP, remote nodes, cloud keys), diagnostics, provider key status, model counts by provider, recent MCP tool-call audit summaries, recent provider-smoke results, and local test commands. SearXNG probes use the configured web timeout, report timeout class names instead of empty errors, and classify slow successful probes as `warn`/`slow`. Does not call live model providers |
 | POST | `/api/dev/provider-smoke` | opt-in live completion smoke for one selected model: `{model_id, allow_paid:false, timeout_seconds:20}` → `{ok, category, message, duration_ms, provider, checked_at}`. Paid models require `allow_paid:true` |
 | GET | `/api/models` | local + cloud + reachable remote-node models, each `{id,label,provider,type,available,chat}` plus optional metadata (`free`, `paid`, `vision`, `tools`, `context_length`, `upstream_provider`, `route_tags`, `remote`, `node_slug`, `node_name`, `node_model_id`); `route_tags` are explicit chooser hints such as `local`, `direct`, `gateway`, `free`, `paid`, `tools`, `vision`, `high-context`, `private`; `chat:false` = embedding-only model, hidden from chat selectors & planner; deactivated/default-off cloud models excluded; remote ids are `remote/<node_slug>/<node_model_id>` |
 | GET | `/api/models/cloud` | every available cloud model (Ollama Cloud + OpenRouter + keyed providers OpenAI/Anthropic/Gemini + imported custom provider profiles such as `provider-profiles/agentrouter.json`), incl. deactivated/default-off, with `enabled`, `route_tags`, and optional provider metadata — for the Models page; empty without any cloud key |
