@@ -391,9 +391,12 @@ Implemented:
 
 Active/open themes:
 
-- Group UI redesign so group rooms feel like multi-participant rooms, not judged
-  council panels.
-- More real-usecase QA and issue classification after each larger feature batch.
+- MCP/tool-call visibility before expanding tool use into normal chat.
+- Optional MarkItDown-powered Knowledge ingestion for richer file conversion.
+- Opt-in agentic Chat from the existing Tools popover, with Direct Chat kept as
+  the default.
+- More MCP/security hardening as host-executed tools become more useful.
+- RAG quality and Memory follow-ups driven by evals and real-usecase QA.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
 - Faster local inference experiments when Ollama exposes the required paths.
 

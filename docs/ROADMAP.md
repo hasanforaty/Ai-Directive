@@ -3,7 +3,7 @@ covers: docs/ROADMAP.md, README.md roadmap section, cross-session planning
 directive: Keep this roadmap current when priorities, phase boundaries, or
            cross-AI ownership rules change. Update README's public roadmap when
            user-visible milestones move.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Roadmap And Work Order
@@ -148,6 +148,10 @@ Already merged:
   reviewed proposal apply/reject flow, spotlighted untrusted recall blocks, and
   regression tests for delete, redaction, tool registration, and injection
   hardening.
+- Microsoft MarkItDown is available as a reviewed, trust-gated MCP catalog
+  entry. It installs disabled, starts through `uvx markitdown-mcp` only after
+  the user enables it, and exposes `convert_to_markdown` as a read-only MCP tool
+  for agents/workflows. It is not yet wired into automatic Knowledge ingestion.
 
 The untracked report files currently expected in the main checkout are
 `DEBUG_ORCHESTRATOR_REPORT.md` and `STABILIZATION_REAL_USECASE_REPORT.md`,
@@ -451,8 +455,104 @@ Scope:
 ## Recommended Immediate Start
 
 Second Mind Phase 0-6, the Anthropic-compatible endpoint, Prompt Budget,
-RAG Quality Follow-Up, Security/MCP hardening, and orchestration P1 tools are
-complete. Chat/CLI Integration P2, Eval Gate P2, Co-STORM P2, and
-MoA/Self-MoA P2 are also complete. The next recommended sequence is the Context
-Compacting Tools UX follow-up, then promotion decisions based on eval results
-instead of adding more orchestration surfaces blindly.
+RAG Quality Follow-Up, Security/MCP hardening, orchestration P1 tools, Chat/CLI
+Integration P2, Eval Gate P2, Co-STORM P2, MoA/Self-MoA P2, and Context
+Compacting Tools UX are complete. The next agreed sequence is a six-phase
+agentic tooling/Knowledge hardening plan. Phase 3 is explicitly an opt-in
+**Chat Tools -> Tool calling** toggle, not a separate top-level page.
+
+## Next Six-Phase Plan: Agentic Tooling And Knowledge
+
+### Phase 1. MCP / Tool Trace Visibility
+
+Goal: make every tool call visible enough that users can trust agentic behavior
+before normal chat gains tool-calling.
+
+Scope:
+
+- Surface recent MCP audit rows and per-run tool-call summaries in a user-facing
+  place, starting with Agent/Workflow/Dev where tool execution already exists.
+- Show tool name, server/source, mutating/read-only badge, status, duration when
+  available, bounded/redacted input summary, bounded/redacted output/error
+  summary, and link back to the owning run when available.
+- Keep secret redaction and truncation in backend summaries; never expose raw
+  provider keys, bearer tokens, prompt bodies, or full large outputs.
+- Add regression coverage for redaction, truncation, and visible read-only vs
+  mutating labels.
+
+### Phase 2. MarkItDown -> Knowledge Integration
+
+Goal: make Microsoft MarkItDown useful for document ingestion without making it
+mandatory or silently starting host code.
+
+Scope:
+
+- Add an optional Knowledge conversion path that can call
+  `mcp__markitdown__convert_to_markdown` when the MarkItDown MCP server is
+  installed, enabled, healthy, and selected by the user/settings.
+- Use MarkItDown output as Markdown text for supported uploads/URLs, then feed
+  the existing chunk/embed/tag pipeline.
+- Preserve the current built-in PDF/DOCX/XLSX/text extractors as fallback.
+- Show ingestion provenance such as `converted_by: markitdown` or
+  `converted_by: built-in`.
+- Add mocked MCP conversion tests; do not require live MarkItDown in CI.
+
+### Phase 3. Agentic Chat Toggle
+
+Goal: add Codex-like tool-calling to normal Chat as an explicit per-chat Tools
+toggle while preserving Direct Chat as the default.
+
+Scope:
+
+- Add `Tool calling` under the existing Chat Tools popover, default off.
+- Add a drill-in panel for allowed tools, max tool steps, and approval policy.
+- When enabled, route the turn through a chat-compatible agent loop with a low
+  step cap and visible tool-call cards in the transcript.
+- MCP tools are available only when enabled/registered and selected; mutating
+  tools require approval.
+- Persist tool trace metadata with the assistant message so reload/export remain
+  understandable.
+- Add matching CLI follow-up design after the UI contract is stable; normal CLI
+  chat stays non-agentic until explicitly opted in.
+
+### Phase 4. MCP / Security Hardening
+
+Goal: tighten host-executed MCP safety now that more chat surfaces may call
+tools.
+
+Scope:
+
+- Add a stronger pre-enable safety check for reviewed catalog servers and
+  custom MCP configs, including package/command provenance where practical.
+- Add clearer warnings for host execution, network-capable tools, secret env
+  values, and mutating tools.
+- Review Markdown/link/image rendering CSP and stored-context injection tests.
+- Expand MCP audit tests around failed startup, failed tool calls, and redacted
+  summaries.
+
+### Phase 5. RAG Quality Follow-Up
+
+Goal: improve retrieval precision and user confidence after Knowledge tags and
+hybrid retrieval.
+
+Scope:
+
+- Add optional reranking for ambiguous Knowledge corpora, preferably
+  dependency-light first and model-assisted only when explicitly configured.
+- Improve citation hovercards/source titles and make exact title/file matches
+  more visible.
+- Add eval fixtures for tag-scoped retrieval, exact-string facts, multi-document
+  diversity, and converted Markdown documents.
+
+### Phase 6. Memory Follow-Up Hardening
+
+Goal: finish the most important Second Mind follow-ups before adding broader
+automation.
+
+Scope:
+
+- Improve project-memory auto-detection for CLI/project runs.
+- Add broader memory-on/off eval fixtures and stored-context attack benches.
+- Add graph/backlink UI follow-up if it can reuse existing note link APIs.
+- Add model-assisted memory proposal design behind review/undo, not automatic
+  writes.
