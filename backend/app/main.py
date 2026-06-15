@@ -657,7 +657,7 @@ async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
             "MCP servers",
             "error" if not mcp_scan["ok"] else "ok" if enabled_mcp and len(connected_mcp) == len(enabled_mcp) else ("warn" if enabled_mcp else "disabled"),
             "scan failed" if not mcp_scan["ok"] else f"{len(connected_mcp)}/{len(enabled_mcp)} connected",
-            f"{len(mcp_rows)} configured server rows; {mcp_scan['error_count']} scan error(s).",
+            f"{len(mcp_rows)} configured server rows; {mcp_scan['error_count']} scan error(s), {mcp_scan.get('warning_count', 0)} warning(s).",
             page="Settings -> MCP servers",
         ),
         _service_row(

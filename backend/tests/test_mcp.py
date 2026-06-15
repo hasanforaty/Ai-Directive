@@ -186,6 +186,23 @@ def test_mcp_config_scan_accepts_catalog_server():
     mcp_client.validate_server_config("github", cfg)
 
 
+def test_mcp_config_warnings_explain_catalog_secret_env():
+    cfg = mcp_catalog.to_config(mcp_catalog.get("github"), {"GITHUB_PERSONAL_ACCESS_TOKEN": "tok"})
+    warnings = mcp_client._server_config_warnings("github", cfg)
+
+    assert any("unsandboxed host" in warning for warning in warnings)
+    assert any("not version-pinned" in warning for warning in warnings)
+    assert any("launcher 'npx'" in warning for warning in warnings)
+    assert any("GITHUB_PERSONAL_ACCESS_TOKEN" in warning for warning in warnings)
+
+
+def test_mcp_config_warnings_flag_unreviewed_configs():
+    warnings = mcp_client._server_config_warnings("local-dev", {"command": "uvx", "args": ["my-local-mcp-server"]})
+
+    assert any("custom or unreviewed" in warning for warning in warnings)
+    assert any("launcher 'uvx'" in warning for warning in warnings)
+
+
 def test_mcp_config_scan_rejects_shell_command():
     with pytest.raises(mcp_client.McpConfigError, match="shell interpreters"):
         mcp_client.validate_server_config("bad", {"command": "bash", "args": ["-lc", "echo hi"]})
@@ -238,8 +255,10 @@ def test_mcp_scan_report_lists_config_errors(tmp_path, monkeypatch):
     assert report["ok"] is False
     assert report["server_count"] == 2
     assert report["error_count"] == 1
+    assert report["warning_count"] >= 2
     rows = {row["name"]: row for row in report["servers"]}
     assert rows["good"]["status"] == "ok"
+    assert rows["good"]["warnings"]
     assert rows["bad"]["status"] == "error"
     assert "shell interpreters" in "; ".join(rows["bad"]["issues"])
 
@@ -253,6 +272,8 @@ def test_mcp_scan_endpoint(tmp_path, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     assert resp.json()["server_count"] == 1
+    assert resp.json()["warning_count"] >= 1
+    assert resp.json()["servers"][0]["warnings"]
 
 
 def test_taskgroup_errors_are_unwrapped_with_stderr():
