@@ -139,7 +139,8 @@ source/error status and an `error` event, then stops before model generation.
 judge?, participants?, attachments?, use_web?, use_docs?, use_memory?,
 doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?,
 memory_mode?, memory_turns?, compact_now?, compact_model?,
-allow_paid_compaction?}` where `attachments` is a list of uploaded attachment ids from
+allow_paid_compaction?, tool_calling?, tool_calling_max_steps?}` where
+`attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
 only); `memory_turns` is clamped from 1-200 and defaults to 24. `compact_now`
@@ -148,15 +149,26 @@ forces an explicit compaction pass before the next model call, and
 blocked unless `allow_paid_compaction` is true. Text-like
 attachments, PDFs, DOCX, and XLSX files are extracted into the current user
 turn; image attachments are sent as multimodal image parts to models/providers
-that support them. The event stream carries `{type, source, text, data}` per
-`StreamEvent`; before tokens it emits `status {phase:"context_budget", ...}` with
-the final prompt budget report, and after a completed turn it emits
+that support them. `tool_calling:true` is single-chat only and routes the turn
+through the agent pattern with a low step cap and read-only tools from the
+enabled Chat Tools switches: web search/fetch when `use_web` is on,
+`rag_search` when `use_docs` is on, `memory_search` when `use_memory` is on, and
+registered read-only MCP tools. Mutating tools are not available in this chat
+slice, and image attachments are rejected for agentic chat until multimodal
+tool planning is designed.
+
+The event stream carries `{type, source, text, data}` per `StreamEvent`; before
+tokens it emits `status {phase:"context_budget", ...}` with the final prompt
+budget report. Agentic chat also emits `status {phase:"tool_calls",
+tool_calls:[{id,step,tool,status,input?,output?,error?}]}` snapshots as the
+agent acts and observes. After a completed turn it emits
 `status {phase:"usage", usage:{input_tokens_est,
 output_tokens_est,total_tokens_est,input_tokens?,output_tokens?,total_tokens?,
 duration_ms,sources,estimated,usage_source}}`. Exact token fields are present
 when LiteLLM/provider stream usage is available; estimate fields remain the
 fallback for local Ollama, remote nodes, and providers that omit usage. Chat
-persists the same usage object in assistant message metadata.
+persists the same usage object, and agentic chat persists `tool_calls`, in
+assistant message metadata.
 
 ## Workflows
 | Method | Path | Purpose |

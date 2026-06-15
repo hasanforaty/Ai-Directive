@@ -165,9 +165,20 @@ export interface Message {
   council?: CouncilState
   // grounding sources (docs/web) retrieved for this answer, if any
   sources?: GroundingSource[]
+  tool_calls?: ChatToolCall[]
   usage?: UsageTelemetry
   // transient: a group-chat participant that hasn't produced tokens yet
   pending?: boolean
+}
+
+export interface ChatToolCall {
+  id: string
+  step: number
+  tool: string
+  status: 'running' | 'done' | 'error'
+  input?: string
+  output?: string
+  error?: string
 }
 
 export interface Conversation {

@@ -34,6 +34,15 @@ the payload includes provider-reported `input_tokens`, `output_tokens`, and
 `*_tokens_est` estimate fallback. Chat turns persist the same `usage` object in
 message metadata so history reloads with cost visibility and conversation
 aggregates.
+Normal single Chat can opt into `tool_calling`, which swaps the stream pattern
+to `agent` for that turn while keeping Direct Chat as the default. The allowed
+chat-agent tool list is deliberately narrow: web tools only when Web Search is
+enabled, `rag_search` only when Documents is enabled, `memory_search` only when
+Second Mind is enabled, plus registered read-only MCP tools. Mutating tools,
+Council/Group/research patterns, and image attachments are out of scope for this
+first chat-agent slice. `/api/chat` transforms the agent's action/observation
+events into `status {phase:"tool_calls"}` snapshots and stores the final
+`tool_calls` trace in assistant message metadata.
 `usage.py` holds the shared character-to-token estimate and rollup helpers used
 by chat, agent, and workflow surfaces. `prompt_budget.py` performs the final
 prompt fit after history, grounding, memory, attachments, and CLI context are

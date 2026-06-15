@@ -48,8 +48,10 @@ it), and `meta` (JSON) — for council turns `meta` stores the full panel so the
 turn can be re-expanded later; for user turns with chat uploads, `meta` stores
 safe attachment metadata (`id,name,size,type,kind`) used by reloadable previews
 and attachment cleanup; for grounded turns `meta` stores the `sources` (docs/web)
-so citations reload with the message; assistant turns may also store `usage`
-with estimated input/output/total tokens, optional provider-reported exact token
+so citations reload with the message; agentic chat assistant turns may store
+`tool_calls` (`id,step,tool,status,input?,output?,error?`) so read-only tool
+traces reload with the answer; assistant turns may also store `usage` with
+estimated input/output/total tokens, optional provider-reported exact token
 fields, `usage_source`, source-level usage slices, and duration for replayable
 cost visibility. Cascades on conversation delete; the API deletes now-unreferenced
 uploaded files separately.
