@@ -47,6 +47,7 @@ _READ_ONLY_TOOL_NAMES = {
 SERVER_STATUS: dict[str, dict] = {}
 
 _SHELL_COMMANDS = {"sh", "bash", "zsh", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"}
+_NETWORK_LAUNCHERS = {"npx", "npm", "pnpm", "yarn", "bun", "uvx", "pipx"}
 _COMMAND_META_RE = re.compile(r"[|&;<>()`$\n\r]")
 _PIPE_TO_SHELL_RE = re.compile(
     r"\b(curl|wget)\b(?=[^\n\r|;&]*https?://)[^\n\r|;&]*(\|\s*(?:sudo\s+)?(?:sh|bash|zsh|fish|cmd|powershell|pwsh)\b)",
@@ -267,6 +268,44 @@ def _server_config_issues(name: str, cfg: dict) -> list[str]:
     return list(dict.fromkeys(issues))
 
 
+def _server_config_warnings(name: str, cfg: dict) -> list[str]:
+    """Non-blocking risk notes for UI/dev reports.
+
+    `validate_server_config` remains fail-closed on concrete local risks. These
+    warnings explain residual trust decisions that cannot be proven locally, such
+    as package provenance, network-capable launchers, and env values passed to a
+    host process.
+    """
+    warnings: list[str] = ["MCP servers run as unsandboxed host processes"]
+    reviewed = _is_catalog_reviewed(name, cfg)
+    command = str(cfg.get("command") or "").strip()
+    command_base = _command_basename(command) if command else ""
+    args = cfg.get("args") or []
+    arg_texts = [str(a) for a in args] if isinstance(args, list) else []
+    env = cfg.get("env") or {}
+
+    if reviewed:
+        entry = mcp_catalog.get(name)
+        if entry and not entry.version:
+            warnings.append("reviewed catalog package is not version-pinned; verify publisher/source before enabling")
+    else:
+        warnings.append("custom or unreviewed MCP config; verify command, package publisher, and requested access")
+
+    if command_base in _NETWORK_LAUNCHERS:
+        warnings.append(f"launcher '{command_base}' may resolve or download packages from the network")
+    if any(re.search(r"https?://", arg, re.IGNORECASE) for arg in arg_texts):
+        warnings.append("arguments include a URL; verify the remote source before enabling")
+
+    if isinstance(env, dict) and env:
+        warnings.append(f"passes {len(env)} environment variable(s) only to this MCP process")
+        for key in env:
+            key_text = str(key)
+            if _SUSPICIOUS_ENV_KEY_RE.search(key_text):
+                warnings.append(f"passes secret-like env key '{key_text}' to the MCP process")
+
+    return list(dict.fromkeys(warnings))
+
+
 def validate_server_config(name: str, cfg: dict) -> None:
     """Reject risky local MCP stdio configs before they are written or started."""
     issues = _server_config_issues(name, cfg)
@@ -281,6 +320,7 @@ def scan_configured_servers() -> dict:
     rows = []
     for name, cfg in load_configured_servers().items():
         issues = _server_config_issues(name, cfg)
+        warnings = _server_config_warnings(name, cfg)
         rows.append({
             "name": name,
             "enabled": effective_enabled(name, cfg),
@@ -289,12 +329,14 @@ def scan_configured_servers() -> dict:
             "catalog_reviewed": _is_catalog_reviewed(name, cfg),
             "status": "error" if issues else "ok",
             "issues": issues,
+            "warnings": warnings,
         })
     ok = all(row["status"] == "ok" for row in rows)
     return {
         "ok": ok,
         "server_count": len(rows),
         "error_count": sum(1 for row in rows if row["status"] == "error"),
+        "warning_count": sum(len(row["warnings"]) for row in rows),
         "servers": rows,
     }
 

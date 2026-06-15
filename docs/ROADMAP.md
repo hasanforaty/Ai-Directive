@@ -539,12 +539,20 @@ Scope:
 Goal: tighten host-executed MCP safety now that more chat surfaces may call
 tools.
 
+Status: warning/reporting slice implemented. `/api/mcp/scan` now separates
+blocking `issues` from advisory `warnings`, with a `warning_count` for
+unsandboxed host execution, unreviewed configs, network/package-resolving
+launchers, unpinned catalog packages, URL args, and env values passed to MCP
+processes. Dev status surfaces both scan error and warning counts.
+
 Scope:
 
 - Add a stronger pre-enable safety check for reviewed catalog servers and
   custom MCP configs, including package/command provenance where practical.
+  Partly done via scan warnings; package registry verification remains.
 - Add clearer warnings for host execution, network-capable tools, secret env
-  values, and mutating tools.
+  values, and mutating tools. Host/network/env warnings are done; per-tool
+  mutating warnings need UI-level follow-up.
 - Review Markdown/link/image rendering CSP and stored-context injection tests.
 - Expand MCP audit tests around failed startup, failed tool calls, and redacted
   summaries.
