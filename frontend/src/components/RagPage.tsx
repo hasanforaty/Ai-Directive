@@ -30,6 +30,7 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
   const [text, setText] = useState('')
   const [url, setUrl] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [preferMarkitdown, setPreferMarkitdown] = useState(false)
   const [tagInput, setTagInput] = useState('')
   const [ingesting, setIngesting] = useState(false)
 
@@ -54,10 +55,12 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
     setIngesting(true)
     try {
       const r = mode === 'file'
-        ? await api.ragIngestFile(file as File, title.trim() || undefined, tags)
+        ? await api.ragIngestFile(file as File, title.trim() || undefined, tags, preferMarkitdown ? 'markitdown' : 'built-in')
         : await api.ragIngest(body)
-      toast.success(`Ingested “${r.title}” — ${r.chunks} chunk${r.chunks === 1 ? '' : 's'}`)
-      setText(''); setUrl(''); setTitle(''); setTagInput(''); setFile(null)
+      toast.success(`Ingested “${r.title}” — ${r.chunks} chunk${r.chunks === 1 ? '' : 's'}${r.converter ? ` · ${r.converter}` : ''}`, {
+        description: r.conversion_warning,
+      })
+      setText(''); setUrl(''); setTitle(''); setTagInput(''); setFile(null); setPreferMarkitdown(false)
       await refresh()
       onChanged?.()
     } catch (e) {
@@ -142,17 +145,28 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
               onChange={(e) => setText(e.target.value)}
             />
           ) : mode === 'file' ? (
-            <label className="mb-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/30 p-5 text-center text-sm text-muted-foreground hover:bg-secondary/50">
-              <Paperclip className="size-5 text-primary" />
-              <span className="font-medium text-foreground">{file ? file.name : 'Choose a PDF, DOCX, XLSX, Markdown, CSV, or text file'}</span>
-              {file && <span>{Math.ceil(file.size / 1024)} KB</span>}
-              <input
-                type="file"
-                className="sr-only"
-                accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.sh,.sql,.log,.ini,.toml,text/*"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
+            <>
+              <label className="mb-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/30 p-5 text-center text-sm text-muted-foreground hover:bg-secondary/50">
+                <Paperclip className="size-5 text-primary" />
+                <span className="font-medium text-foreground">{file ? file.name : 'Choose a PDF, DOCX, XLSX, Markdown, CSV, or text file'}</span>
+                {file && <span>{Math.ceil(file.size / 1024)} KB</span>}
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.sh,.sql,.log,.ini,.toml,text/*"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
+              <label className="mb-3 flex items-start gap-2 rounded-lg border border-border bg-secondary/20 px-3 py-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-[var(--primary)]"
+                  checked={preferMarkitdown}
+                  onChange={(e) => setPreferMarkitdown(e.target.checked)}
+                />
+                <span>Prefer MarkItDown</span>
+              </label>
+            </>
           ) : (
             <Input
               className="mb-3"

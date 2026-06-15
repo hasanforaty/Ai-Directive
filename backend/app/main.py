@@ -1108,7 +1108,8 @@ async def rag_ingest(body: RagIngestBody) -> dict:
 
 @app.post("/api/rag/files")
 async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form(None),
-                          tags: str | None = Form(None)) -> dict:
+                          tags: str | None = Form(None),
+                          converter: str = Form("built-in")) -> dict:
     """Ingest an uploaded local file into the persistent Knowledge/RAG corpus."""
     from . import rag, embeddings
 
@@ -1122,14 +1123,23 @@ async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form
         tmp.write(data)
         tmp_path = Path(tmp.name)
     try:
-        text = _text_from_local_file(tmp_path, content_type=file.content_type or "", size=len(data))
+        text, converter_used, conversion_warning = await _text_from_rag_upload(
+            tmp_path,
+            content_type=file.content_type or "",
+            size=len(data),
+            converter=converter,
+        )
         if text is None:
             raise HTTPException(400, "file type is not extractable as text")
         if not text.strip():
             raise HTTPException(400, "nothing to ingest (empty extracted text)")
         doc_title = (title or "").strip() or Path(name).stem or _default_rag_title(text)
         tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
-        return rag.ingest(doc_title, text, source=name, tags=tag_list)
+        result = rag.ingest(doc_title, text, source=name, tags=tag_list)
+        result["converter"] = converter_used
+        if conversion_warning:
+            result["conversion_warning"] = conversion_warning
+        return result
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
@@ -2661,6 +2671,7 @@ TEXT_EXTS = {
     ".log", ".ini", ".toml",
 }
 EXTRACTABLE_EXTS = {".pdf", ".docx", ".xlsx"}
+MARKITDOWN_TOOL_NAME = "mcp__markitdown__convert_to_markdown"
 
 
 def _attachment_meta_path(aid: str) -> Path:
@@ -2731,6 +2742,56 @@ def _text_from_attachment(meta: dict) -> str | None:
         content_type=meta.get("type") or "",
         size=int(meta.get("size") or 0),
     )
+
+
+async def _text_from_rag_upload(path: Path, *, content_type: str, size: int,
+                                converter: str = "built-in") -> tuple[str | None, str, str | None]:
+    """Extract upload text for persistent Knowledge ingestion.
+
+    MarkItDown is opt-in because it runs through an enabled MCP server process on
+    the host. If the user asks for it but the server/tool is unavailable or
+    fails, keep ingestion usable by falling back to the built-in extractor and
+    returning a warning the UI can show.
+    """
+    converter = (converter or "built-in").strip().lower()
+    if converter not in {"built-in", "markitdown"}:
+        raise ValueError("converter must be 'built-in' or 'markitdown'")
+
+    if converter == "markitdown":
+        tool = tools.get(MARKITDOWN_TOOL_NAME)
+        if tool is None:
+            return (
+                _text_from_local_file(path, content_type=content_type, size=size),
+                "built-in",
+                "MarkItDown MCP tool is not enabled; used built-in extraction.",
+            )
+        try:
+            out = await tools.run_tool(tool, {"uri": path.resolve().as_uri()}, tools.ToolContext())
+            if out.get("is_error"):
+                raise ValueError(str(out.get("text") or "MarkItDown returned an error"))
+            text = _markdown_text_from_mcp_output(out)
+            if text.strip():
+                return _truncate_attachment_text(text), "markitdown", None
+            raise ValueError("MarkItDown returned empty Markdown")
+        except Exception as exc:
+            return (
+                _text_from_local_file(path, content_type=content_type, size=size),
+                "built-in",
+                f"MarkItDown failed; used built-in extraction. {str(exc)[:240]}",
+            )
+
+    return _text_from_local_file(path, content_type=content_type, size=size), "built-in", None
+
+
+def _markdown_text_from_mcp_output(out: dict) -> str:
+    text = str(out.get("text") or "")
+    structured = out.get("structured")
+    if isinstance(structured, dict):
+        for key in ("markdown", "text", "content"):
+            value = structured.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return text
 
 
 def _text_from_local_file(path: Path, *, content_type: str = "", size: int = 0) -> str | None:

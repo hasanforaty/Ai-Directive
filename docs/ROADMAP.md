@@ -490,6 +490,12 @@ Scope:
 Goal: make Microsoft MarkItDown useful for document ingestion without making it
 mandatory or silently starting host code.
 
+Status: first file-upload slice implemented. Knowledge uploads can prefer the
+enabled MarkItDown MCP converter and fall back to built-in extraction with
+response provenance/warnings. URL conversion is intentionally deferred until the
+Phase 4 MCP/network security review because the existing URL path is SSRF-guarded
+inside `web.fetch`.
+
 Scope:
 
 - Add an optional Knowledge conversion path that can call
