@@ -61,6 +61,13 @@ RESPONSE_PROFILE_KEY = "response_profile"
 RESPONSE_PROFILES = {"balanced", "concise"}
 GROUNDED_CHAT_PATTERNS = {"single_chat", "council", "group_chat", "solo_performance", "self_refine", "debate", "self_moa"}
 MEMBER_JUDGE_PATTERNS = {"council", "debate"}
+AGENTIC_CHAT_MAX_STEPS = 6
+AGENTIC_CHAT_BUILTIN_TOOLS = {
+    "web_search": "use_web",
+    "web_fetch": "use_web",
+    "rag_search": "use_docs",
+    "memory_search": "use_memory",
+}
 NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (
     "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
@@ -83,6 +90,47 @@ def _apply_response_profile(messages: list[dict]) -> list[dict]:
     if _response_profile() != "concise":
         return messages
     return [{"role": "system", "content": CONCISE_SYSTEM_MESSAGE}, *messages]
+
+
+def _compact_jsonish(value, limit: int = 600) -> str:
+    if value is None:
+        return ""
+    try:
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    except TypeError:
+        text = str(value)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= limit else text[:limit] + "...<truncated>"
+
+
+def _agentic_chat_tools(body: "ChatBody") -> list[str]:
+    enabled = {
+        "use_web": body.use_web,
+        "use_docs": body.use_docs,
+        "use_memory": body.use_memory,
+    }
+    allowed: list[str] = []
+    for name, gate in AGENTIC_CHAT_BUILTIN_TOOLS.items():
+        tool = tools.get(name)
+        if tool and not tool.mutates and enabled.get(gate):
+            allowed.append(name)
+    for name, tool in tools.REGISTRY.items():
+        if name.startswith("mcp__") and not tool.mutates:
+            allowed.append(name)
+    return sorted(set(allowed))
+
+
+def _agentic_goal_from_history(history: list[dict]) -> str:
+    lines: list[str] = []
+    for message in history:
+        role = message.get("role", "user")
+        content = message.get("content", "")
+        lines.append(f"{role}: {_compact_jsonish(content, 4000)}")
+    return (
+        "Answer the latest user message. You may call the enabled read-only tools when they are useful. "
+        "When a tool returns evidence, summarize it clearly and cite source titles or URLs when available.\n\n"
+        "Conversation:\n" + "\n\n".join(lines)
+    )
 
 
 def _text_len(value) -> int:
@@ -321,6 +369,9 @@ class ChatBody(BaseModel):
     compact_now: bool = False
     compact_model: str | None = None
     allow_paid_compaction: bool = False
+    # Agentic chat: opt-in ReAct loop for normal Chat, limited to read-only tools.
+    tool_calling: bool = False
+    tool_calling_max_steps: int = 4
 
 
 class CompleteBody(BaseModel):
@@ -2942,9 +2993,14 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     pattern = get_pattern(body.pattern_id)
     if pattern is None:
         raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
+    stream_pattern = pattern
+    if body.tool_calling and body.pattern_id != "single_chat":
+        raise HTTPException(400, "tool calling is only available in single chat")
 
     attachments = [_read_attachment(aid) for aid in (body.attachments or [])]
     model_content, image_paths = _content_with_attachments(body.content, attachments)
+    if body.tool_calling and image_paths:
+        raise HTTPException(400, "tool calling does not support image attachments yet")
 
     # Persist the user's display message and remember the model on the conversation.
     user_meta = None
@@ -3069,7 +3125,32 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             raise HTTPException(400, str(exc))
         history = budgeted.messages
         budget_report = budgeted.report
-        req = ChatRequest(messages=history, model_id=body.model_id, options={})
+        if body.tool_calling:
+            allowed_tools = _agentic_chat_tools(body)
+            if not allowed_tools:
+                raise HTTPException(
+                    400,
+                    "tool calling needs at least one enabled read-only tool: turn on Web search, Documents, Second Mind, or an MCP server",
+                )
+            agent_pattern = get_pattern("agent")
+            if agent_pattern is None:
+                raise HTTPException(500, "agent pattern is not registered")
+            stream_pattern = agent_pattern
+            max_steps = max(1, min(int(body.tool_calling_max_steps or 4), AGENTIC_CHAT_MAX_STEPS))
+            req = ChatRequest(
+                messages=[{"role": "user", "content": _agentic_goal_from_history(history)}],
+                model_id=body.model_id,
+                options={
+                    "goal": _agentic_goal_from_history(history),
+                    "tools": allowed_tools,
+                    "mode": "auto",
+                    "max_steps": max_steps,
+                    "max_seconds": 180,
+                    "sensitive_tool_allowlist": allowed_tools,
+                },
+            )
+        else:
+            req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
     async def event_stream() -> AsyncIterator[str]:
         started_at = time.perf_counter()
@@ -3089,9 +3170,51 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         # Accumulate text per source so multi-source patterns (council) work too.
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}
-        async for ev in pattern.stream(req):
+        tool_calls: list[dict] = []
+        tool_by_step: dict[int, dict] = {}
+        async for ev in stream_pattern.stream(req):
             if _consume_provider_usage(ev, provider_by_source):
                 continue
+            if body.tool_calling and ev.type == "status":
+                phase = (ev.data or {}).get("phase")
+                if phase == "action":
+                    action = str((ev.data or {}).get("action") or "")
+                    if action != "finish":
+                        step = int((ev.data or {}).get("step") or len(tool_calls))
+                        trace = {
+                            "id": f"step-{step}",
+                            "step": step,
+                            "tool": action,
+                            "status": "running",
+                            "input": _compact_jsonish((ev.data or {}).get("action_input"), 500),
+                        }
+                        tool_by_step[step] = trace
+                        tool_calls.append(trace)
+                        yield _sse({"type": "status", "source": "tools", "text": "",
+                                    "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
+                    continue
+                if phase == "observation":
+                    step = int((ev.data or {}).get("step") or 0)
+                    result = (ev.data or {}).get("result")
+                    trace = tool_by_step.get(step)
+                    if trace is None:
+                        trace = {
+                            "id": f"step-{step}",
+                            "step": step,
+                            "tool": str((ev.data or {}).get("tool") or "tool"),
+                            "status": "running",
+                            "input": "",
+                        }
+                        tool_by_step[step] = trace
+                        tool_calls.append(trace)
+                    is_error = isinstance(result, dict) and bool(result.get("error"))
+                    trace["status"] = "error" if is_error else "done"
+                    trace["output"] = _compact_jsonish(result, 700)
+                    if is_error:
+                        trace["error"] = str(result.get("error"))
+                    yield _sse({"type": "status", "source": "tools", "text": "",
+                                "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
+                    continue
             if ev.type == "token":
                 by_source[ev.source] = by_source.get(ev.source, "") + ev.text
             yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
@@ -3134,6 +3257,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         if final is None and len(by_source) == 1:
             (only_source, final), = by_source.items()
             final_model = only_source
+        if body.tool_calling:
+            final_model = body.model_id
 
         # For council/debate, also store the panel so the turn can be re-expanded later;
         # for any grounded turn, store the sources so they reload with the message.
@@ -3147,6 +3272,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             }
         if ground_sources:
             meta_obj["sources"] = ground_sources
+        if tool_calls:
+            meta_obj["tool_calls"] = tool_calls
         meta_obj["usage"] = usage
         meta = json.dumps(meta_obj) if meta_obj else None
         if final:

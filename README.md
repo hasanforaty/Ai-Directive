@@ -59,7 +59,7 @@ interaction patterns:
 
 | Area | What it does |
 |---|---|
-| **Chat** | Stream a reply from one selected model. Supports local/cloud/remote models, file/image attachments, web/Knowledge/Memory grounding, usage chips, queued messages, and context compacting. |
+| **Chat** | Stream a reply from one selected model. Supports local/cloud/remote models, file/image attachments, web/Knowledge/Memory grounding, usage chips, queued messages, context compacting, and an opt-in read-only tool-calling mode. |
 | **Council** | Send a prompt to multiple member models, then have a judge synthesize one final answer. Debate mode adds a critique round before judging. |
 | **Group** | Put several models in one room. Same-round replies run in parallel; the next user turn includes the room transcript. |
 | **Compare** | Run the same prompt against selected models side by side with sources, usage, and Markdown export. |
@@ -391,7 +391,7 @@ Implemented:
 
 Active/open themes:
 
-- MCP/tool-call visibility before expanding tool use into normal chat.
+- MCP/tool-call visibility and the first opt-in read-only agentic Chat slice.
 - Optional MarkItDown-powered Knowledge ingestion for richer file conversion.
 - Opt-in agentic Chat from the existing Tools popover, with Direct Chat kept as
   the default.

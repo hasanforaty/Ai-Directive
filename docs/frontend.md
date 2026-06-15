@@ -36,16 +36,21 @@ in `index.css`.
   Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
   grounding (`useDocs`/`useWeb`), exact URL Web Fetch (`fetchUrls`), chat memory
   controls (`memoryMode` / `memoryTurns`), and context compaction controls
-  (`compactNext` / `compactModel`). Knowledge, Web Fetch, Chat memory, and
-  Context compacting use drill-in rows in the popover; compacting model
+  (`compactNext` / `compactModel`). Single Chat also exposes a `Tool calling`
+  switch that routes the next turn through the backend's read-only agentic chat
+  slice; it is disabled outside single-chat mode. Knowledge, Web Fetch, Chat
+  memory, and Context compacting use drill-in rows in the popover; compacting model
   selection uses the shared searchable `ModelSelector` instead of a free-text
   input. These values are passed to `streamChat` as
   `use_docs`/`use_web`/`fetch_urls`, `memory_mode`/`memory_turns`, and
-  `compact_now`/`compact_model`; memory preferences are stored in
-  `localStorage`.
+  `compact_now`/`compact_model`, plus `tool_calling` when available; memory
+  preferences are stored in `localStorage`.
   The `status {phase:"sources"}` event is captured onto the assistant message's
   `sources` for the `SourcesStrip` (or onto every Group participant reply for
-  that room round). While a turn is streaming, composer submissions append to an
+  that room round). `status {phase:"tool_calls"}` updates the assistant
+  `tool_calls` trace, which `ChatView` renders below the assistant bubble with
+  compact running/done/error tool cards. While a turn is streaming, composer
+  submissions append to an
   editable FIFO queue that auto-sends one message at a time after each turn.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),

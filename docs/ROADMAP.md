@@ -513,16 +513,24 @@ Scope:
 Goal: add Codex-like tool-calling to normal Chat as an explicit per-chat Tools
 toggle while preserving Direct Chat as the default.
 
+Status: first read-only slice implemented. Single Chat has an opt-in `Tool
+calling` switch in Chat Tools. When enabled, `/api/chat` routes that turn
+through the agent pattern with a low step cap, web/RAG/memory tools gated by the
+existing Chat Tools switches, and enabled read-only MCP tools. The transcript
+shows compact live tool-call cards and persisted history reloads the trace.
+
 Scope:
 
-- Add `Tool calling` under the existing Chat Tools popover, default off.
+- Add `Tool calling` under the existing Chat Tools popover, default off. Done.
+- Route enabled single-chat turns through a chat-compatible agent loop with a
+  low step cap and visible tool-call cards in the transcript. Done.
+- Persist tool trace metadata with the assistant message so reload remains
+  understandable. Done.
 - Add a drill-in panel for allowed tools, max tool steps, and approval policy.
-- When enabled, route the turn through a chat-compatible agent loop with a low
-  step cap and visible tool-call cards in the transcript.
-- MCP tools are available only when enabled/registered and selected; mutating
-  tools require approval.
-- Persist tool trace metadata with the assistant message so reload/export remain
-  understandable.
+- Let users select a subset of read-only MCP tools instead of exposing every
+  registered read-only MCP tool.
+- Mutating tools require explicit approval and a separate UX before they are
+  allowed in Chat.
 - Add matching CLI follow-up design after the UI contract is stable; normal CLI
   chat stays non-agentic until explicitly opted in.
 

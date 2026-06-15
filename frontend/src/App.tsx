@@ -8,7 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, ChevronLeft, ChevronRight, Database, Globe, Link2, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Database, Globe, Link2, Plus, SlidersHorizontal, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -65,6 +65,9 @@ function ChatToolsPopover({
   setCompactNext,
   compactModel,
   setCompactModel,
+  toolCalling,
+  setToolCalling,
+  toolCallingAvailable,
   models,
 }: {
   useDocs: boolean
@@ -86,11 +89,14 @@ function ChatToolsPopover({
   setCompactNext: (value: boolean) => void
   compactModel: string
   setCompactModel: (value: string) => void
+  toolCalling: boolean
+  setToolCalling: (value: boolean) => void
+  toolCallingAvailable: boolean
   models: Model[]
 }) {
   const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch' | 'memory' | 'compacting'>('main')
   const [urlInput, setUrlInput] = useState('')
-  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto') + Number(compactNext)
+  const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto') + Number(compactNext) + Number(toolCalling && toolCallingAvailable)
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
   const memorySummary = memoryMode === 'auto' ? 'Rolling summary' : memoryMode === 'last_n' ? `${memoryTurns} recent messages` : 'Current turn only'
   const compactModelLabel = compactModel ? (models.find((model) => model.id === compactModel)?.label ?? compactModel) : 'Auto model'
@@ -404,6 +410,22 @@ function ChatToolsPopover({
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </button>
+            <label className={`flex items-center justify-between gap-3 rounded-md px-2 py-2 ${toolCallingAvailable ? 'cursor-pointer hover:bg-accent' : 'opacity-60'}`}>
+              <span className="flex min-w-0 items-center gap-2">
+                <Wrench className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Tool calling</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {toolCallingAvailable ? 'Let this chat use enabled read-only tools' : 'Single chat only'}
+                  </span>
+                </span>
+              </span>
+              <Switch
+                checked={toolCalling && toolCallingAvailable}
+                disabled={!toolCallingAvailable}
+                onCheckedChange={setToolCalling}
+              />
+            </label>
           </div>
         )}
       </PopoverContent>
@@ -437,6 +459,7 @@ export default function App() {
   })
   const [compactNext, setCompactNext] = useState(false)
   const [compactModel, setCompactModel] = useState('')
+  const [toolCalling, setToolCalling] = useState(false)
   const [chatMode, setChatMode] = useState<ChatMode>('single_chat')
   const [panelMode, setPanelMode] = useState<PanelMode>('council')
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
@@ -449,6 +472,7 @@ export default function App() {
   // The active page decides which interaction pattern a turn uses.
   const pattern = view === 'council' ? panelMode : view === 'group' ? 'group_chat' : chatMode
   const panelPattern = pattern === 'council' || pattern === 'debate'
+  const toolCallingAvailable = view === 'chat' && pattern === 'single_chat'
   // Chat-capable only: embedding models (chat === false) can't do completions.
   const chatModels = useMemo(() => models.filter((m) => m.chat), [models])
   const availableModels = useMemo(() => chatModels.filter((m) => m.available), [chatModels])
@@ -671,6 +695,8 @@ export default function App() {
           assistant.sources = ev.data.sources as Message['sources']
         } else if (ev.type === 'status' && ev.data?.phase === 'usage') {
           assistant.usage = ev.data.usage as Message['usage']
+        } else if (ev.type === 'status' && ev.data?.phase === 'tool_calls') {
+          assistant.tool_calls = ev.data.tool_calls as Message['tool_calls']
         } else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
         else if (panelPattern && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
@@ -689,6 +715,7 @@ export default function App() {
         memory_turns: memoryTurns,
         compact_now: compactNext || undefined,
         compact_model: compactModel.trim() || undefined,
+        tool_calling: toolCallingAvailable && toolCalling || undefined,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -742,6 +769,9 @@ export default function App() {
       setCompactNext={setCompactNext}
       compactModel={compactModel}
       setCompactModel={setCompactModel}
+      toolCalling={toolCalling}
+      setToolCalling={setToolCalling}
+      toolCallingAvailable={toolCallingAvailable}
       models={chatModels}
     />
   )

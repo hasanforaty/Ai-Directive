@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
-  AlertTriangle, BookOpen, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
-  MessagesSquare, Paperclip, SendHorizontal, Users, X,
+  AlertTriangle, BookOpen, CheckCircle2, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
+  MessagesSquare, Paperclip, SendHorizontal, Users, Wrench, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadConversationMarkdown } from '@/lib/exportMarkdown'
-import type { ChatAttachment, Conversation, GroundingSource, Message, UsageTelemetry } from '../types'
+import type { ChatAttachment, ChatToolCall, Conversation, GroundingSource, Message, UsageTelemetry } from '../types'
 import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
@@ -142,6 +142,41 @@ function UsageStrip({ usage }: { usage?: UsageTelemetry }) {
       </span>
       <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{usage.usage_source ?? (exact ? 'provider' : 'estimate')}</span>
       <span className="rounded-md border border-border bg-secondary/50 px-2 py-0.5">{seconds}</span>
+    </div>
+  )
+}
+
+function ToolTraceStrip({ toolCalls }: { toolCalls?: ChatToolCall[] }) {
+  if (!toolCalls?.length) return null
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      {toolCalls.map((call) => {
+        const isError = call.status === 'error'
+        const isRunning = call.status === 'running'
+        const Icon = isError ? AlertTriangle : isRunning ? Loader2 : CheckCircle2
+        const preview = call.output || call.error || call.input || ''
+        return (
+          <div
+            key={call.id}
+            className={cn(
+              'rounded-md border px-2 py-1.5 text-[11px]',
+              isError ? 'border-amber-900/60 bg-amber-500/10 text-amber-200' : 'border-border bg-secondary/45 text-muted-foreground',
+            )}
+          >
+            <div className="flex items-center gap-1.5">
+              <Icon className={cn('size-3.5 shrink-0', isRunning && 'animate-spin')} />
+              <Wrench className="size-3.5 shrink-0" />
+              <span className="font-medium text-foreground">{call.tool}</span>
+              <span className="rounded bg-background/60 px-1.5 py-0.5">{call.status}</span>
+            </div>
+            {preview ? (
+              <div className="mt-1 line-clamp-2 break-words text-muted-foreground" title={preview}>
+                {preview}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -491,6 +526,7 @@ export function ChatView({
                 </div>
               )}
               <SourcesStrip sources={m.sources} />
+              <ToolTraceStrip toolCalls={m.tool_calls} />
               <UsageStrip usage={m.usage} />
             </div>
           )

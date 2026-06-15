@@ -605,6 +605,8 @@ export const api = {
       compact_now?: boolean
       compact_model?: string
       allow_paid_compaction?: boolean
+      tool_calling?: boolean
+      tool_calling_max_steps?: number
     },
     onEvent: (ev: StreamEvent) => void,
   ): Promise<void> {

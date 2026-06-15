@@ -90,6 +90,26 @@ class CapturePattern:
         yield StreamEvent("done", source=req.model_id)
 
 
+class FakeAgentPattern:
+    def __init__(self):
+        self.request = None
+
+    async def stream(self, req):
+        self.request = req
+        yield StreamEvent(
+            "status",
+            source="agent",
+            data={"phase": "action", "step": 0, "action": "web_search", "action_input": {"query": "status"}},
+        )
+        yield StreamEvent(
+            "status",
+            source="agent",
+            data={"phase": "observation", "step": 0, "tool": "web_search", "result": {"results": [{"title": "OK"}]}},
+        )
+        yield StreamEvent("token", source="agent", text="final answer")
+        yield StreamEvent("done", source="agent")
+
+
 def _prepare_chat_db(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(config, "CHAT_ATTACHMENTS_DIR", tmp_path / "attachments")
@@ -234,6 +254,61 @@ def test_chat_memory_off_sends_only_current_turn(tmp_path: Path, monkeypatch):
     assert res.status_code == 200
     assert capture.request is not None
     assert capture.request.messages == [{"role": "user", "content": "current turn"}]
+
+
+def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    single = CapturePattern()
+    agent = FakeAgentPattern()
+
+    def fake_pattern(pattern_id: str):
+        return agent if pattern_id == "agent" else single
+
+    monkeypatch.setattr(main, "get_pattern", fake_pattern)
+    monkeypatch.setattr(grounding, "gather", lambda *_args, **_kwargs: ("", []))
+    monkeypatch.setattr(grounding, "web_failure_message", lambda _sources: None)
+
+    conv = db.create_conversation()
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "model-a",
+        "content": "Use a tool.",
+        "tool_calling": True,
+        "use_web": True,
+    })
+
+    assert res.status_code == 200
+    assert agent.request is not None
+    assert agent.request.options["tools"] == ["web_fetch", "web_search"]
+    assert '"phase": "tool_calls"' in res.text
+    assert '"tool": "web_search"' in res.text
+
+    saved = db.get_conversation(conv["id"])
+    assistant = saved["messages"][-1]
+    assert assistant["content"] == "final answer"
+    assert assistant["model_id"] == "model-a"
+    assert assistant["tool_calls"][0]["tool"] == "web_search"
+    assert assistant["tool_calls"][0]["status"] == "done"
+
+
+def test_agentic_chat_rejects_group_pattern(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation(kind="group")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "member-a",
+        "content": "Use tools.",
+        "pattern_id": "group_chat",
+        "participants": ["member-a"],
+        "tool_calling": True,
+    })
+
+    assert res.status_code == 400
+    assert "single chat" in res.text
+    assert capture.request is None
 
 
 def test_group_chat_last_n_memory_trims_transcript(tmp_path: Path, monkeypatch):
