@@ -72,10 +72,21 @@ def resolve_model(model: str | None) -> str:
         _exit_on_error(exc)
 
 
+def _auto_memory_scope() -> tuple[str, str | None]:
+    project = commands.detect_project_path()
+    has_project_marker = any(
+        (project / marker).exists()
+        for marker in (Path(".aidir") / "memory", Path(".aidir"), Path(".git"))
+    )
+    return ("project", str(project)) if has_project_marker else ("app", None)
+
+
 def stream_complete(messages: list[dict], model_id: str, council: bool,
                     members: list[str] | None, judge: str | None,
                     live: bool, use_memory: bool = False,
                     memory_tags: list[str] | None = None,
+                    memory_scope: str = "app",
+                    memory_project_path: str | None = None,
                     compact_now: bool = False,
                     compact_model: str | None = None,
                     allow_paid_compaction: bool = False) -> str:
@@ -94,6 +105,8 @@ def stream_complete(messages: list[dict], model_id: str, council: bool,
         for ev in backend.stream_events(messages, model_id, pattern, mem,
                                         judge or (model_id if council else None),
                                         use_memory=use_memory, memory_tags=memory_tags,
+                                        memory_scope=memory_scope,
+                                        memory_project_path=memory_project_path,
                                         compact_now=compact_now, compact_model=compact_model,
                                         allow_paid_compaction=allow_paid_compaction):
             if ev["type"] == "token":
@@ -387,8 +400,10 @@ def ask(
     except backend.BackendError as exc:
         _exit_on_error(exc)
     console.print(f"[dim]{'council' if council else model_id}[/]\n")
+    memory_scope, memory_project_path = _auto_memory_scope() if memory else ("app", None)
     stream_complete(messages, model_id, council, None, resolve_model(judge) if judge else None,
                     live=True, use_memory=memory, memory_tags=memory_tag or None,
+                    memory_scope=memory_scope, memory_project_path=memory_project_path,
                     compact_now=compact_now, compact_model=compact_model,
                     allow_paid_compaction=allow_paid_compaction)
 

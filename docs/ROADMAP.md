@@ -580,9 +580,16 @@ Scope:
 Goal: finish the most important Second Mind follow-ups before adding broader
 automation.
 
+Status: CLI project-memory scope slice implemented. The REPL supports
+`/memory project on [path]` / `off`, memory list/search/add use the active
+app/project scope, streamed `/api/complete` calls send `memory_scope` and
+`memory_project_path`, and one-shot `aidir ask --memory` auto-detects a project
+root from `.aidir/memory`, `.aidir`, or `.git`.
+
 Scope:
 
-- Improve project-memory auto-detection for CLI/project runs.
+- Improve project-memory auto-detection for CLI/project runs. Done for CLI
+  chat/ask; broader project-aware preflight remains.
 - Add broader memory-on/off eval fixtures and stored-context attack benches.
 - Add graph/backlink UI follow-up if it can reuse existing note link APIs.
 - Add model-assisted memory proposal design behind review/undo, not automatic

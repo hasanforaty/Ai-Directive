@@ -73,6 +73,7 @@ def _send(line: str, session: commands.Session) -> None:
         events = backend.stream_events(
             session.messages, session.model_id, session.pattern, members, judge, participants,
             use_memory=session.use_memory, memory_tags=session.memory_tags,
+            memory_scope=session.memory_scope, memory_project_path=session.memory_project_path,
             compact_model=session.compact_model,
             allow_paid_compaction=session.allow_paid_compaction)
         final, canceled = render.render_stream(events, session.pattern)
