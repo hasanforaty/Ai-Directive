@@ -46,17 +46,18 @@ mutating tools.
 `req.options`: `goal`, `tools` (allowed names), `mode` (`auto`|`approve`),
 `workspace` (a `Path` or `None`), `approver` (async fn, set by the API),
 `sensitive_tool_allowlist` (internal exact-name allowlist for sensitive reads),
-`max_steps`, `max_seconds`.
+`tool_policy` (`required` default, or `optional`), `max_steps`, `max_seconds`.
 
 `/api/chat` can opt into this same pattern with `tool_calling:true` for normal
 single-chat turns. That chat surface builds a conversation-shaped `goal`, caps
-steps below the standalone agent default, and supplies only enabled read-only
-tools: web tools when Web Search is on, `rag_search` when Documents is on,
-`memory_search` when Second Mind is on, plus registered read-only MCP tools.
-The chat route transforms action/observation events into compact `tool_calls`
-status snapshots and persists the final trace with the assistant message.
-Mutating tools, approve-mode controls, Council/Group, and image attachment
-planning remain follow-up work.
+steps below the standalone agent default, and sets `tool_policy="optional"` so
+tools are available but not mandatory. It supplies only enabled read-only tools:
+web tools when Web Search is on, `rag_search` when Documents is on,
+`memory_search` when Second Mind is on, plus registered read-only MCP tools. The
+chat route transforms action/observation events into compact `tool_calls` status
+snapshots and persists the final trace with the assistant message. Mutating
+tools, approve-mode controls, Council/Group, and image attachment planning
+remain follow-up work.
 
 Persisted agent steps include estimated usage for each decision call
 (`usage:{input_tokens_est,output_tokens_est,total_tokens_est,duration_ms,...}`).

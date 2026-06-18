@@ -150,8 +150,8 @@ def _tool_catalog(allowed: list[str]) -> str:
 
 def _instruction(goal: str, catalog: str, skill_blocks: list[str] | None = None) -> str:
     text = (
-        "You are an autonomous agent that completes a task by choosing one tool at a time.\n"
-        "Think step by step, then pick exactly one tool from the list below (or 'finish').\n"
+        "You are an autonomous agent that completes a task one step at a time.\n"
+        "Think step by step, then pick exactly one action from the list below (or 'finish').\n"
         "Only use a tool listed here. Use `use_skill` when a listed skill is directly relevant.\n"
         "When the task is complete, choose 'finish'.\n\n"
         f"Available tools:\n{catalog}\n\n"
@@ -210,6 +210,7 @@ class AgentPattern(base.Pattern):
         sensitive_tool_allowlist = set(opts.get("sensitive_tool_allowlist") or [])
         max_steps = int(opts.get("max_steps", MAX_STEPS))
         max_seconds = float(opts.get("max_seconds", MAX_SECONDS))
+        tool_policy = str(opts.get("tool_policy") or "required")
         depth = int(opts.get("depth", 0))
         max_depth = int(opts.get("max_depth", MAX_DEPTH))
         started = time.monotonic()
@@ -242,7 +243,7 @@ class AgentPattern(base.Pattern):
             try:
                 # Reason-first: pick the tool in prose, then schema-fill its args.
                 decision = await structured.decide(
-                    req.model_id, instruction, scratchpad, schemas,
+                    req.model_id, instruction, scratchpad, schemas, tool_policy=tool_policy,
                 )
             except Exception as exc:
                 yield StreamEvent("error", "agent", text=f"agent could not decide: {exc}")
