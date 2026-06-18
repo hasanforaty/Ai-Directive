@@ -52,6 +52,9 @@ in `index.css`.
   compact running/done/error tool cards. While a turn is streaming, composer
   submissions append to an
   editable FIFO queue that auto-sends one message at a time after each turn.
+  Reopened conversations can also receive persisted assistant messages with
+  `pending:true` from `/api/conversations/{cid}` when the backend is still
+  finishing a chat run after navigation away.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),
   MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,

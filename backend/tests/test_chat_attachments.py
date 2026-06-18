@@ -1,4 +1,5 @@
 from pathlib import Path
+import asyncio
 import json
 import os
 import time
@@ -108,6 +109,23 @@ class FakeAgentPattern:
         )
         yield StreamEvent("token", source="agent", text="final answer")
         yield StreamEvent("done", source="agent")
+
+
+class ErrorPattern:
+    async def stream(self, req):
+        yield StreamEvent("error", source=req.model_id, text="provider exploded")
+
+
+class SlowTokenPattern:
+    async def stream(self, req):
+        await asyncio.sleep(0.01)
+        yield StreamEvent("token", source=req.model_id, text="background answer")
+        yield StreamEvent("done", source=req.model_id)
+
+
+class DisconnectedRequest:
+    async def is_disconnected(self):
+        return True
 
 
 def _prepare_chat_db(tmp_path: Path, monkeypatch):
@@ -290,6 +308,67 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
     assert assistant["model_id"] == "model-a"
     assert assistant["tool_calls"][0]["tool"] == "web_search"
     assert assistant["tool_calls"][0]["status"] == "done"
+
+
+def test_chat_persists_stream_errors(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: ErrorPattern())
+
+    conv = db.create_conversation()
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "model-a",
+        "content": "fail",
+        "memory_mode": "off",
+    })
+
+    assert res.status_code == 200
+    assert "provider exploded" in res.text
+
+    saved = db.get_conversation(conv["id"])
+    assistant = saved["messages"][-1]
+    assert assistant["role"] == "assistant"
+    assert assistant["model_id"] == "__error__"
+    assert assistant["content"] == "⚠ provider exploded"
+    assert not assistant.get("pending")
+
+
+async def test_chat_background_task_persists_without_stream_reader(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: SlowTokenPattern())
+
+    conv = db.create_conversation()
+    await main.chat(
+        main.ChatBody(
+            conversation_id=conv["id"],
+            model_id="model-a",
+            content="keep running",
+            memory_mode="off",
+        ),
+        DisconnectedRequest(),
+    )
+
+    tasks = list(main.CHAT_RUN_TASKS)
+    assert tasks
+    await asyncio.wait_for(asyncio.gather(*tasks), timeout=1)
+
+    saved = db.get_conversation(conv["id"])
+    assistant = saved["messages"][-1]
+    assert assistant["role"] == "assistant"
+    assert assistant["model_id"] == "model-a"
+    assert assistant["content"] == "background answer"
+    assert not assistant.get("pending")
+
+
+def test_running_chat_message_hydrates_as_pending(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+
+    conv = db.create_conversation()
+    db.add_message(conv["id"], "assistant", "", "model-a", meta=json.dumps({"status": "running"}))
+
+    saved = db.get_conversation(conv["id"])
+    assistant = saved["messages"][-1]
+    assert assistant["pending"] is True
 
 
 def test_agentic_chat_rejects_group_pattern(tmp_path: Path, monkeypatch):

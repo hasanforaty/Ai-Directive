@@ -25,10 +25,13 @@ Workflow runs accept an explicit `allow_host_generated_code` option; the default
 is false so AI-planned Python code steps fail closed when the Docker workflow
 code sandbox is inactive. `/api/workflows/safety` exposes the current code-step
 sandbox posture for the UI.
-`/api/chat` takes the `Request` and checks `await request.is_disconnected()`
-after each streamed event: if the client closed the tab it stops pulling the
-pattern (halting further model calls for sequential patterns) and skips
-persisting the partial answer.
+`/api/chat` starts a durable in-process chat-run task, writes a pending assistant
+message (`meta.status="running"`) after prompt/context construction, and streams
+events from that task through a queue. If the browser leaves the page or closes
+the SSE connection, the model run keeps going and updates the pending row with
+the final answer or a visible assistant error. Reopening the conversation while
+the run is still active hydrates that row as `pending: true`, so the UI can show
+the same "thinking" state from storage.
 Completed `/api/chat` and `/api/complete` streams emit a final
 `status {phase:"usage"}` event. For LiteLLM providers that return stream usage,
 the payload includes provider-reported `input_tokens`, `output_tokens`, and

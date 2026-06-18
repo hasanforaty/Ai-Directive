@@ -920,6 +920,8 @@ def _hydrate_message(m: dict) -> dict:
             m["tool_calls"] = meta["tool_calls"]
         if meta and meta.get("usage"):
             m["usage"] = meta["usage"]
+        if meta and meta.get("status") == "running":
+            m["pending"] = True
     return m
 
 
@@ -978,6 +980,28 @@ def add_message(cid: int, role: str, content: str, model_id: str | None = None,
         mid = cur.lastrowid
         row = cur.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     return dict(row)
+
+
+def update_message(mid: int, *, content: str | None = None,
+                   model_id: str | None = None, meta: str | None = None) -> dict | None:
+    updates: list[str] = []
+    values: list[object] = []
+    if content is not None:
+        updates.append("content = ?")
+        values.append(content)
+    if model_id is not None:
+        updates.append("model_id = ?")
+        values.append(model_id)
+    if meta is not None:
+        updates.append("meta = ?")
+        values.append(meta)
+    if not updates:
+        return None
+    with _cursor() as cur:
+        values.append(mid)
+        cur.execute(f"UPDATE messages SET {', '.join(updates)} WHERE id = ?", values)
+        row = cur.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
+    return dict(row) if row is not None else None
 
 
 def get_messages(cid: int) -> list[dict]:
