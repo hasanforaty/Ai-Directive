@@ -145,6 +145,37 @@ async def test_decide_reasons_then_fills_args(monkeypatch):
     assert decision["thought"]                            # reasoning preserved
 
 
+async def test_decide_optional_tool_policy_does_not_force_tool(monkeypatch):
+    schemas = {
+        "finish": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]},
+        "list_dir": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    }
+    seen = {}
+
+    class _Msg:
+        content = "I can answer directly.\nAction: finish"
+    class _Resp:
+        choices = [type("C", (), {"message": _Msg()})()]
+
+    async def fake_acompletion(_model_id, *, messages, **_kwargs):
+        seen["system"] = messages[0]["content"]
+        return _Resp()
+
+    async def fake_complete_json(model_id, instruction, data, schema, max_retries=2):
+        assert schema is schemas["finish"]
+        return {"answer": "direct answer"}
+
+    monkeypatch.setattr(structured.model_runtime, "acompletion", fake_acompletion)
+    monkeypatch.setattr(structured, "complete_json", fake_complete_json)
+
+    decision = await structured.decide("ollama/dummy", "do it", [], schemas, tool_policy="optional")
+
+    assert "Tools are optional" in seen["system"]
+    assert "Do not call a tool just because tools are enabled" in seen["system"]
+    assert decision["action"] == "finish"
+    assert decision["action_input"] == {"answer": "direct answer"}
+
+
 # --- catalog.fit: the "fits your machine" verdict ----------------------------
 
 @pytest.mark.parametrize("need,host,expected", [

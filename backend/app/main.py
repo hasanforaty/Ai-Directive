@@ -3144,6 +3144,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                     "goal": _agentic_goal_from_history(history),
                     "tools": allowed_tools,
                     "mode": "auto",
+                    "tool_policy": "optional",
                     "max_steps": max_steps,
                     "max_seconds": 180,
                     "sensitive_tool_allowlist": allowed_tools,

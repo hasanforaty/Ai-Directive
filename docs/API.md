@@ -153,9 +153,11 @@ that support them. `tool_calling:true` is single-chat only and routes the turn
 through the agent pattern with a low step cap and read-only tools from the
 enabled Chat Tools switches: web search/fetch when `use_web` is on,
 `rag_search` when `use_docs` is on, `memory_search` when `use_memory` is on, and
-registered read-only MCP tools. Mutating tools are not available in this chat
-slice, and image attachments are rejected for agentic chat until multimodal
-tool planning is designed.
+registered read-only MCP tools. Chat tool calling uses optional tool policy:
+the model may answer directly with `finish` when a tool is not useful, so the
+toggle grants access rather than forcing a call. Mutating tools are not
+available in this chat slice, and image attachments are rejected for agentic
+chat until multimodal tool planning is designed.
 
 The event stream carries `{type, source, text, data}` per `StreamEvent`; before
 tokens it emits `status {phase:"context_budget", ...}` with the final prompt

@@ -167,6 +167,7 @@ async def decide(
     scratchpad: list[dict],
     schemas: dict[str, dict],
     max_retries: int = 2,
+    tool_policy: str = "required",
 ) -> dict:
     """Pick the next agent action reason-first, then fill its args schema-constrained.
 
@@ -185,11 +186,19 @@ async def decide(
     """
     valid = set(schemas)
     history = security.render_scratchpad(scratchpad)
+    if tool_policy == "optional":
+        policy = (
+            "Tools are optional. If the task can be answered from the conversation, "
+            "the task text, or the available-tool catalog itself, choose 'finish' immediately. "
+            "Do not call a tool just because tools are enabled."
+        )
+    else:
+        policy = "Use a tool from the allowed list, or 'finish' when the task is done."
     system = (
-        "You are an autonomous agent that solves a task one tool at a time.\n"
+        "You are an autonomous agent that solves a task one step at a time.\n"
         "Think briefly about the single best next step. Then, on the FINAL line, "
-        "name the one tool to use exactly as:\nAction: <tool_name>\n"
-        "Use a tool from the allowed list, or 'finish' when the task is done.\n\n"
+        "name the one action to use exactly as:\nAction: <tool_name>\n"
+        f"{policy}\n\n"
         + security.UNTRUSTED_TOOL_DIRECTIVE
     )
     user = instruction
