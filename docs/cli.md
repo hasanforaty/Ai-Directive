@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # aidir CLI
@@ -16,7 +16,7 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`backend.py`** — the single HTTP layer (`API`, `get_json`, `get_models`,
   `available_models`, `resolve_model`, `stream_events`, `context_preflight`,
   `context_compact`, and the memory helpers for note/proposal list, search, add,
-  delete, apply, and reject). Raises `BackendError`
+  delete, apply, and reject, including app/project memory scope fields). Raises `BackendError`
   (never exits) so the REPL can recover; the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
@@ -34,7 +34,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`commands.py`** — the `Session` dataclass + slash-command dispatch
   (`handle_command`), `@file` expansion (`expand_files`), and questionary-backed
   pickers (`configure_panel`, `configure_tools`, model select). It also owns the
-  REPL `/memory` subcommands and per-session explicit memory recall/tags. Kept free of
+  REPL `/memory` subcommands and per-session explicit memory recall/tags/scope.
+  `detect_project_path()` walks upward from the current directory and prefers
+  `.aidir/memory`, `.aidir`, then `.git` before falling back to cwd. Kept free of
   prompt-toolkit so it's pure and unit-tested.
 - **`agent.py`** — runs an agent in the terminal: `POST /api/agent/run`, then
   polls `GET /api/agent/{sid}` and prints the growing `steps[]` append-only.
@@ -97,7 +99,9 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
   `--memory` enables explicit Second Mind recall; repeat `--memory-tag` to scope
-  recall. `--compact-now` runs a compaction pass before the request,
+  recall. When a project marker (`.aidir/memory`, `.aidir`, or `.git`) is found
+  from cwd upward, one-shot memory recall uses project scope automatically;
+  otherwise it uses app memory. `--compact-now` runs a compaction pass before the request,
   `--compact-model <model_id>` chooses the summarizer, and
   `--allow-paid-compaction` is required before a paid compacting model is used.
 - **`aidir edit <files...>`** — edit code via search/replace blocks
@@ -120,6 +124,10 @@ Chat:
   converse in turn via `CompleteBody.participants`.
 - `/panel` (`/members`) — choose council/debate/group members, then the judge.
 - `/memory on|off` — enable or disable explicit Second Mind recall for chat.
+- `/memory app` — use app-wide memory for recall/list/search/add.
+- `/memory project on [path]` / `/memory project off` — use project-scoped
+  memory rooted at the detected project path, an explicit path, or app memory
+  again when disabled.
 - `/memory tags <a,b>` — restrict recall to selected memory tags.
 - `/memory list|search|add|forget|proposals|apply|reject` — manage memory notes
   and reviewed proposals without leaving the REPL.

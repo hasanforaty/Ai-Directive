@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Iterator
+from urllib.parse import urlencode
 
 import httpx
 
@@ -63,6 +64,8 @@ def stream_events(
     participants: list[str] | None = None,
     use_memory: bool = False,
     memory_tags: list[str] | None = None,
+    memory_scope: str = "app",
+    memory_project_path: str | None = None,
     compact_now: bool = False,
     compact_model: str | None = None,
     allow_paid_compaction: bool = False,
@@ -82,6 +85,9 @@ def stream_events(
         body["participants"] = participants
     if use_memory:
         body["use_memory"] = True
+        body["memory_scope"] = memory_scope
+        if memory_project_path:
+            body["memory_project_path"] = memory_project_path
         if memory_tags:
             body["memory_tags"] = memory_tags
     if compact_now:
@@ -172,16 +178,36 @@ def list_tools() -> list[dict]:
     return get_json("/api/tools")["tools"]
 
 
-def list_memory_notes() -> list[dict]:
-    return get_json("/api/memory/notes")["notes"]
+def _memory_query(scope: str = "app", project_path: str | None = None) -> str:
+    params = {"scope": scope}
+    if project_path:
+        params["project_path"] = project_path
+    return "?" + urlencode(params)
 
 
-def search_memory(query: str, tags: list[str] | None = None) -> list[dict]:
-    return _post("/api/memory/search", {"query": query, "tags": tags or []})["results"]
+def list_memory_notes(scope: str = "app", project_path: str | None = None) -> list[dict]:
+    return get_json(f"/api/memory/notes{_memory_query(scope, project_path)}")["notes"]
 
 
-def add_memory_note(title: str, body: str, tags: list[str] | None = None) -> dict:
-    return _post("/api/memory/notes", {"title": title, "body": body, "tags": tags or []})["note"]
+def search_memory(query: str, tags: list[str] | None = None,
+                  scope: str = "app", project_path: str | None = None) -> list[dict]:
+    return _post("/api/memory/search", {
+        "query": query,
+        "tags": tags or [],
+        "scope": scope,
+        "project_path": project_path,
+    })["results"]
+
+
+def add_memory_note(title: str, body: str, tags: list[str] | None = None,
+                    scope: str = "app", project_path: str | None = None) -> dict:
+    return _post("/api/memory/notes", {
+        "title": title,
+        "body": body,
+        "tags": tags or [],
+        "scope": scope,
+        "project_path": project_path,
+    })["note"]
 
 
 def delete_memory_note(note_id: str) -> bool:

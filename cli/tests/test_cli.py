@@ -118,6 +118,90 @@ def test_unknown_command_continues():
     assert commands.handle_command("/bogus", s, _console()) is True
 
 
+def test_detect_project_path_prefers_nearest_marker(tmp_path: Path):
+    root = tmp_path / "repo"
+    child = root / "src" / "pkg"
+    child.mkdir(parents=True)
+    (root / ".git").mkdir()
+
+    assert commands.detect_project_path(child) == root
+
+
+def test_memory_project_command_sets_scope(monkeypatch, tmp_path: Path):
+    project = tmp_path / "repo"
+    project.mkdir()
+    monkeypatch.chdir(project)
+
+    s = commands.Session(model_id="m")
+    commands.handle_command("/memory project on", s, _console())
+
+    assert s.use_memory is True
+    assert s.memory_scope == "project"
+    assert s.memory_project_path == str(project)
+
+    commands.handle_command("/memory project off", s, _console())
+    assert s.memory_scope == "app"
+    assert s.memory_project_path is None
+
+
+def test_memory_add_uses_active_project_scope(monkeypatch, tmp_path: Path):
+    seen = {}
+
+    def fake_add(title, body, tags, scope="app", project_path=None):
+        seen.update({"title": title, "body": body, "tags": tags, "scope": scope, "project_path": project_path})
+        return {"id": "mem_1", "title": title}
+
+    monkeypatch.setattr(backend, "add_memory_note", fake_add)
+    s = commands.Session(
+        model_id="m",
+        memory_scope="project",
+        memory_project_path=str(tmp_path),
+        memory_tags=["release"],
+    )
+
+    commands.handle_command("/memory add Plan | Ship it", s, _console())
+
+    assert seen == {
+        "title": "Plan",
+        "body": "Ship it",
+        "tags": ["release"],
+        "scope": "project",
+        "project_path": str(tmp_path),
+    }
+
+
+def test_stream_events_sends_project_memory_scope(monkeypatch):
+    seen = {}
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def iter_lines(self):
+            yield 'data: {"type":"done","source":"m","text":"","data":{}}'
+
+    class FakeStream:
+        def __enter__(self): return FakeResponse()
+        def __exit__(self, *_args): return False
+
+    def fake_stream(method, url, json, timeout):
+        seen.update({"method": method, "url": url, "json": json, "timeout": timeout})
+        return FakeStream()
+
+    monkeypatch.setattr(backend.httpx, "stream", fake_stream)
+
+    list(backend.stream_events(
+        [{"role": "user", "content": "hi"}],
+        "model",
+        use_memory=True,
+        memory_scope="project",
+        memory_project_path="/repo",
+        memory_tags=["release"],
+    ))
+
+    assert seen["json"]["memory_scope"] == "project"
+    assert seen["json"]["memory_project_path"] == "/repo"
+    assert seen["json"]["memory_tags"] == ["release"]
+
+
 # --- local agent session index ----------------------------------------------
 
 def test_session_index_path_env_override(monkeypatch, tmp_path: Path):

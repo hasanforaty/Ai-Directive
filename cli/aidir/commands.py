@@ -48,7 +48,7 @@ COMMAND_META = {
     "/tools": "choose which tools the agent may use",
     "/panel": "choose council/group members (+ judge)",
     "/members": "choose council/group members (+ judge)",
-    "/memory": "Second Mind memory: on/off/list/search/add/forget",
+    "/memory": "Second Mind memory: on/off/project/list/search/add/forget",
     "/sessions": "list locally remembered agent/team runs",
     "/resume": "resume/poll a known agent/team run id",
     "/approvals": "list or reset local approval policy",
@@ -76,6 +76,8 @@ class Session:
     workspace: bool = False               # sandboxed build/run workspace
     tools: list[str] = field(default_factory=list)     # [] → backend default set
     use_memory: bool = False
+    memory_scope: str = "app"
+    memory_project_path: str | None = None
     memory_tags: list[str] = field(default_factory=list)
     compact_model: str | None = None
     allow_paid_compaction: bool = False
@@ -98,6 +100,22 @@ def expand_files(text: str) -> tuple[str, list[str]]:
         body += "\n\nReferenced files:" + "".join(
             f"\n\n--- {path} ---\n{content}" for path, content in attached)
     return body, [path for path, _ in attached]
+
+
+def detect_project_path(start: Path | None = None) -> Path:
+    """Find the nearest project root for CLI project memory.
+
+    Prefer an existing `.aidir/memory` store, then `.aidir`, then `.git`; fall
+    back to the current directory so `/memory project on` can create a project
+    memory store for a new repo-like folder.
+    """
+    current = (start or Path.cwd()).resolve()
+    candidates = [current, *current.parents]
+    for marker in (Path(".aidir") / "memory", Path(".aidir"), Path(".git")):
+        for path in candidates:
+            if (path / marker).exists():
+                return path
+    return current
 
 
 def handle_command(line: str, session: Session, console) -> bool:
@@ -232,11 +250,30 @@ def _memory_command(arg: str, session: Session, console) -> None:
         elif sub == "off":
             session.use_memory = False
             console.print("[dim]memory recall → off[/]")
+        elif sub == "app":
+            session.memory_scope = "app"
+            session.memory_project_path = None
+            console.print("[dim]memory scope → app[/]")
+        elif sub == "project":
+            action, _, path_arg = rest.partition(" ")
+            action = action.lower()
+            if action in ("", "on"):
+                project = Path(path_arg).expanduser().resolve() if path_arg else detect_project_path()
+                session.use_memory = True
+                session.memory_scope = "project"
+                session.memory_project_path = str(project)
+                console.print(f"[dim]memory scope → project ({project})[/]")
+            elif action == "off":
+                session.memory_scope = "app"
+                session.memory_project_path = None
+                console.print("[dim]memory scope → app[/]")
+            else:
+                console.print("[yellow]usage:[/] /memory project on [path]|off")
         elif sub == "tags":
             session.memory_tags = [t.strip().lower() for t in rest.split(",") if t.strip()]
             console.print(f"[dim]memory tags → {', '.join(session.memory_tags) or '(all)'}[/]")
         elif sub == "list":
-            notes = backend.list_memory_notes()
+            notes = backend.list_memory_notes(session.memory_scope, session.memory_project_path)
             if not notes:
                 console.print("[dim]no memory notes[/]")
             for n in notes:
@@ -245,7 +282,7 @@ def _memory_command(arg: str, session: Session, console) -> None:
             if not rest:
                 console.print("[yellow]usage:[/] /memory search <query>")
                 return
-            hits = backend.search_memory(rest, session.memory_tags)
+            hits = backend.search_memory(rest, session.memory_tags, session.memory_scope, session.memory_project_path)
             if not hits:
                 console.print("[dim]no memory matches[/]")
             for h in hits:
@@ -255,7 +292,9 @@ def _memory_command(arg: str, session: Session, console) -> None:
                 console.print("[yellow]usage:[/] /memory add <title> | <body>")
                 return
             title, body = [p.strip() for p in rest.split("|", 1)]
-            note = backend.add_memory_note(title, body, session.memory_tags)
+            note = backend.add_memory_note(
+                title, body, session.memory_tags, session.memory_scope, session.memory_project_path
+            )
             console.print(f"[green]saved[/] {note['id']} {note['title']}")
         elif sub == "forget":
             if not rest:
@@ -283,7 +322,7 @@ def _memory_command(arg: str, session: Session, console) -> None:
             console.print(f"[dim]rejected proposal {proposal['id']}[/]")
         else:
             console.print(
-                "[yellow]usage:[/] /memory on|off|tags <a,b>|list|search <q>|"
+                "[yellow]usage:[/] /memory on|off|app|project on [path]|project off|tags <a,b>|list|search <q>|"
                 "add <title> | <body>|forget <id>|proposals|apply <id>|reject <id>"
             )
     except backend.BackendError as exc:
@@ -370,6 +409,8 @@ def _status(session: Session, console) -> None:
         f"workspace={'on' if session.workspace else 'off'} · "
         f"tools={', '.join(session.tools) or '(backend default)'}\n"
         f"[bold]memory[/]     {'on' if session.use_memory else 'off'}"
+        f" · scope={session.memory_scope}"
+        f"{' (' + session.memory_project_path + ')' if session.memory_project_path else ''}"
         f"{' · tags=' + ', '.join(session.memory_tags) if session.memory_tags else ''}\n"
         f"[bold]compact[/]    model={session.compact_model or 'auto'} · "
         f"paid={'allowed' if session.allow_paid_compaction else 'blocked'}\n"
