@@ -68,6 +68,8 @@ AGENTIC_CHAT_BUILTIN_TOOLS = {
     "rag_search": "use_docs",
     "memory_search": "use_memory",
 }
+CHAT_RUN_TASKS: set[asyncio.Task] = set()
+CHAT_STREAM_DONE = object()
 NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (
     "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
@@ -3153,132 +3155,188 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         else:
             req = ChatRequest(messages=history, model_id=body.model_id, options={})
 
-    async def event_stream() -> AsyncIterator[str]:
+    pending_message: dict | None = None
+    if body.pattern_id != "group_chat":
+        pending_model = body.model_id if body.tool_calling else (body.judge or body.model_id)
+        pending_message = db.add_message(
+            body.conversation_id,
+            "assistant",
+            "",
+            pending_model,
+            meta=json.dumps({"status": "running"}),
+        )
+
+    async def run_chat_to_queue(queue: asyncio.Queue) -> None:
         started_at = time.perf_counter()
-        # Tell the UI what we retrieved (so it can show the sources) before tokens.
-        if ground_sources:
-            yield _sse({"type": "status", "source": "grounding", "text": "",
-                        "data": {"phase": "sources", "sources": ground_sources}})
-        if budget_report:
-            report = budget_report
-            if body.compact_now:
-                report = {**budget_report, "manual_compaction": {"requested": True}, "compacted": True}
-            yield _sse({"type": "status", "source": "context", "text": "",
-                        "data": report})
-        if grounding_error:
-            yield _sse({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
-            return
-        # Accumulate text per source so multi-source patterns (council) work too.
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}
         tool_calls: list[dict] = []
         tool_by_step: dict[int, dict] = {}
-        async for ev in stream_pattern.stream(req):
-            if _consume_provider_usage(ev, provider_by_source):
-                continue
-            if body.tool_calling and ev.type == "status":
-                phase = (ev.data or {}).get("phase")
-                if phase == "action":
-                    action = str((ev.data or {}).get("action") or "")
-                    if action != "finish":
-                        step = int((ev.data or {}).get("step") or len(tool_calls))
-                        trace = {
-                            "id": f"step-{step}",
-                            "step": step,
-                            "tool": action,
-                            "status": "running",
-                            "input": _compact_jsonish((ev.data or {}).get("action_input"), 500),
-                        }
-                        tool_by_step[step] = trace
-                        tool_calls.append(trace)
-                        yield _sse({"type": "status", "source": "tools", "text": "",
-                                    "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
-                    continue
-                if phase == "observation":
-                    step = int((ev.data or {}).get("step") or 0)
-                    result = (ev.data or {}).get("result")
-                    trace = tool_by_step.get(step)
-                    if trace is None:
-                        trace = {
-                            "id": f"step-{step}",
-                            "step": step,
-                            "tool": str((ev.data or {}).get("tool") or "tool"),
-                            "status": "running",
-                            "input": "",
-                        }
-                        tool_by_step[step] = trace
-                        tool_calls.append(trace)
-                    is_error = isinstance(result, dict) and bool(result.get("error"))
-                    trace["status"] = "error" if is_error else "done"
-                    trace["output"] = _compact_jsonish(result, 700)
-                    if is_error:
-                        trace["error"] = str(result.get("error"))
-                    yield _sse({"type": "status", "source": "tools", "text": "",
-                                "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
-                    continue
-            if ev.type == "token":
-                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
-            yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-            # If the client closed the tab, stop pulling the pattern — this halts
-            # the next turn of sequential patterns (group/single) instead of
-            # running (and billing) models nobody is watching. Skip persisting a
-            # partial answer for the abandoned run.
-            if await request.is_disconnected():
+        error_texts: list[str] = []
+
+        async def publish(event: dict) -> None:
+            await queue.put(event)
+
+        def persist_pending_error(message: str) -> None:
+            if not pending_message:
+                return
+            meta_obj: dict = {"status": "error"}
+            if ground_sources:
+                meta_obj["sources"] = ground_sources
+            if tool_calls:
+                meta_obj["tool_calls"] = tool_calls
+            db.update_message(
+                pending_message["id"],
+                content=f"⚠ {message}",
+                model_id="__error__",
+                meta=json.dumps(meta_obj),
+            )
+
+        try:
+            # Tell the UI what we retrieved (so it can show the sources) before tokens.
+            if ground_sources:
+                await publish({"type": "status", "source": "grounding", "text": "",
+                               "data": {"phase": "sources", "sources": ground_sources}})
+            if budget_report:
+                report = budget_report
+                if body.compact_now:
+                    report = {**budget_report, "manual_compaction": {"requested": True}, "compacted": True}
+                await publish({"type": "status", "source": "context", "text": "",
+                               "data": report})
+            if grounding_error:
+                await publish({"type": "error", "source": "grounding", "text": grounding_error, "data": {}})
+                persist_pending_error(grounding_error)
                 return
 
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
-        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
+            async for ev in stream_pattern.stream(req):
+                if _consume_provider_usage(ev, provider_by_source):
+                    continue
+                if body.tool_calling and ev.type == "status":
+                    phase = (ev.data or {}).get("phase")
+                    if phase == "action":
+                        action = str((ev.data or {}).get("action") or "")
+                        if action != "finish":
+                            step = int((ev.data or {}).get("step") or len(tool_calls))
+                            trace = {
+                                "id": f"step-{step}",
+                                "step": step,
+                                "tool": action,
+                                "status": "running",
+                                "input": _compact_jsonish((ev.data or {}).get("action_input"), 500),
+                            }
+                            tool_by_step[step] = trace
+                            tool_calls.append(trace)
+                            await publish({"type": "status", "source": "tools", "text": "",
+                                           "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
+                        continue
+                    if phase == "observation":
+                        step = int((ev.data or {}).get("step") or 0)
+                        result = (ev.data or {}).get("result")
+                        trace = tool_by_step.get(step)
+                        if trace is None:
+                            trace = {
+                                "id": f"step-{step}",
+                                "step": step,
+                                "tool": str((ev.data or {}).get("tool") or "tool"),
+                                "status": "running",
+                                "input": "",
+                            }
+                            tool_by_step[step] = trace
+                            tool_calls.append(trace)
+                        is_error = isinstance(result, dict) and bool(result.get("error"))
+                        trace["status"] = "error" if is_error else "done"
+                        trace["output"] = _compact_jsonish(result, 700)
+                        if is_error:
+                            trace["error"] = str(result.get("error"))
+                        await publish({"type": "status", "source": "tools", "text": "",
+                                       "data": {"phase": "tool_calls", "tool_calls": tool_calls}})
+                        continue
+                if ev.type == "token":
+                    by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+                elif ev.type == "error":
+                    error_texts.append(ev.text or "model returned an error")
+                await publish({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
 
-        # Group chat: persist each AI's turn as its own message, in order.
-        if body.pattern_id == "group_chat" and body.participants:
-            for pid in body.participants:
-                text = by_source.get(pid, "")
-                if text:
-                    source_usage = usage["sources"].get(pid, {})
-                    per_source_usage = {
-                        **usage,
-                        "output_tokens_est": source_usage.get("output_tokens_est", usage["output_tokens_est"]),
-                        "total_tokens_est": usage["input_tokens_est"] + source_usage.get("output_tokens_est", 0),
-                        "sources": {pid: source_usage},
-                        "estimated": source_usage.get("estimated", True),
-                        "usage_source": "estimate" if source_usage.get("estimated", True) else "provider",
-                    }
-                    for key in ("input_tokens", "output_tokens", "total_tokens"):
-                        if key in source_usage:
-                            per_source_usage[key] = source_usage[key]
-                    meta_obj = {"usage": per_source_usage}
-                    if ground_sources:
-                        meta_obj["sources"] = ground_sources
-                    db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps(meta_obj))
-            return
+            usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
+            await publish({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
-        # Persist the canonical answer: the judge's for council/debate, else the lone source.
-        final = by_source.get("judge")
-        final_model = body.judge or body.model_id
-        if final is None and len(by_source) == 1:
-            (only_source, final), = by_source.items()
-            final_model = only_source
-        if body.tool_calling:
-            final_model = body.model_id
+            # Group chat: persist each AI's turn as its own message, in order.
+            if body.pattern_id == "group_chat" and body.participants:
+                for pid in body.participants:
+                    text = by_source.get(pid, "")
+                    if text:
+                        source_usage = usage["sources"].get(pid, {})
+                        per_source_usage = {
+                            **usage,
+                            "output_tokens_est": source_usage.get("output_tokens_est", usage["output_tokens_est"]),
+                            "total_tokens_est": usage["input_tokens_est"] + source_usage.get("output_tokens_est", 0),
+                            "sources": {pid: source_usage},
+                            "estimated": source_usage.get("estimated", True),
+                            "usage_source": "estimate" if source_usage.get("estimated", True) else "provider",
+                        }
+                        for key in ("input_tokens", "output_tokens", "total_tokens"):
+                            if key in source_usage:
+                                per_source_usage[key] = source_usage[key]
+                        meta_obj = {"usage": per_source_usage}
+                        if ground_sources:
+                            meta_obj["sources"] = ground_sources
+                        db.add_message(body.conversation_id, "assistant", text, pid, meta=json.dumps(meta_obj))
+                return
 
-        # For council/debate, also store the panel so the turn can be re-expanded later;
-        # for any grounded turn, store the sources so they reload with the message.
-        meta_obj: dict = {}
-        if body.pattern_id in MEMBER_JUDGE_PATTERNS and body.members:
-            meta_obj = {
-                "pattern": body.pattern_id,
-                "memberOrder": body.members,
-                "judgeId": body.judge,
-                "members": {m: by_source.get(m, "") for m in body.members},
-            }
-        if ground_sources:
-            meta_obj["sources"] = ground_sources
-        if tool_calls:
-            meta_obj["tool_calls"] = tool_calls
-        meta_obj["usage"] = usage
-        meta = json.dumps(meta_obj) if meta_obj else None
-        if final:
-            db.add_message(body.conversation_id, "assistant", final, final_model, meta=meta)
+            # Persist the canonical answer: the judge's for council/debate, else the lone source.
+            final = by_source.get("judge")
+            final_model = body.judge or body.model_id
+            if final is None and len(by_source) == 1:
+                (only_source, final), = by_source.items()
+                final_model = only_source
+            if body.tool_calling:
+                final_model = body.model_id
+
+            # For council/debate, also store the panel so the turn can be re-expanded later;
+            # for any grounded turn, store the sources so they reload with the message.
+            meta_obj: dict = {"status": "done"}
+            if body.pattern_id in MEMBER_JUDGE_PATTERNS and body.members:
+                meta_obj = {
+                    **meta_obj,
+                    "pattern": body.pattern_id,
+                    "memberOrder": body.members,
+                    "judgeId": body.judge,
+                    "members": {m: by_source.get(m, "") for m in body.members},
+                }
+            if ground_sources:
+                meta_obj["sources"] = ground_sources
+            if tool_calls:
+                meta_obj["tool_calls"] = tool_calls
+            meta_obj["usage"] = usage
+            meta = json.dumps(meta_obj)
+            if final and pending_message:
+                db.update_message(pending_message["id"], content=final, model_id=final_model, meta=meta)
+            elif final:
+                db.add_message(body.conversation_id, "assistant", final, final_model, meta=meta)
+            elif error_texts:
+                persist_pending_error("\n".join(error_texts))
+            elif pending_message:
+                persist_pending_error("No response was produced.")
+        except Exception as exc:
+            message = str(exc) or exc.__class__.__name__
+            await publish({"type": "error", "source": "chat", "text": message, "data": {}})
+            persist_pending_error(message)
+        finally:
+            await queue.put(CHAT_STREAM_DONE)
+
+    queue: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(run_chat_to_queue(queue))
+    CHAT_RUN_TASKS.add(task)
+    task.add_done_callback(CHAT_RUN_TASKS.discard)
+
+    async def event_stream() -> AsyncIterator[str]:
+        while True:
+            event = await queue.get()
+            if event is CHAT_STREAM_DONE:
+                break
+            yield _sse(event)
+            if await request.is_disconnected():
+                break
 
     return StreamingResponse(
         event_stream(),

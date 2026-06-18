@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Data model
@@ -50,10 +50,13 @@ safe attachment metadata (`id,name,size,type,kind`) used by reloadable previews
 and attachment cleanup; for grounded turns `meta` stores the `sources` (docs/web)
 so citations reload with the message; agentic chat assistant turns may store
 `tool_calls` (`id,step,tool,status,input?,output?,error?`) so read-only tool
-traces reload with the answer; assistant turns may also store `usage` with
-estimated input/output/total tokens, optional provider-reported exact token
-fields, `usage_source`, source-level usage slices, and duration for replayable
-cost visibility. Cascades on conversation delete; the API deletes now-unreferenced
+traces reload with the answer; in-flight assistant turns store
+`status:"running"` in `meta` and hydrate as `pending:true`, then the same row is
+updated to `status:"done"` or `status:"error"` when the background chat run
+finishes; assistant turns may also store `usage` with estimated
+input/output/total tokens, optional provider-reported exact token fields,
+`usage_source`, source-level usage slices, and duration for replayable cost
+visibility. Cascades on conversation delete; the API deletes now-unreferenced
 uploaded files separately.
 
 Indexed by `conversation_id` (`idx_messages_conversation_id`) because conversation
