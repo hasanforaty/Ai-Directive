@@ -214,6 +214,9 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
                 <div className="mb-1 flex items-center gap-2 text-xs">
                   <span className="font-medium text-foreground">{h.title}</span>
                   {h.source && <span className="truncate text-muted-foreground">· {h.source}</span>}
+                  {h.match_reasons?.map((reason) => (
+                    <Badge key={reason} variant="secondary" className="shrink-0 capitalize">{reason}</Badge>
+                  ))}
                   <Badge variant="outline" className="ml-auto shrink-0">score {h.score.toFixed(3)}</Badge>
                 </div>
                 <p className="line-clamp-4 text-sm text-muted-foreground">{h.text}</p>

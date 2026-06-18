@@ -346,6 +346,7 @@ export interface RagHit {
   ordinal: number
   text: string
   score: number
+  match_reasons?: string[]
 }
 
 export interface RagIngestResult {

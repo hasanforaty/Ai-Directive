@@ -173,6 +173,7 @@ def test_retrieve_uses_lexical_signal_for_rare_exact_terms(monkeypatch):
     assert [h["title"] for h in hits] == ["Launch brief"]
     assert hits[0]["vector_score"] == 0
     assert hits[0]["lexical_score"] > 0
+    assert "exact text" in hits[0]["match_reasons"]
 
 
 def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
@@ -184,6 +185,18 @@ def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
 
     assert [h["title"] for h in hits] == ["Project Cobalt"]
     assert hits[0]["lexical_score"] > 0
+    assert "title" in hits[0]["match_reasons"]
+    assert "file" in hits[0]["match_reasons"]
+
+
+def test_retrieve_exposes_title_file_token_match_reason(monkeypatch):
+    _fake_embedder(monkeypatch)
+    rag.ingest("Project Apollo Notes", "No named token here.", source="apollo-plan.md")
+
+    hits = rag.retrieve("project notes", k=5)
+
+    assert [h["title"] for h in hits] == ["Project Apollo Notes"]
+    assert "title/file terms" in hits[0]["match_reasons"]
 
 
 def test_retrieve_can_be_limited_to_tags(monkeypatch):
