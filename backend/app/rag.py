@@ -77,6 +77,32 @@ def _tokens(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
+def _norm_text(value: str | None) -> str:
+    return " ".join(str(value or "").lower().split())
+
+
+def _match_reasons(query: str, chunk: dict) -> list[str]:
+    phrase = _norm_text(query)
+    terms = set(_tokens(query))
+    if not phrase and not terms:
+        return []
+    title = _norm_text(chunk.get("title"))
+    source = _norm_text(chunk.get("source"))
+    text = _norm_text(chunk.get("text"))
+    reasons: list[str] = []
+    if phrase and title and phrase in title:
+        reasons.append("title")
+    if phrase and source and phrase in source:
+        reasons.append("file")
+    if phrase and text and phrase in text:
+        reasons.append("exact text")
+    if terms:
+        title_source_terms = set(_tokens(f"{chunk.get('title') or ''} {chunk.get('source') or ''}"))
+        if terms.issubset(title_source_terms) and not any(reason in reasons for reason in ("title", "file")):
+            reasons.append("title/file terms")
+    return reasons
+
+
 def _source_label(title: str | None, source: str | None) -> str:
     title = " ".join(str(title or "").split())
     source = " ".join(str(source or "").split())
@@ -119,6 +145,7 @@ def _lexical_scores(query: str, chunks: list[dict]) -> dict[int, float]:
     avg_len = sum(length for *_rest, length in docs) / n_docs
     raw: dict[int, float] = {}
     phrase = " ".join(q_terms.keys())
+    chunks_by_id = {chunk["id"]: chunk for chunk in chunks}
 
     for chunk_id, lower_text, counts, length in docs:
         score = 0.0
@@ -132,6 +159,13 @@ def _lexical_scores(query: str, chunks: list[dict]) -> dict[int, float]:
             score += idf * ((tf * 2.2) / denom) * min(qtf, 2)
         if phrase and phrase in lower_text:
             score += 0.35
+        reasons = _match_reasons(query, chunks_by_id.get(chunk_id, {}))
+        if "title" in reasons:
+            score += 0.5
+        if "file" in reasons:
+            score += 0.45
+        if "title/file terms" in reasons:
+            score += 0.25
         raw[chunk_id] = score
 
     best = max(raw.values(), default=0.0)
@@ -190,6 +224,7 @@ def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) ->
             "vector_score": round(vector_score, 4),
             "lexical_score": round(lexical_score, 4),
             "source_label": _source_label(c["title"], c["source"]),
+            "match_reasons": _match_reasons(query, c),
         })
     scored.sort(key=lambda x: x["score"], reverse=True)
     out = _rerank_diverse(scored, k)

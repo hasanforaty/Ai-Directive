@@ -373,14 +373,16 @@ ingestion observability counts `{title, id, chunks, dims, tags}`.
 `retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
 vector + lexical score in plain Python** (no numpy/second datastore — fine for
 local single-user scale). The lexical side is BM25-style term saturation over
-title/source/text plus a small exact-phrase boost, so rare project names, IDs,
-and filenames can win even when embeddings miss them. A lightweight diversity
-reranker penalizes repeated chunks from the same document so equally relevant
-sources stay visible. Retrieval optionally limits candidates to documents with
-selected Knowledge tags and returns
+title/source/text plus exact text/title/file boosts, so rare project names, IDs,
+and filenames can win even when embeddings miss them. Retrieval also returns
+`match_reasons` (`title`, `file`, `exact text`, `title/file terms`) so the UI can
+show why an exact match was promoted. A lightweight diversity reranker penalizes
+repeated chunks from the same document so equally relevant sources stay visible.
+Retrieval optionally limits candidates to documents with selected Knowledge tags
+and returns
 `[{chunk_id, doc_id, title, source, source_label, citation, ordinal, text, score,
-vector_score, lexical_score, rerank_score}]` so answers can cite the source and
-debugging can see which signal won. Scale path
+vector_score, lexical_score, rerank_score, match_reasons}]` so answers can cite
+the source and debugging can see which signal won. Scale path
 (documented, isolated to this module): swap vector ranking for `sqlite-vec` KNN
 and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
 Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL

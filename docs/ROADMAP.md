@@ -562,12 +562,16 @@ Scope:
 Goal: improve retrieval precision and user confidence after Knowledge tags and
 hybrid retrieval.
 
+Status: exact-match confidence slice implemented. Retrieval now boosts exact
+title/file/text matches and returns `match_reasons`; the Knowledge search UI
+shows those reason badges beside scored passages.
+
 Scope:
 
 - Add optional reranking for ambiguous Knowledge corpora, preferably
   dependency-light first and model-assisted only when explicitly configured.
 - Improve citation hovercards/source titles and make exact title/file matches
-  more visible.
+  more visible. Exact title/file/text badges are done; richer hovercards remain.
 - Add eval fixtures for tag-scoped retrieval, exact-string facts, multi-document
   diversity, and converted Markdown documents.
 
