@@ -114,13 +114,17 @@ clients. It is text-only, `single_chat` only, protected by
 `AIDIR_ANTHROPIC_COMPAT_TOKEN`, and defaults to local Ollama chat models unless
 `AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD=1` is set.
 
-`gateway.py` is the Phase 1 foundation for planned Connection Control / API
-Gateway Routes. It generates one-time plaintext `aidir_...` tokens, stores only
-PBKDF2-SHA256 token hashes in `api_connections`, verifies tokens with constant
-time comparison, validates exposed model aliases/API styles/route types, rotates
-tokens, and records redacted gateway audit events. It does not yet expose
-provider-compatible execution endpoints; `/v1/chat/completions` routing is the
-next phase and should build on these helpers.
+`gateway.py` is the foundation for Connection Control / API Gateway Routes. It
+generates one-time plaintext `aidir_...` tokens, stores only PBKDF2-SHA256 token
+hashes in `api_connections`, verifies tokens with constant-time comparison,
+validates exposed model aliases/API styles/route types, rotates tokens, and
+records redacted gateway audit events. `main.py` exposes the first
+provider-compatible gateway slice: `GET /v1/models` authenticates a gateway
+bearer token and returns only that token's exposed alias, while
+`POST /v1/chat/completions` accepts non-streaming OpenAI-compatible chat
+requests for `chat` routes, resolves the alias to `route_config.model_id`, runs
+the existing `single_chat` pattern, returns OpenAI-style `choices`/`usage`, and
+records latency/usage/error audit events without prompt bodies or tokens.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

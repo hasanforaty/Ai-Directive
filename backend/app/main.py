@@ -34,11 +34,11 @@ import httpx
 import psutil
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -430,6 +430,24 @@ class AnthropicMessageBody(BaseModel):
     temperature: float | None = None
     metadata: dict | None = None
     stop_sequences: list[str] | None = None
+
+
+class OpenAIChatMessage(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    role: str
+    content: str | list[dict] | None = None
+
+
+class OpenAIChatCompletionBody(BaseModel):
+    """Minimal OpenAI /v1/chat/completions compatibility body."""
+    model_config = {"extra": "forbid"}
+
+    model: str
+    messages: list[OpenAIChatMessage]
+    stream: bool = False
+    temperature: float | None = None
+    max_tokens: int | None = None
 
 
 class AgentRunBody(BaseModel):
@@ -845,6 +863,95 @@ def _anthropic_sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _openai_error_response(message: str, status_code: int = 400,
+                           error_type: str = "invalid_request_error",
+                           code: str | None = None) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"message": message, "type": error_type, "param": None, "code": code}},
+    )
+
+
+def _openai_bearer_token(request: Request) -> str | None:
+    auth = request.headers.get("authorization") or ""
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return token.strip() or None
+
+
+def _openai_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text":
+                parts.append(str(block.get("text") or ""))
+        return "\n".join(p for p in parts if p)
+    return str(content or "")
+
+
+def _openai_messages(body: OpenAIChatCompletionBody) -> list[dict]:
+    out: list[dict] = []
+    for message in body.messages:
+        if message.role not in {"system", "user", "assistant"}:
+            raise ValueError("messages role must be 'system', 'user', or 'assistant'")
+        text = _openai_text(message.content)
+        if text:
+            out.append({"role": message.role, "content": text})
+    if not any(m["role"] == "user" for m in out):
+        raise ValueError("at least one user message is required")
+    return out
+
+
+def _openai_usage(usage_obj: dict) -> dict:
+    prompt_tokens = usage_obj.get("input_tokens") or usage_obj.get("input_tokens_est") or 0
+    completion_tokens = usage_obj.get("output_tokens") or usage_obj.get("output_tokens_est") or 0
+    total_tokens = usage_obj.get("total_tokens") or usage_obj.get("total_tokens_est") or (
+        prompt_tokens + completion_tokens
+    )
+    return {
+        "prompt_tokens": int(prompt_tokens),
+        "completion_tokens": int(completion_tokens),
+        "total_tokens": int(total_tokens),
+    }
+
+
+async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict]:
+    if connection.get("route_type") != "chat":
+        raise ValueError(f"alias '{body.model}' is configured as {connection.get('route_type')}, not chat")
+    route_config = connection.get("route_config") or {}
+    model_id = str(route_config.get("model_id") or "").strip()
+    if not model_id:
+        raise ValueError("gateway route is missing route_config.model_id")
+    pattern = get_pattern("single_chat")
+    if pattern is None:
+        raise RuntimeError("single_chat pattern is not registered")
+    messages = _apply_response_profile(_openai_messages(body))
+    req = ChatRequest(messages=messages, model_id=model_id, options={})
+    started_at = time.perf_counter()
+    by_source: dict[str, str] = {}
+    provider_by_source: dict[str, dict] = {}
+    async for ev in pattern.stream(req):
+        if _consume_provider_usage(ev, provider_by_source):
+            continue
+        if ev.type == "token":
+            by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+        elif ev.type == "error":
+            raise RuntimeError(ev.text or "model failed")
+    text = next((value for value in by_source.values() if value), "")
+    usage_obj = _usage_snapshot(
+        req=req,
+        output_by_source=by_source,
+        started_at=started_at,
+        provider_by_source=provider_by_source,
+    )
+    return text, _openai_usage(usage_obj)
+
+
 def _node_candidate_urls(request: Request) -> list[str]:
     parsed = urlparse(str(request.base_url))
     scheme = parsed.scheme or "http"
@@ -965,6 +1072,95 @@ async def node_complete(request: Request, body: NodeCompleteBody) -> StreamingRe
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/v1/models")
+async def openai_models(request: Request):
+    """OpenAI-compatible model list for Connection Control gateway tokens."""
+    token = _openai_bearer_token(request)
+    if not token:
+        return _openai_error_response("Missing bearer token", 401, "authentication_error", "invalid_api_key")
+    connection = gateway.authenticate_token(token, api_style="openai")
+    if connection is None:
+        return _openai_error_response("Invalid API key", 401, "authentication_error", "invalid_api_key")
+    alias = connection["model_alias"]
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": alias,
+                "object": "model",
+                "created": 0,
+                "owned_by": "ai-directive",
+            }
+        ],
+    }
+
+
+@app.post("/v1/chat/completions")
+async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBody):
+    """OpenAI-compatible non-streaming chat completions backed by a gateway route."""
+    token = _openai_bearer_token(request)
+    if not token:
+        return _openai_error_response("Missing bearer token", 401, "authentication_error", "invalid_api_key")
+    connection = gateway.authenticate_token(token, api_style="openai", model_alias=body.model)
+    if connection is None:
+        return _openai_error_response("Invalid API key or model alias", 401, "authentication_error", "invalid_api_key")
+    started_at = time.perf_counter()
+    if body.stream:
+        gateway.record_event(
+            connection,
+            status="error",
+            error="streaming chat completions are not supported by this gateway route yet",
+            latency_ms=0,
+            usage={},
+        )
+        return _openai_error_response(
+            "stream=true is not supported by this gateway endpoint yet",
+            400,
+            "invalid_request_error",
+            "unsupported_streaming",
+        )
+    try:
+        text, usage_obj = await _run_openai_chat_connection(connection, body)
+    except ValueError as exc:
+        gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={},
+        )
+        return _openai_error_response(str(exc), 400, "invalid_request_error")
+    except Exception as exc:
+        gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={},
+        )
+        return _openai_error_response(str(exc), 502, "api_error", "upstream_error")
+    gateway.record_event(
+        connection,
+        status="ok",
+        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+        usage=usage_obj,
+    )
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": body.model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": usage_obj,
+    }
 
 
 @app.get("/api/models/cloud")
