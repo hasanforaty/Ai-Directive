@@ -398,6 +398,9 @@ Active/open themes:
 - More MCP/security hardening as host-executed tools become more useful.
 - RAG quality and Memory follow-ups driven by evals and real-usecase QA.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
+- Connection Control / API Gateway Routes: user-generated tokens that expose an
+  OpenAI/Anthropic-compatible alias while internally routing to Chat, Council,
+  Group, Workflow, and RAG-scoped Knowledge.
 - Faster local inference experiments when Ollama exposes the required paths.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the detailed plan.

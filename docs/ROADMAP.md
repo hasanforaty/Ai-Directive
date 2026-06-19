@@ -442,6 +442,179 @@ Scope:
   rows (`>`) like Web Fetch, instead of showing every setting at the top level.
 - Keep the one-click "compact next turn" affordance visible in the drill-in view.
 
+### 16. Connection Control / API Gateway Routes
+
+Goal: let the user give an external application one AI Directive token and map
+that token to an internal route such as Chat, Council, Group, Workflow, or later
+Agent, without exposing which provider/model/orchestration is actually used.
+The external app calls a familiar provider-compatible API; AI Directive returns
+only the final response.
+
+Status: planned. This is a user-requested feature and should not be implemented
+ad hoc; keep it phase-gated because it touches auth, routing, RAG, workflow
+execution, logs, usage/cost controls, and provider-compatible API semantics.
+
+Core product contract:
+
+- External clients receive an AI Directive token and call an OpenAI-compatible
+  or Anthropic-compatible endpoint.
+- The token maps to one or more user-named exposed model aliases such as
+  `aidir-coder` or `project-docs-council`.
+- The client does not choose arbitrary internal models by default. It requests
+  an alias; AI Directive resolves that alias to a configured route.
+- The route can enable Knowledge/RAG, Memory, Web/Web Fetch, and tool-calling
+  with explicit per-connection permissions.
+- The response must be shaped like the external API the client called while the
+  internal run may be Chat, Council, Group, Workflow, or Agent.
+- Store token hashes only; show plaintext tokens only at generation/rotation.
+
+Recommended phases:
+
+#### Phase 1. Gateway Data Model And Token Contract
+
+Goal: add the persistent connection/alias model without yet exposing broad
+external execution.
+
+Scope:
+
+- Add `api_connections` with name, enabled flag, token hash, API style
+  (`openai`, `anthropic`, or `both`), exposed aliases, route type, route config
+  JSON, limits JSON, created/updated timestamps, and rotation metadata.
+- Add `api_connection_events` for request audit rows: connection id, alias,
+  route type, status, latency, usage summary, error class/message, and created
+  timestamp. Do not store prompt bodies or tokens in events.
+- Add token generation, one-time plaintext display, hash verification,
+  enable/disable, revoke, and rotate helpers.
+- Decide the first supported alias shape: start with one alias per connection
+  unless the UI cost of multiple aliases is clearly worth it.
+- Tests: token hash verification, rotation/revocation, disabled connection
+  rejection, event redaction.
+
+#### Phase 2. OpenAI-Compatible Chat Gateway MVP
+
+Goal: make the common external-app path work first.
+
+Scope:
+
+- Add authenticated `GET /v1/models` for gateway tokens. It returns only the
+  aliases that token is allowed to use.
+- Add non-streaming `POST /v1/chat/completions` for a Chat route.
+- Convert OpenAI messages into AI Directive messages, run the mapped single-chat
+  route, and convert the final answer back into OpenAI-compatible JSON.
+- Ignore or reject unsupported OpenAI fields explicitly instead of silently
+  pretending to support them.
+- Record usage/latency/event rows.
+- Tests: auth, alias mismatch, disabled connection, non-stream response shape,
+  route errors converted to provider-compatible errors.
+
+#### Phase 3. RAG-Aware Route Configuration
+
+Goal: make Knowledge/RAG a first-class connection feature, because this is one
+of the main reasons to hide AI Directive behind a provider-compatible token.
+
+Scope:
+
+- Route config supports `use_docs`, `doc_tags`, `fetch_urls` policy,
+  `use_memory`, `memory_scope`, `memory_project_path`, `memory_tags`,
+  `use_web`, and `memory_mode`/`memory_turns`.
+- For external apps, prefer tag-scoped Knowledge routes such as
+  "this token answers only from `project-a` and `api-docs`."
+- Use existing `grounding.gather(...)`, `rag.retrieve(...)`, source chips, and
+  prompt-budget paths rather than creating a separate RAG stack.
+- Persist source metadata in gateway events only as bounded summaries or ids;
+  avoid storing full retrieved chunks in audit logs.
+- Tests: tag-scoped retrieval, no-doc fallback/error behavior, exact-field
+  citation behavior, prompt-budget fit with retrieved context.
+
+#### Phase 4. Council / Group / Workflow Route Types
+
+Goal: let one external token hide higher-level AI Directive orchestration.
+
+Scope:
+
+- Add a shared backend runner:
+  `run_connection_route(connection, provider_request) -> GatewayResult`.
+- Support route type `council`: configured members, judge, grounding flags, and
+  final judge response returned to the caller.
+- Support route type `group`: configured participants; define clearly whether
+  the returned final response is concatenated participant replies, a selected
+  participant, or a configured judge/aggregator follow-up.
+- Support route type `workflow`: run a selected workflow with mapped input and
+  return the configured final output field.
+- Keep mutating workflow/tool routes disabled unless the connection explicitly
+  allows them and the workflow step has its existing trust marker.
+- Tests: each route type returns one final response, errors are durable/audited,
+  usage is rolled up, and RAG settings flow through route execution.
+
+#### Phase 5. Settings UI And Local Test Harness
+
+Goal: make the feature usable and inspectable without asking users to edit JSON.
+
+Scope:
+
+- Settings section: "Connections" / "API Gateway Routes".
+- Create/edit connection: name, enabled, API style, alias, route type, model or
+  members/judge/workflow, RAG/Memory/Web toggles, tag selectors, limits, and
+  paid-model permission.
+- Generate/rotate/revoke token with one-time copy UX.
+- Show OpenAI and Anthropic client snippets with base URL, alias, and token
+  placeholder.
+- Add a "Test route" button that sends a prompt through the selected route and
+  shows final response, usage, sources, and event row.
+- Add recent call logs with status/latency/usage and no prompt-body leakage.
+
+#### Phase 6. Anthropic-Compatible Gateway And Streaming
+
+Goal: broaden compatibility after the non-stream OpenAI path is stable.
+
+Scope:
+
+- Extend the existing Anthropic-compatible `/v1/messages` work so gateway
+  tokens can route through Connection Control instead of only the current static
+  local-compatible behavior.
+- Add streaming for OpenAI-compatible chat completions and Anthropic messages
+  where the mapped route supports meaningful streaming.
+- For Council/Workflow routes, decide whether to stream internal intermediate
+  events or only stream final text; default to final-text-compatible streaming
+  unless the client opts into AI Directive-specific event metadata.
+- Tests: Anthropic auth/shape, streaming frame shape, disconnect behavior, and
+  durable event audit.
+
+#### Phase 7. Limits, Cost Controls, And Security Hardening
+
+Goal: make it safe to hand tokens to other local apps and services.
+
+Scope:
+
+- Per-connection max request body size, max prompt tokens, max runtime, max
+  calls per window, and optional daily usage/cost budgets.
+- Paid model use is disabled by default and must be explicitly enabled per
+  connection.
+- Tool calling, mutating tools, Web, Memory, and broad Knowledge access are all
+  opt-in per connection.
+- Add clear errors for limit exceeded, disabled paid route, disabled tool, and
+  missing RAG/embed/search services.
+- Add Dev/Settings health checks for gateway auth, active connections, recent
+  failures, and route smoke tests.
+- Security review: token leakage, prompt/log retention, SSRF in URL fetch
+  policies, workflow mutation gates, and provider-compatible error leakage.
+
+#### Phase 8. CLI And Documentation Polish
+
+Goal: make Connection Control easy to adopt from scripts and external tools.
+
+Scope:
+
+- CLI commands to list/create/test/revoke connections, or at least print the
+  current gateway aliases and example client config.
+- README section with example OpenAI-compatible and Anthropic-compatible client
+  setup.
+- API docs with supported/unsupported fields and route behavior.
+- Architecture docs showing external app -> gateway token -> internal route ->
+  provider/orchestration -> final provider-compatible response.
+- Real-usecase test checklist for Cursor-like clients, simple Python OpenAI SDK,
+  curl, and Anthropic SDK where supported.
+
 ## Parallel Work Rules For Upcoming Phases
 
 - Use a new worktree for every independent phase or fix.
