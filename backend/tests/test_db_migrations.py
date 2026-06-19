@@ -78,6 +78,8 @@ def test_fresh_db_initializes_schema_version_and_message_index(tmp_path, monkeyp
     assert _user_version(path) == db.SCHEMA_VERSION
     assert "idx_messages_conversation_id" in _message_indexes(path)
     assert "mcp_tool_calls" in _tables(path)
+    assert "api_connections" in _tables(path)
+    assert "api_connection_events" in _tables(path)
     assert not (tmp_path / db.BACKUP_DIR_NAME).exists()
 
 
