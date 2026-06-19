@@ -450,11 +450,12 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phase 1 data model/token contract implemented; provider-compatible
-execution endpoints and UI remain planned. This is a user-requested feature and
-should not be implemented ad hoc; keep it phase-gated because it touches auth,
-routing, RAG, workflow execution, logs, usage/cost controls, and
-provider-compatible API semantics.
+Status: Phase 1 data model/token contract and Phase 2 OpenAI-compatible
+single-chat MVP are implemented. RAG-aware routes, council/group/workflow
+routing, UI, streaming, Anthropic gateway tokens, and hardening remain planned.
+This is a user-requested feature and should not be implemented ad hoc; keep it
+phase-gated because it touches auth, routing, RAG, workflow execution, logs,
+usage/cost controls, and provider-compatible API semantics.
 
 Core product contract:
 
@@ -501,6 +502,14 @@ Scope:
 #### Phase 2. OpenAI-Compatible Chat Gateway MVP
 
 Goal: make the common external-app path work first.
+
+Status: implemented. `GET /v1/models` authenticates Connection Control gateway
+tokens and returns only the token's exposed alias. `POST /v1/chat/completions`
+accepts non-streaming OpenAI-compatible chat requests for `chat` routes, maps
+the alias to `route_config.model_id`, runs the existing `single_chat` pattern,
+returns OpenAI-style choices/usage, rejects unsupported streaming/unknown
+fields/non-chat routes explicitly, and records redacted usage/latency/error
+gateway events without prompt bodies.
 
 Scope:
 
