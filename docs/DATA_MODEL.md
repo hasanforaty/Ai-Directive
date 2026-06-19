@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`3`; `init_db()` upgrades older DBs to that version and both startup and normal
+`4`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -87,6 +87,26 @@ Declarative custom cloud-provider definitions imported from JSON. Columns:
 plugins. V1 supports OpenAI-compatible providers with bearer auth, a base URL,
 and either static model rows or a basic OpenAI-style models endpoint. Deleting a
 provider profile also deletes its encrypted row from `provider_secrets`.
+
+### api_connections
+Connection Control / API Gateway route definitions. Columns: `id`, display
+`name`, `token_hash` (PBKDF2-SHA256; plaintext tokens are never stored),
+`token_prefix` for user-visible identification, `enabled`, `api_style`
+(`openai` | `anthropic` | `both`), unique `model_alias`, `route_type`
+(`chat` | `council` | `group` | `workflow` | `agent`), `route_config` JSON,
+`limits` JSON, `token_rotated_at`, `created_at`, and `updated_at`.
+
+Normal list/get helpers intentionally remove `token_hash` and expose only
+`token_configured` plus the prefix. Internal gateway authentication uses a
+separate auth-row helper and strips the hash before returning a matched
+connection.
+
+### api_connection_events
+Safe audit rows for future provider-compatible gateway calls. Columns:
+`id`, nullable `connection_id`, `connection_name`, `model_alias`, `route_type`,
+`status`, redacted/truncated `error`, optional `latency_ms`, `usage` JSON, and
+`created_at`. Prompt bodies, response text, plaintext tokens, and token hashes
+must not be stored here.
 
 ### remote_nodes
 Controller-side trusted AI Directive node definitions. Columns: `id`, unique

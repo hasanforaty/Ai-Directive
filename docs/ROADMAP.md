@@ -450,9 +450,11 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: planned. This is a user-requested feature and should not be implemented
-ad hoc; keep it phase-gated because it touches auth, routing, RAG, workflow
-execution, logs, usage/cost controls, and provider-compatible API semantics.
+Status: Phase 1 data model/token contract implemented; provider-compatible
+execution endpoints and UI remain planned. This is a user-requested feature and
+should not be implemented ad hoc; keep it phase-gated because it touches auth,
+routing, RAG, workflow execution, logs, usage/cost controls, and
+provider-compatible API semantics.
 
 Core product contract:
 
@@ -474,6 +476,12 @@ Recommended phases:
 
 Goal: add the persistent connection/alias model without yet exposing broad
 external execution.
+
+Status: implemented. `backend/app/gateway.py` now generates `aidir_...` tokens,
+stores only PBKDF2-SHA256 token hashes, validates aliases/API styles/route
+types, authenticates enabled connections, rotates tokens, and records redacted
+gateway events. SQLite has `api_connections` and `api_connection_events`; normal
+DB list/get helpers never return token hashes.
 
 Scope:
 

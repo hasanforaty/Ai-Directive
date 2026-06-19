@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, web.py, embeddings.py, rag.py, grounding.py, memory.py, usage.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, gateway.py, web.py, embeddings.py, rag.py, grounding.py, memory.py, usage.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -113,6 +113,14 @@ The root `/v1/messages` route is an Anthropic-compatible adapter for external
 clients. It is text-only, `single_chat` only, protected by
 `AIDIR_ANTHROPIC_COMPAT_TOKEN`, and defaults to local Ollama chat models unless
 `AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD=1` is set.
+
+`gateway.py` is the Phase 1 foundation for planned Connection Control / API
+Gateway Routes. It generates one-time plaintext `aidir_...` tokens, stores only
+PBKDF2-SHA256 token hashes in `api_connections`, verifies tokens with constant
+time comparison, validates exposed model aliases/API styles/route types, rotates
+tokens, and records redacted gateway audit events. It does not yet expose
+provider-compatible execution endpoints; `/v1/chat/completions` routing is the
+next phase and should build on these helpers.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

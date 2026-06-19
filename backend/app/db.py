@@ -6,6 +6,8 @@ Tables:
   settings(key, value)        -- runtime overrides, e.g. the Ollama host
   provider_secrets(provider, env_name, ciphertext, updated_at)
   provider_profiles(provider, label, profile_json, created_at, updated_at)
+  api_connections(name, token_hash, model_alias, route_type, route_config, ...)
+  api_connection_events(connection_id, model_alias, route_type, status, ...)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   mcp_tool_calls(server, tool, mutates, status, input_summary, output_summary, ...)
   memory_notes(...)          -- derived index over file-backed Second Mind notes
@@ -14,6 +16,7 @@ Tables:
 """
 
 import json
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -24,8 +27,12 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 BACKUP_DIR_NAME = "backups"
+_SECRET_RE = re.compile(
+    r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
+    r"\b(api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,;]+"
+)
 
 
 class DatabaseIntegrityError(RuntimeError):
@@ -187,6 +194,33 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             created_at   REAL NOT NULL,
             updated_at   REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS api_connections (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            name             TEXT NOT NULL,
+            token_hash       TEXT NOT NULL,
+            token_prefix     TEXT NOT NULL,
+            enabled          INTEGER NOT NULL DEFAULT 1,
+            api_style        TEXT NOT NULL DEFAULT 'openai',
+            model_alias      TEXT NOT NULL UNIQUE,
+            route_type       TEXT NOT NULL,
+            route_config     TEXT NOT NULL DEFAULT '{}',
+            limits           TEXT NOT NULL DEFAULT '{}',
+            token_rotated_at REAL NOT NULL,
+            created_at       REAL NOT NULL,
+            updated_at       REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS api_connection_events (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            connection_id  INTEGER REFERENCES api_connections(id) ON DELETE SET NULL,
+            connection_name TEXT,
+            model_alias    TEXT,
+            route_type     TEXT,
+            status         TEXT NOT NULL,
+            error          TEXT,
+            latency_ms     INTEGER,
+            usage          TEXT NOT NULL DEFAULT '{}',
+            created_at     REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS remote_nodes (
             id               INTEGER PRIMARY KEY AUTOINCREMENT,
             slug             TEXT NOT NULL UNIQUE,
@@ -347,6 +381,9 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             decided_at  REAL
         );
         CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages(conversation_id);
+        CREATE INDEX IF NOT EXISTS idx_api_connections_enabled ON api_connections(enabled);
+        CREATE INDEX IF NOT EXISTS idx_api_connection_events_created_at ON api_connection_events(created_at);
+        CREATE INDEX IF NOT EXISTS idx_api_connection_events_connection_id ON api_connection_events(connection_id);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_created_at ON mcp_tool_calls(created_at);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_server_tool ON mcp_tool_calls(server, tool);
         CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
@@ -708,6 +745,177 @@ def delete_provider_profile(provider: str) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM provider_profiles WHERE provider = ?", (provider,))
         cur.execute("DELETE FROM provider_secrets WHERE provider = ?", (provider,))
+
+
+# --- API gateway connections ------------------------------------------------
+
+def _json_or_empty_object(raw: str | None) -> dict:
+    try:
+        value = json.loads(raw or "{}")
+    except Exception:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _redact_event_text(value: str | None, limit: int = 1000) -> str | None:
+    if value is None:
+        return None
+    text = _SECRET_RE.sub(
+        lambda m: f"{m.group(1)}[REDACTED]" if m.group(1) and m.group(1).lower().startswith("bearer") else "[REDACTED]",
+        str(value),
+    )
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit] + "...<truncated>"
+
+
+def _row_to_api_connection(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d.pop("token_hash", None)
+    d["enabled"] = bool(d.get("enabled"))
+    d["token_configured"] = bool(d.get("token_prefix"))
+    d["route_config"] = _json_or_empty_object(d.get("route_config"))
+    d["limits"] = _json_or_empty_object(d.get("limits"))
+    return d
+
+
+def create_api_connection(*, name: str, token_hash: str, token_prefix: str,
+                          api_style: str, model_alias: str, route_type: str,
+                          route_config: dict | None = None,
+                          limits: dict | None = None,
+                          enabled: bool = True) -> dict:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO api_connections(name, token_hash, token_prefix, enabled, api_style, "
+            "model_alias, route_type, route_config, limits, token_rotated_at, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                name, token_hash, token_prefix, 1 if enabled else 0, api_style, model_alias,
+                route_type, json.dumps(route_config or {}), json.dumps(limits or {}),
+                now, now, now,
+            ),
+        )
+        row = cur.execute("SELECT * FROM api_connections WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return _row_to_api_connection(row)
+
+
+def list_api_connections() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM api_connections ORDER BY name COLLATE NOCASE").fetchall()
+    return [_row_to_api_connection(r) for r in rows]
+
+
+def get_api_connection(connection_id: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM api_connections WHERE id = ?", (connection_id,)).fetchone()
+    return _row_to_api_connection(row) if row else None
+
+
+def get_api_connection_by_alias(model_alias: str) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM api_connections WHERE model_alias = ?", (model_alias,)).fetchone()
+    return _row_to_api_connection(row) if row else None
+
+
+def list_api_connection_auth_rows() -> list[dict]:
+    """Internal auth helper rows. Public API responses must not use this."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT id, name, token_hash, token_prefix, enabled, api_style, model_alias, "
+            "route_type, route_config, limits, token_rotated_at, created_at, updated_at "
+            "FROM api_connections ORDER BY id"
+        ).fetchall()
+    out = []
+    for row in rows:
+        d = dict(row)
+        d["enabled"] = bool(d.get("enabled"))
+        d["route_config"] = _json_or_empty_object(d.get("route_config"))
+        d["limits"] = _json_or_empty_object(d.get("limits"))
+        out.append(d)
+    return out
+
+
+def update_api_connection(connection_id: int, **updates) -> dict | None:
+    allowed = {"name", "enabled", "api_style", "model_alias", "route_type", "route_config", "limits"}
+    fields: list[str] = []
+    values: list[object] = []
+    for key, value in updates.items():
+        if key not in allowed or value is None:
+            continue
+        fields.append(f"{key} = ?")
+        if key == "enabled":
+            values.append(1 if value else 0)
+        elif key in {"route_config", "limits"}:
+            values.append(json.dumps(value or {}))
+        else:
+            values.append(value)
+    if fields:
+        fields.append("updated_at = ?")
+        values.extend([time.time(), connection_id])
+        with _cursor() as cur:
+            cur.execute(f"UPDATE api_connections SET {', '.join(fields)} WHERE id = ?", values)
+    return get_api_connection(connection_id)
+
+
+def rotate_api_connection_token(connection_id: int, *, token_hash: str,
+                                token_prefix: str) -> dict | None:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE api_connections SET token_hash = ?, token_prefix = ?, "
+            "token_rotated_at = ?, updated_at = ? WHERE id = ?",
+            (token_hash, token_prefix, now, now, connection_id),
+        )
+    return get_api_connection(connection_id)
+
+
+def delete_api_connection(connection_id: int) -> bool:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM api_connections WHERE id = ?", (connection_id,))
+        return cur.rowcount > 0
+
+
+def add_api_connection_event(*, connection_id: int | None,
+                             connection_name: str | None = None,
+                             model_alias: str | None = None,
+                             route_type: str | None = None,
+                             status: str,
+                             error: str | None = None,
+                             latency_ms: int | None = None,
+                             usage: dict | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO api_connection_events(connection_id, connection_name, model_alias, route_type, "
+            "status, error, latency_ms, usage, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                connection_id, connection_name, model_alias, route_type, status,
+                _redact_event_text(error), latency_ms, json.dumps(usage or {}), time.time(),
+            ),
+        )
+        row = cur.execute("SELECT * FROM api_connection_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+    out = dict(row)
+    out["usage"] = _json_or_empty_object(out.get("usage"))
+    return out
+
+
+def list_api_connection_events(limit: int = 50,
+                               connection_id: int | None = None) -> list[dict]:
+    safe_limit = max(1, min(200, int(limit)))
+    params: list[object] = []
+    sql = "SELECT * FROM api_connection_events"
+    if connection_id is not None:
+        sql += " WHERE connection_id = ?"
+        params.append(connection_id)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(safe_limit)
+    with _cursor() as cur:
+        rows = cur.execute(sql, params).fetchall()
+    out = []
+    for row in rows:
+        d = dict(row)
+        d["usage"] = _json_or_empty_object(d.get("usage"))
+        out.append(d)
+    return out
 
 
 # --- remote AI Directive nodes ---------------------------------------------
