@@ -54,7 +54,11 @@ in `index.css`.
   editable FIFO queue that auto-sends one message at a time after each turn.
   Reopened conversations can also receive persisted assistant messages with
   `pending:true` from `/api/conversations/{cid}` when the backend is still
-  finishing a chat run after navigation away.
+  finishing a chat run after navigation away. Live stream callbacks are guarded
+  by a per-run id plus current view/conversation checks, so a background update
+  from an older chat cannot switch the visible page or overwrite another active
+  conversation; if the user navigates away, the backend-persisted result is
+  picked up only when that conversation is opened/refreshed again.
 - **`api.ts`** — the single API client. Plain `fetch` wrappers returning typed
   data, developer status/provider-smoke methods (`devStatus`, `providerSmoke`),
   MCP server/tool management (`mcpServers`, `setMcpServer`, `refreshMcp`,
