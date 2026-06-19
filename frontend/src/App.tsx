@@ -35,6 +35,14 @@ type ChatMemoryMode = 'auto' | 'last_n' | 'off'
 type ChatMode = 'single_chat' | 'solo_performance' | 'self_refine'
 type PanelMode = 'council' | 'debate'
 type QueuedChatMessage = { id: number; content: string; attachments: ChatAttachment[] }
+type ConversationKind = 'chat' | 'council' | 'group'
+
+function conversationKindForView(view: View): ConversationKind | null {
+  if (view === 'chat') return 'chat'
+  if (view === 'council') return 'council'
+  if (view === 'group') return 'group'
+  return null
+}
 
 function normalizeUrls(value: string): string[] {
   const seen = new Set<string>()
@@ -465,8 +473,10 @@ export default function App() {
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
   const [view, setView] = useState<View>('chat')
   const activeRef = useRef<Conversation | null>(null)
+  const viewRef = useRef<View>('chat')
   const queuedRef = useRef<QueuedChatMessage[]>([])
   const queuedIdRef = useRef(1)
+  const streamRunRef = useRef(0)
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
@@ -482,6 +492,7 @@ export default function App() {
     void refreshRagTags()
   }, [])
   useEffect(() => { activeRef.current = active }, [active])
+  useEffect(() => { viewRef.current = view }, [view])
 
   // A finished download (from any page) may add a usable model — refresh pickers.
   useEffect(() => { if (dl.completedCount) void refreshModels() }, [dl.completedCount])
@@ -496,7 +507,7 @@ export default function App() {
   }, [availableModels]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each page keeps its own conversation history.
-  const convKind = view === 'council' ? 'council' : view === 'group' ? 'group' : 'chat'
+  const convKind = conversationKindForView(view) ?? 'chat'
 
   async function refreshModels() { setModels(await api.models()) }
   async function refreshConversations(kind: string = convKind) {
@@ -516,11 +527,15 @@ export default function App() {
   // Switch pages: show that page's own conversations, and don't carry an open
   // chat into council (or vice-versa).
   function navigate(v: View) {
+    viewRef.current = v
+    streamRunRef.current += 1
+    setStreaming(false)
+    setQueue([])
     setView(v)
-    if (v === 'chat' || v === 'council' || v === 'group') {
-      setActive(null)
-      void refreshConversations(v === 'council' ? 'council' : v === 'group' ? 'group' : 'chat')
-    }
+    setActive(null)
+    activeRef.current = null
+    const nextKind = conversationKindForView(v)
+    if (nextKind) void refreshConversations(nextKind)
   }
 
   async function openConversation(id: number) {
@@ -604,6 +619,18 @@ export default function App() {
     }
     const history = conv.messages ?? []
     const userMsg: Message = { role: 'user', content: text, attachments: attachments.length ? attachments : undefined }
+    const runId = ++streamRunRef.current
+    const runConversationId = conv.id
+    const runKind = convKind
+    const isVisibleRun = () =>
+      streamRunRef.current === runId &&
+      conversationKindForView(viewRef.current) === runKind &&
+      activeRef.current?.id === runConversationId
+    const updateVisibleConversation = (next: Conversation) => {
+      if (!isVisibleRun()) return
+      activeRef.current = next
+      setActive(next)
+    }
     setStreaming(true)
 
     let onEvent: (ev: StreamEvent) => void
@@ -620,8 +647,7 @@ export default function App() {
       const render = () =>
         {
           const next = { ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] }
-          activeRef.current = next
-          setActive(next)
+          updateVisibleConversation(next)
         }
       render()
       onEvent = (ev) => {
@@ -686,8 +712,7 @@ export default function App() {
       if (panelPattern) assistant.council = blankCouncil(members, judge)
       const render = () => {
         const next = { ...conv, messages: [...history, userMsg, structuredClone(assistant)] }
-        activeRef.current = next
-        setActive(next)
+        updateVisibleConversation(next)
       }
       render()
       onEvent = (ev) => {
@@ -724,26 +749,32 @@ export default function App() {
     try {
       await api.streamChat(body, onEvent)
     } catch (e) {
-      setActive((prev) => {
-        if (!prev) return prev
-        const errorMessage: Message = { role: 'assistant', content: `⚠ ${(e as Error).message}`, model_id: '__error__' }
-        const next = { ...prev, messages: [...(prev.messages ?? []), errorMessage] }
-        activeRef.current = next
-        return next
-      })
-    } finally {
-      if (compactNext) setCompactNext(false)
-      setStreaming(false)
-      await refreshConversations()
-      const queue = [...queuedRef.current]
-      let nextQueued: QueuedChatMessage | undefined
-      while (queue.length && !nextQueued) {
-        const candidate = queue.shift()
-        if (candidate?.content.trim()) nextQueued = candidate
+      if (isVisibleRun()) {
+        setActive((prev) => {
+          if (!prev || prev.id !== runConversationId) return prev
+          const errorMessage: Message = { role: 'assistant', content: `⚠ ${(e as Error).message}`, model_id: '__error__' }
+          const next = { ...prev, messages: [...(prev.messages ?? []), errorMessage] }
+          activeRef.current = next
+          return next
+        })
       }
-      setQueue(queue)
-      if (nextQueued) {
-        window.setTimeout(() => { void send(nextQueued.content, nextQueued.attachments) }, 0)
+    } finally {
+      const stillCurrentRun = streamRunRef.current === runId
+      const stillSameKind = conversationKindForView(viewRef.current) === runKind
+      if (compactNext && stillCurrentRun) setCompactNext(false)
+      if (stillCurrentRun) setStreaming(false)
+      if (stillSameKind) await refreshConversations(runKind)
+      if (isVisibleRun()) {
+        const queue = [...queuedRef.current]
+        let nextQueued: QueuedChatMessage | undefined
+        while (queue.length && !nextQueued) {
+          const candidate = queue.shift()
+          if (candidate?.content.trim()) nextQueued = candidate
+        }
+        setQueue(queue)
+        if (nextQueued) {
+          window.setTimeout(() => { void send(nextQueued.content, nextQueued.attachments) }, 0)
+        }
       }
     }
   }
