@@ -450,12 +450,13 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phase 1 data model/token contract and Phase 2 OpenAI-compatible
-single-chat MVP are implemented. RAG-aware routes, council/group/workflow
-routing, UI, streaming, Anthropic gateway tokens, and hardening remain planned.
-This is a user-requested feature and should not be implemented ad hoc; keep it
-phase-gated because it touches auth, routing, RAG, workflow execution, logs,
-usage/cost controls, and provider-compatible API semantics.
+Status: Phase 1 data model/token contract, Phase 2 OpenAI-compatible
+single-chat MVP, and Phase 3 RAG-aware chat route config are implemented.
+Council/group/workflow routing, UI, streaming, Anthropic gateway tokens, and
+hardening remain planned. This is a user-requested feature and should not be
+implemented ad hoc; keep it phase-gated because it touches auth, routing, RAG,
+workflow execution, logs, usage/cost controls, and provider-compatible API
+semantics.
 
 Core product contract:
 
@@ -528,6 +529,14 @@ Scope:
 
 Goal: make Knowledge/RAG a first-class connection feature, because this is one
 of the main reasons to hide AI Directive behind a provider-compatible token.
+
+Status: implemented for OpenAI-compatible chat routes. `route_config` can enable
+`use_docs`, `doc_tags`, fixed `fetch_urls`, `use_memory`, `memory_scope`,
+`memory_project_path`, `memory_tags`, `use_web`, and `memory_mode` /
+`memory_turns`. The gateway uses the existing `grounding`, `memory`, and
+`prompt_budget` paths, stops with an audited provider-style error when requested
+web/fetch grounding fails, and stores only bounded source summaries in gateway
+events.
 
 Scope:
 
