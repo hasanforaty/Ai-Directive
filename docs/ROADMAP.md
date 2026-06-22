@@ -450,13 +450,12 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phase 1 data model/token contract, Phase 2 OpenAI-compatible
-single-chat MVP, and Phase 3 RAG-aware chat route config are implemented.
-Council/group/workflow routing, UI, streaming, Anthropic gateway tokens, and
-hardening remain planned. This is a user-requested feature and should not be
-implemented ad hoc; keep it phase-gated because it touches auth, routing, RAG,
-workflow execution, logs, usage/cost controls, and provider-compatible API
-semantics.
+Status: Phases 1-4 are implemented: token contract, OpenAI-compatible
+non-streaming gateway, RAG-aware route config, and Chat/Council/Group/Workflow
+route execution. UI, streaming, Anthropic gateway tokens, and hardening remain
+planned. This is a user-requested feature and should not be implemented ad hoc;
+keep it phase-gated because it touches auth, routing, RAG, workflow execution,
+logs, usage/cost controls, and provider-compatible API semantics.
 
 Core product contract:
 
@@ -555,6 +554,15 @@ Scope:
 #### Phase 4. Council / Group / Workflow Route Types
 
 Goal: let one external token hide higher-level AI Directive orchestration.
+
+Status: implemented for OpenAI-compatible non-streaming chat completions.
+`main.py` now has a shared gateway route runner for `chat`, `council`, `group`,
+and `workflow`. Council returns the judge response. Group returns joined
+participant replies by default, or one configured participant with
+`response_mode:"participant"` and `final_participant`. Workflow routes execute a
+reviewed saved workflow synchronously, map the latest prompt to `input_key`
+(default `prompt`), optionally include messages/default input fields, and return
+the selected `output_path`/`output_field`.
 
 Scope:
 
