@@ -425,6 +425,7 @@ async def run_workflow(
     workflow: dict,
     on_progress=None,
     *,
+    initial_data=None,
     allow_host_generated_code: bool = False,
     allow_mutating_tools: bool = False,
     allow_trusted_mutating_tools: bool = False,
@@ -436,7 +437,7 @@ async def run_workflow(
     'running') before it executes, then updated on completion.
     """
     log: list[dict] = []
-    data = None
+    data = initial_data
 
     async def emit() -> None:
         if on_progress:

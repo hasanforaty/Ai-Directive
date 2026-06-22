@@ -946,7 +946,7 @@ def _gateway_route_sources_summary(sources: list[dict]) -> list[dict]:
     return summary
 
 
-async def _gateway_grounded_messages(route_config: dict, model_id: str,
+async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
                                      messages: list[dict]) -> tuple[list[dict], list[dict]]:
     memory_mode = context.normalize_memory_mode(route_config.get("memory_mode"))
     memory_turns = context.clamp_memory_turns(route_config.get("memory_turns"))
@@ -990,24 +990,29 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str,
 
     if context_blocks:
         messages = _with_grounded_latest_user(messages, "\n\n".join(context_blocks))
+    if not model_id:
+        return _apply_response_profile(messages), sources
     try:
         return prompt_budget.fit_messages(model_id, _apply_response_profile(messages)).messages, sources
     except prompt_budget.PromptBudgetError as exc:
         raise ValueError(str(exc)) from exc
 
 
-async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
-    if connection.get("route_type") != "chat":
-        raise ValueError(f"alias '{body.model}' is configured as {connection.get('route_type')}, not chat")
-    route_config = connection.get("route_config") or {}
-    model_id = str(route_config.get("model_id") or "").strip()
-    if not model_id:
-        raise ValueError("gateway route is missing route_config.model_id")
-    pattern = get_pattern("single_chat")
+def _gateway_transcript(messages: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for message in messages:
+        role = str(message.get("role") or "user")
+        speaker = "User" if role == "user" else "Assistant" if role == "assistant" else role.title()
+        out.append({"speaker": speaker, "content": message.get("content", "")})
+    return out
+
+
+async def _run_gateway_pattern(pattern_id: str, req: ChatRequest,
+                               final_source: str | None = None,
+                               join_sources: bool = False) -> tuple[str, dict]:
+    pattern = get_pattern(pattern_id)
     if pattern is None:
-        raise RuntimeError("single_chat pattern is not registered")
-    messages, sources = await _gateway_grounded_messages(route_config, model_id, _openai_messages(body))
-    req = ChatRequest(messages=messages, model_id=model_id, options={})
+        raise RuntimeError(f"{pattern_id} pattern is not registered")
     started_at = time.perf_counter()
     by_source: dict[str, str] = {}
     provider_by_source: dict[str, dict] = {}
@@ -1018,14 +1023,135 @@ async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompleti
             by_source[ev.source] = by_source.get(ev.source, "") + ev.text
         elif ev.type == "error":
             raise RuntimeError(ev.text or "model failed")
-    text = next((value for value in by_source.values() if value), "")
+    if join_sources:
+        text = "\n\n".join(f"{source}: {value.strip()}" for source, value in by_source.items() if value.strip())
+    elif final_source:
+        text = by_source.get(final_source, "")
+    else:
+        text = next((value for value in by_source.values() if value), "")
     usage_obj = _usage_snapshot(
         req=req,
         output_by_source=by_source,
         started_at=started_at,
         provider_by_source=provider_by_source,
     )
-    return text, _openai_usage(usage_obj), sources
+    return text, _openai_usage(usage_obj)
+
+
+def _gateway_output_text(value) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        return value["text"]
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _gateway_value_at_path(value, path: str | None):
+    if not path:
+        return value
+    cur = value
+    for part in path.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        else:
+            raise ValueError(f"workflow output_path '{path}' was not found")
+    return cur
+
+
+async def _run_gateway_workflow(route_config: dict, messages: list[dict]) -> tuple[str, dict]:
+    workflow_id = route_config.get("workflow_id")
+    try:
+        workflow_id = int(workflow_id)
+    except Exception as exc:
+        raise ValueError("workflow route requires route_config.workflow_id") from exc
+    wf = db.get_workflow(workflow_id)
+    if wf is None:
+        raise ValueError("workflow route references a missing workflow")
+    mutating_issues = workflow.mutating_tool_issues(wf)
+    if mutating_issues and not _gateway_route_bool(route_config, "allow_mutating_tools"):
+        raise ValueError("workflow route contains mutating tools but allow_mutating_tools is not enabled")
+    prompt = _latest_user_text(messages)
+    input_key = str(route_config.get("input_key") or "prompt")
+    initial_data = dict(route_config.get("input_defaults") or {})
+    initial_data[input_key] = prompt
+    if _gateway_route_bool(route_config, "include_messages"):
+        initial_data["messages"] = messages
+    status, log = await workflow.run_workflow(
+        wf,
+        initial_data=initial_data,
+        allow_host_generated_code=_gateway_route_bool(route_config, "allow_host_generated_code"),
+        allow_mutating_tools=_gateway_route_bool(route_config, "allow_mutating_tools"),
+    )
+    if status != "ok":
+        error = next((entry.get("error") for entry in log if entry.get("error")), "workflow route failed")
+        raise RuntimeError(error)
+    final_output = log[-1].get("output") if log else {}
+    selected = _gateway_value_at_path(final_output, route_config.get("output_path") or route_config.get("output_field"))
+    rolled = usage.rollup([entry.get("usage") for entry in log if isinstance(entry, dict) and entry.get("usage")])
+    usage_obj = _openai_usage(rolled or usage.estimated_usage(initial_data, selected))
+    return _gateway_output_text(selected), usage_obj
+
+
+async def _run_gateway_connection_route(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+    route_config = connection.get("route_config") or {}
+    route_type = connection.get("route_type")
+    messages = _openai_messages(body)
+    budget_model = (
+        route_config.get("model_id")
+        or route_config.get("judge")
+        or next(iter(_gateway_route_str_list(route_config, "members")), None)
+        or next(iter(_gateway_route_str_list(route_config, "participants")), None)
+        or route_config.get("budget_model")
+    )
+    messages, sources = await _gateway_grounded_messages(route_config, str(budget_model).strip() if budget_model else None, messages)
+
+    if route_type == "chat":
+        model_id = str(route_config.get("model_id") or "").strip()
+        if not model_id:
+            raise ValueError("gateway route is missing route_config.model_id")
+        req = ChatRequest(messages=messages, model_id=model_id, options={})
+        text, usage_obj = await _run_gateway_pattern("single_chat", req)
+        return text, usage_obj, sources
+
+    if route_type == "council":
+        members = _gateway_route_str_list(route_config, "members")
+        judge = str(route_config.get("judge") or (members[0] if members else "")).strip()
+        if not members or not judge:
+            raise ValueError("council route requires route_config.members and route_config.judge")
+        req = ChatRequest(messages=messages, model_id=judge, options={"members": members, "judge": judge})
+        text, usage_obj = await _run_gateway_pattern("council", req, final_source="judge")
+        return text, usage_obj, sources
+
+    if route_type == "group":
+        participants = _gateway_route_str_list(route_config, "participants")
+        if not participants:
+            raise ValueError("group route requires route_config.participants")
+        req = ChatRequest(
+            messages=messages,
+            model_id=participants[0],
+            options={"participants": participants, "transcript": _gateway_transcript(messages)},
+        )
+        response_mode = str(route_config.get("response_mode") or "joined")
+        final_participant = str(route_config.get("final_participant") or "").strip()
+        text, usage_obj = await _run_gateway_pattern(
+            "group_chat",
+            req,
+            final_source=final_participant if response_mode == "participant" else None,
+            join_sources=response_mode != "participant",
+        )
+        return text, usage_obj, sources
+
+    if route_type == "workflow":
+        text, usage_obj = await _run_gateway_workflow(route_config, messages)
+        return text, usage_obj, sources
+
+    raise ValueError(f"alias '{body.model}' is configured as unsupported route type '{route_type}'")
+
+
+async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+    if connection.get("route_type") not in {"chat", "council", "group", "workflow"}:
+        raise ValueError(f"alias '{body.model}' is configured as unsupported route type '{connection.get('route_type')}'")
+    return await _run_gateway_connection_route(connection, body)
 
 
 def _node_candidate_urls(request: Request) -> list[str]:

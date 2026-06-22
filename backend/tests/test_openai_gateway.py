@@ -24,6 +24,14 @@ class _ErrorEv:
     type, source, text, data = "error", "ollama/qwen", "upstream broke token=secret123456", {}
 
 
+class _Ev:
+    def __init__(self, type_: str, source: str, text: str = "", data: dict | None = None):
+        self.type = type_
+        self.source = source
+        self.text = text
+        self.data = data or {}
+
+
 def _fresh_db(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "gateway-openai.db")
     db.init_db()
@@ -150,9 +158,9 @@ def test_openai_chat_completion_rejects_streaming_and_audits(tmp_path, monkeypat
     assert "streaming" in events[0]["error"]
 
 
-def test_openai_chat_completion_rejects_non_chat_route(tmp_path, monkeypatch):
+def test_openai_chat_completion_rejects_unsupported_route(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
-    created = _connection(route_type="council", route_config={"model_id": "ollama/qwen"})
+    created = _connection(route_type="agent", route_config={"model_id": "ollama/qwen"})
 
     with TestClient(main.app) as client:
         resp = client.post(
@@ -162,7 +170,7 @@ def test_openai_chat_completion_rejects_non_chat_route(tmp_path, monkeypatch):
         )
 
     assert resp.status_code == 400
-    assert "not chat" in resp.json()["error"]["message"]
+    assert "unsupported route type" in resp.json()["error"]["message"]
     events = db.list_api_connection_events()
     assert events[0]["status"] == "error"
 
@@ -332,3 +340,111 @@ def test_openai_gateway_chat_web_failure_stops_and_audits_error(tmp_path, monkey
     event = db.list_api_connection_events()[0]
     assert event["status"] == "error"
     assert "SearXNG timeout" in event["error"]
+
+
+def test_openai_gateway_council_route_returns_judge_answer(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(
+        route_type="council",
+        route_config={"members": ["ollama/a", "ollama/b"], "judge": "ollama/judge"},
+    )
+    captured: dict = {}
+
+    class _FakeCouncil:
+        async def stream(self, req):
+            captured["req"] = req
+            yield _Ev("token", "ollama/a", "member answer")
+            yield _Ev("done", "ollama/a")
+            yield _Ev("token", "judge", "judge answer")
+            yield _Ev("done", "judge")
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakeCouncil() if pid == "council" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Decide"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["choices"][0]["message"]["content"] == "judge answer"
+    assert captured["req"].model_id == "ollama/judge"
+    assert captured["req"].options == {"members": ["ollama/a", "ollama/b"], "judge": "ollama/judge"}
+    assert db.list_api_connection_events()[0]["route_type"] == "council"
+
+
+def test_openai_gateway_group_route_returns_joined_participants(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(
+        route_type="group",
+        route_config={"participants": ["ollama/a", "ollama/b"]},
+    )
+    captured: dict = {}
+
+    class _FakeGroup:
+        async def stream(self, req):
+            captured["req"] = req
+            yield _Ev("token", "ollama/a", "A says hi")
+            yield _Ev("done", "ollama/a")
+            yield _Ev("token", "ollama/b", "B says hi")
+            yield _Ev("done", "ollama/b")
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakeGroup() if pid == "group_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Talk"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["choices"][0]["message"]["content"] == "ollama/a: A says hi\n\nollama/b: B says hi"
+    assert captured["req"].options["participants"] == ["ollama/a", "ollama/b"]
+    assert captured["req"].options["transcript"] == [{"speaker": "User", "content": "Talk"}]
+    assert db.list_api_connection_events()[0]["route_type"] == "group"
+
+
+def test_openai_gateway_workflow_route_maps_prompt_and_output_path(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(
+        route_type="workflow",
+        route_config={"workflow_id": 42, "input_key": "question", "output_path": "answer.text"},
+    )
+    captured: dict = {}
+
+    monkeypatch.setattr(main.db, "get_workflow", lambda wid: {"id": wid, "name": "Answer flow", "steps": []})
+    monkeypatch.setattr(main.workflow, "mutating_tool_issues", lambda wf: [])
+
+    async def fake_run_workflow(wf, on_progress=None, *, initial_data=None,
+                                allow_host_generated_code=False,
+                                allow_mutating_tools=False,
+                                allow_trusted_mutating_tools=False):
+        captured["wf"] = wf
+        captured["initial_data"] = initial_data
+        return "ok", [
+            {
+                "label": "answer",
+                "status": "done",
+                "output": {"answer": {"text": "workflow answer"}},
+                "usage": {"input_tokens_est": 4, "output_tokens_est": 2, "total_tokens_est": 6},
+            }
+        ]
+
+    monkeypatch.setattr(main.workflow, "run_workflow", fake_run_workflow)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Run it"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["choices"][0]["message"]["content"] == "workflow answer"
+    assert resp.json()["usage"] == {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+    assert captured["initial_data"] == {"question": "Run it"}
+    assert db.list_api_connection_events()[0]["route_type"] == "workflow"

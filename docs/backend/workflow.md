@@ -39,13 +39,16 @@ a live counter, then updated on completion. Model-bearing steps (`ai`, `council`
 `loop`, and maps over those sub-step types) receive estimated token usage based
 on the instruction/config/input/output payloads; code/tool steps do not. The DB
 accessors roll those per-step entries into a run-level `usage` summary for
-history and detail views. `on_progress(log)` is called after each change —
-`main.run_workflow_now` uses it to write `db.update_run_log` for the polling UI,
-and supports cancel via the `_run_tasks` task dict. Cancellation now propagates
-into workflow `code` steps: host subprocesses are started in their own process
-group and terminated on cancel, and sandboxed Docker runs use named containers
-that are killed on cancel/timeout. Tool steps use `tools.run_tool`; built-in
-`run_command` also takes the cancellable sandbox path.
+history and detail views. `initial_data` can seed the first step input; normal
+UI/background runs leave it as `None`, while Connection Control workflow routes
+use it to map an external provider-compatible prompt into a reviewed workflow.
+`on_progress(log)` is called after each change — `main.run_workflow_now` uses it
+to write `db.update_run_log` for the polling UI, and supports cancel via the
+`_run_tasks` task dict. Cancellation now propagates into workflow `code` steps:
+host subprocesses are started in their own process group and terminated on
+cancel, and sandboxed Docker runs use named containers that are killed on
+cancel/timeout. Tool steps use `tools.run_tool`; built-in `run_command` also
+takes the cancellable sandbox path.
 
 Workflow code posture is exposed through `code_safety_status()` and
 `GET /api/workflows/safety`. If the sandbox is inactive, user-authored `code`

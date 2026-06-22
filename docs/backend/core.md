@@ -121,17 +121,22 @@ validates exposed model aliases/API styles/route types, rotates tokens, and
 records redacted gateway audit events. `main.py` exposes the first
 provider-compatible gateway slice: `GET /v1/models` authenticates a gateway
 bearer token and returns only that token's exposed alias, while
-`POST /v1/chat/completions` accepts non-streaming OpenAI-compatible chat
-requests for `chat` routes, resolves the alias to `route_config.model_id`, runs
-the existing `single_chat` pattern, returns OpenAI-style `choices`/`usage`, and
-records latency/usage/error audit events without prompt bodies or tokens. Chat
-gateway routes can opt into the same grounding machinery as Chat and
-`/api/complete`: `route_config` may enable tag-scoped Knowledge retrieval,
-explicit Second Mind memory recall, web search, or fixed web fetch URLs. The
-connection owner controls those flags; external OpenAI-compatible clients cannot
-broaden RAG/Web access through request fields. Gateway audit events store only
-bounded source summaries (`kind`, title/url/source/tags) and omit retrieved chunk
-or memory text.
+`POST /v1/chat/completions` accepts non-streaming OpenAI-compatible requests for
+`chat`, `council`, `group`, and `workflow` gateway routes, resolves the external
+model name as the connection alias, runs the configured internal route, returns
+one OpenAI-style final response, and records latency/usage/error audit events
+without prompt bodies or tokens. Chat routes use `route_config.model_id` and
+`single_chat`; Council routes use configured `members` plus `judge` and return
+the judge text; Group routes use configured `participants` and return joined
+participant replies by default; Workflow routes run an existing workflow
+synchronously with the latest prompt mapped to `input_key` (default `prompt`)
+and can select a final `output_path`/`output_field`. Gateway routes can opt into
+the same grounding machinery as Chat and `/api/complete`: `route_config` may
+enable tag-scoped Knowledge retrieval, explicit Second Mind memory recall, web
+search, or fixed web fetch URLs. The connection owner controls those flags;
+external OpenAI-compatible clients cannot broaden RAG/Web access through request
+fields. Gateway audit events store only bounded source summaries (`kind`,
+title/url/source/tags) and omit retrieved chunk or memory text.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
