@@ -205,6 +205,42 @@ export interface Settings {
   secrets_key_env: string
 }
 
+export interface GatewayConnection {
+  id: number
+  name: string
+  token_prefix: string | null
+  enabled: boolean
+  api_style: 'openai' | 'anthropic' | 'both' | string
+  model_alias: string
+  route_type: 'chat' | 'council' | 'group' | 'workflow' | 'agent' | string
+  route_config: Record<string, unknown>
+  limits: Record<string, unknown>
+  token_configured: boolean
+  created_at: number
+  updated_at: number
+  rotated_at: number | null
+}
+
+export interface GatewayEvent {
+  id: number
+  connection_id: number | null
+  connection_name: string | null
+  model_alias: string | null
+  route_type: string | null
+  status: string
+  error: string | null
+  latency_ms: number | null
+  usage: Record<string, unknown>
+  created_at: number
+}
+
+export interface GatewayTestResult {
+  response: string
+  usage: Record<string, unknown>
+  sources: Record<string, unknown>[]
+  event: GatewayEvent
+}
+
 export interface NodeServingInfo {
   configured: boolean
   token_source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'none'

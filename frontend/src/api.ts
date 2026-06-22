@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -513,6 +513,51 @@ export const api = {
     return json<Settings>(
       await fetch(`/api/settings/provider-profiles/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
     )
+  },
+
+  async gatewayConnections(): Promise<GatewayConnection[]> {
+    return (await json<{ connections: GatewayConnection[] }>(await fetch('/api/gateway/connections'))).connections
+  },
+
+  async gatewayEvents(connection_id?: number): Promise<GatewayEvent[]> {
+    const qs = connection_id ? `?connection_id=${encodeURIComponent(String(connection_id))}` : ''
+    return (await json<{ events: GatewayEvent[] }>(await fetch(`/api/gateway/events${qs}`))).events
+  },
+
+  async createGatewayConnection(body: Partial<GatewayConnection> & {
+    name: string
+    model_alias: string
+    api_style: string
+    route_type: string
+    route_config: Record<string, unknown>
+    limits: Record<string, unknown>
+    enabled?: boolean
+  }): Promise<{ connection: GatewayConnection; token: string }> {
+    return json<{ connection: GatewayConnection; token: string }>(await fetch('/api/gateway/connections', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+
+  async updateGatewayConnection(id: number, body: Partial<GatewayConnection>): Promise<GatewayConnection> {
+    return json<GatewayConnection>(await fetch(`/api/gateway/connections/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+
+  async rotateGatewayConnectionToken(id: number): Promise<{ connection: GatewayConnection; token: string }> {
+    return json<{ connection: GatewayConnection; token: string }>(
+      await fetch(`/api/gateway/connections/${id}/rotate-token`, { method: 'POST' }),
+    )
+  },
+
+  async deleteGatewayConnection(id: number): Promise<void> {
+    await json<{ ok: boolean }>(await fetch(`/api/gateway/connections/${id}`, { method: 'DELETE' }))
+  },
+
+  async testGatewayConnection(id: number, prompt: string): Promise<GatewayTestResult> {
+    return json<GatewayTestResult>(await fetch(`/api/gateway/connections/${id}/test`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }),
+    }))
   },
 
   async remoteNodes(): Promise<RemoteNode[]> {
