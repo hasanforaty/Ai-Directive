@@ -189,3 +189,146 @@ def test_openai_chat_completion_records_redacted_route_errors(tmp_path, monkeypa
     assert events[0]["status"] == "error"
     assert "secret123456" not in events[0]["error"]
     assert "[REDACTED]" in events[0]["error"]
+
+
+def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["project-x"]})
+    captured: dict = {}
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        captured["grounding"] = {
+            "query": query,
+            "use_web": use_web,
+            "use_docs": use_docs,
+            "doc_tags": doc_tags,
+            "fetch_urls": fetch_urls,
+        }
+        return (
+            "Use retrieved context.\n\nFrom your documents tagged project-x:\n[1] Project note: secret detail",
+            [{"kind": "doc", "n": 1, "title": "Project note", "source": "text", "text": "secret detail", "tags": doc_tags}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "What is the secret?"}]},
+        )
+
+    assert resp.status_code == 200
+    assert captured["grounding"] == {
+        "query": "What is the secret?",
+        "use_web": False,
+        "use_docs": True,
+        "doc_tags": ["project-x"],
+        "fetch_urls": [],
+    }
+    assert "From your documents" in captured["messages"][-1]["content"]
+    assert "Question: What is the secret?" in captured["messages"][-1]["content"]
+    event = db.list_api_connection_events()[0]
+    assert event["status"] == "ok"
+    assert event["usage"]["sources"] == [
+        {"kind": "doc", "n": 1, "title": "Project note", "source": "text", "tags": ["project-x"]}
+    ]
+    assert "secret detail" not in str(event["usage"]["sources"])
+
+
+def test_openai_gateway_chat_applies_memory_route_config(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(
+        route_config={
+            "model_id": "ollama/qwen",
+            "use_memory": True,
+            "memory_scope": "project",
+            "memory_project_path": "/tmp/project",
+            "memory_tags": ["api"],
+            "memory_mode": "last_n",
+            "memory_turns": 1,
+        }
+    )
+    captured: dict = {}
+
+    def fake_memory(question, *, use_memory, memory_scope="app", memory_project_path=None, memory_tags=None):
+        captured["memory"] = {
+            "question": question,
+            "use_memory": use_memory,
+            "memory_scope": memory_scope,
+            "memory_project_path": memory_project_path,
+            "memory_tags": memory_tags,
+        }
+        return (
+            "Relevant memory:\n[M1] API note",
+            [{"kind": "memory", "n": "M1", "title": "API note", "id": "note-1", "text": "memory body"}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_memory_recall_for_turn", fake_memory)
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={
+                "model": "aidir-chat",
+                "messages": [
+                    {"role": "user", "content": "old question"},
+                    {"role": "assistant", "content": "old answer"},
+                    {"role": "user", "content": "latest question"},
+                ],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert captured["memory"] == {
+        "question": "latest question",
+        "use_memory": True,
+        "memory_scope": "project",
+        "memory_project_path": "/tmp/project",
+        "memory_tags": ["api"],
+    }
+    assert len(captured["messages"]) == 1
+    assert "Relevant memory" in captured["messages"][0]["content"]
+    assert "latest question" in captured["messages"][0]["content"]
+    event = db.list_api_connection_events()[0]
+    assert event["usage"]["sources"] == [{"kind": "memory", "title": "API note"}]
+
+
+def test_openai_gateway_chat_web_failure_stops_and_audits_error(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "use_web": True})
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        return "", [{"kind": "error", "title": "Web search failed", "text": "SearXNG timeout"}]
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Search now"}]},
+        )
+
+    assert resp.status_code == 502
+    assert "Web search failed" in resp.json()["error"]["message"]
+    event = db.list_api_connection_events()[0]
+    assert event["status"] == "error"
+    assert "SearXNG timeout" in event["error"]

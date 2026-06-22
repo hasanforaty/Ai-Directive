@@ -124,7 +124,14 @@ bearer token and returns only that token's exposed alias, while
 `POST /v1/chat/completions` accepts non-streaming OpenAI-compatible chat
 requests for `chat` routes, resolves the alias to `route_config.model_id`, runs
 the existing `single_chat` pattern, returns OpenAI-style `choices`/`usage`, and
-records latency/usage/error audit events without prompt bodies or tokens.
+records latency/usage/error audit events without prompt bodies or tokens. Chat
+gateway routes can opt into the same grounding machinery as Chat and
+`/api/complete`: `route_config` may enable tag-scoped Knowledge retrieval,
+explicit Second Mind memory recall, web search, or fixed web fetch URLs. The
+connection owner controls those flags; external OpenAI-compatible clients cannot
+broaden RAG/Web access through request fields. Gateway audit events store only
+bounded source summaries (`kind`, title/url/source/tags) and omit retrieved chunk
+or memory text.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

@@ -920,7 +920,83 @@ def _openai_usage(usage_obj: dict) -> dict:
     }
 
 
-async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict]:
+def _gateway_route_bool(route_config: dict, key: str) -> bool:
+    return bool(route_config.get(key))
+
+
+def _gateway_route_str_list(route_config: dict, key: str) -> list[str]:
+    value = route_config.get(key)
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _gateway_route_sources_summary(sources: list[dict]) -> list[dict]:
+    summary: list[dict] = []
+    for source in sources[:10]:
+        item = {
+            "kind": source.get("kind"),
+            "n": source.get("n") if isinstance(source.get("n"), int) else None,
+            "title": source.get("title"),
+            "source": source.get("source"),
+            "url": source.get("url"),
+            "tags": source.get("tags") or [],
+        }
+        summary.append({k: v for k, v in item.items() if v not in (None, "", [])})
+    return summary
+
+
+async def _gateway_grounded_messages(route_config: dict, model_id: str,
+                                     messages: list[dict]) -> tuple[list[dict], list[dict]]:
+    memory_mode = context.normalize_memory_mode(route_config.get("memory_mode"))
+    memory_turns = context.clamp_memory_turns(route_config.get("memory_turns"))
+    if memory_mode != "auto":
+        messages = context.select_rows_for_memory(messages, memory_mode, memory_turns)
+    question = _latest_user_text(messages)
+    if not question:
+        raise ValueError("at least one user message is required")
+
+    context_blocks: list[str] = []
+    sources: list[dict] = []
+    use_docs = _gateway_route_bool(route_config, "use_docs")
+    use_web = _gateway_route_bool(route_config, "use_web")
+    fetch_urls = _gateway_route_str_list(route_config, "fetch_urls")
+    if use_docs or use_web or fetch_urls:
+        block, sources = grounding.gather(
+            question,
+            use_web,
+            use_docs,
+            doc_tags=_gateway_route_str_list(route_config, "doc_tags"),
+            fetch_urls=fetch_urls,
+        )
+        if block:
+            context_blocks.append(block)
+        if use_web or fetch_urls:
+            grounding_error = grounding.web_failure_message(sources)
+            if grounding_error:
+                raise RuntimeError(grounding_error)
+
+    if _gateway_route_bool(route_config, "use_memory"):
+        block, memory_sources = _memory_recall_for_turn(
+            question,
+            use_memory=True,
+            memory_scope=str(route_config.get("memory_scope") or "app"),
+            memory_project_path=route_config.get("memory_project_path"),
+            memory_tags=_gateway_route_str_list(route_config, "memory_tags"),
+        )
+        if block:
+            context_blocks.append(block)
+        sources.extend(memory_sources)
+
+    if context_blocks:
+        messages = _with_grounded_latest_user(messages, "\n\n".join(context_blocks))
+    try:
+        return prompt_budget.fit_messages(model_id, _apply_response_profile(messages)).messages, sources
+    except prompt_budget.PromptBudgetError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
     if connection.get("route_type") != "chat":
         raise ValueError(f"alias '{body.model}' is configured as {connection.get('route_type')}, not chat")
     route_config = connection.get("route_config") or {}
@@ -930,7 +1006,7 @@ async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompleti
     pattern = get_pattern("single_chat")
     if pattern is None:
         raise RuntimeError("single_chat pattern is not registered")
-    messages = _apply_response_profile(_openai_messages(body))
+    messages, sources = await _gateway_grounded_messages(route_config, model_id, _openai_messages(body))
     req = ChatRequest(messages=messages, model_id=model_id, options={})
     started_at = time.perf_counter()
     by_source: dict[str, str] = {}
@@ -949,7 +1025,7 @@ async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompleti
         started_at=started_at,
         provider_by_source=provider_by_source,
     )
-    return text, _openai_usage(usage_obj)
+    return text, _openai_usage(usage_obj), sources
 
 
 def _node_candidate_urls(request: Request) -> list[str]:
@@ -1122,7 +1198,7 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
             "unsupported_streaming",
         )
     try:
-        text, usage_obj = await _run_openai_chat_connection(connection, body)
+        text, usage_obj, sources = await _run_openai_chat_connection(connection, body)
     except ValueError as exc:
         gateway.record_event(
             connection,
@@ -1145,7 +1221,7 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         connection,
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-        usage=usage_obj,
+        usage={**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj,
     )
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
