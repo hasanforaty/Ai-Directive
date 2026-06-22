@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, RemoteNodeEvent, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, RemoteNodeEvent, Settings, ToolSpec } from '../types'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -70,7 +70,7 @@ function formatShortTime(value: number | null | undefined) {
 const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden'
 const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium hover:bg-secondary/40'
 
-type SettingsSection = 'models' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
+type SettingsSection = 'models' | 'gateway' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
 
 export function SettingsPage({ onSaved }: Props) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('models')
@@ -88,6 +88,20 @@ export function SettingsPage({ onSaved }: Props) {
   const [remotePolicyDrafts, setRemotePolicyDrafts] = useState<Record<number, { timeout_seconds: string; max_request_mb: string }>>({})
   const [remoteLoading, setRemoteLoading] = useState(false)
   const [savingRemote, setSavingRemote] = useState<string | null>(null)
+  const [gatewayConnections, setGatewayConnections] = useState<GatewayConnection[]>([])
+  const [gatewayEvents, setGatewayEvents] = useState<GatewayEvent[]>([])
+  const [gatewayDraft, setGatewayDraft] = useState({
+    name: '',
+    api_style: 'openai',
+    model_alias: '',
+    route_type: 'chat',
+    route_config: '{\n  "model_id": "ollama/example"\n}',
+    limits: '{}',
+  })
+  const [gatewayTokens, setGatewayTokens] = useState<Record<number, string>>({})
+  const [gatewayTests, setGatewayTests] = useState<Record<number, { prompt: string; result?: GatewayTestResult }>>({})
+  const [gatewayLoading, setGatewayLoading] = useState(false)
+  const [savingGateway, setSavingGateway] = useState<string | null>(null)
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [providerProfileJson, setProviderProfileJson] = useState('')
@@ -153,6 +167,19 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not load remote nodes', { description: (e as Error).message })
     } finally {
       setRemoteLoading(false)
+    }
+  }
+
+  async function loadGateway() {
+    setGatewayLoading(true)
+    try {
+      const [connections, events] = await Promise.all([api.gatewayConnections(), api.gatewayEvents()])
+      setGatewayConnections(connections)
+      setGatewayEvents(events)
+    } catch (e) {
+      toast.error('Could not load API gateway routes', { description: (e as Error).message })
+    } finally {
+      setGatewayLoading(false)
     }
   }
 
@@ -312,6 +339,7 @@ export function SettingsPage({ onSaved }: Props) {
       void loadMcp()
       void loadNodeServing()
       void loadRemoteNodes()
+      void loadGateway()
       void loadRoles()
       void loadSkills()
     }, 0)
@@ -416,6 +444,102 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not remove provider profile', { description: (e as Error).message })
     } finally {
       setSavingProvider(null)
+    }
+  }
+
+  function parseGatewayJson(label: string, value: string) {
+    try {
+      const parsed = JSON.parse(value || '{}')
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${label} must be a JSON object.`)
+      return parsed as Record<string, unknown>
+    } catch (e) {
+      const message = e instanceof SyntaxError ? `${label} is not valid JSON.` : (e as Error).message
+      toast.error(message)
+      return null
+    }
+  }
+
+  async function createGatewayRoute() {
+    const route_config = parseGatewayJson('Route config', gatewayDraft.route_config)
+    const limits = parseGatewayJson('Limits', gatewayDraft.limits)
+    if (!route_config || !limits || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()) return
+    setSavingGateway('create')
+    try {
+      const created = await api.createGatewayConnection({
+        name: gatewayDraft.name.trim(),
+        api_style: gatewayDraft.api_style,
+        model_alias: gatewayDraft.model_alias.trim(),
+        route_type: gatewayDraft.route_type,
+        route_config,
+        limits,
+        enabled: true,
+      })
+      setGatewayConnections((rows) => [...rows, created.connection])
+      setGatewayTokens((tokens) => ({ ...tokens, [created.connection.id]: created.token }))
+      setGatewayDraft((d) => ({ ...d, name: '', model_alias: '' }))
+      toast.success('Gateway route created', { description: 'Copy the token now; it is shown only once.' })
+    } catch (e) {
+      toast.error('Could not create gateway route', { description: (e as Error).message })
+    } finally {
+      setSavingGateway(null)
+    }
+  }
+
+  async function toggleGatewayRoute(connection: GatewayConnection, enabled: boolean) {
+    setSavingGateway(`toggle-${connection.id}`)
+    try {
+      const updated = await api.updateGatewayConnection(connection.id, { enabled })
+      setGatewayConnections((rows) => rows.map((row) => row.id === updated.id ? updated : row))
+    } catch (e) {
+      toast.error('Could not update route', { description: (e as Error).message })
+    } finally {
+      setSavingGateway(null)
+    }
+  }
+
+  async function rotateGatewayToken(connection: GatewayConnection) {
+    setSavingGateway(`rotate-${connection.id}`)
+    try {
+      const rotated = await api.rotateGatewayConnectionToken(connection.id)
+      setGatewayConnections((rows) => rows.map((row) => row.id === rotated.connection.id ? rotated.connection : row))
+      setGatewayTokens((tokens) => ({ ...tokens, [connection.id]: rotated.token }))
+      toast.success('Token rotated', { description: 'Copy the new token now; it is shown only once.' })
+    } catch (e) {
+      toast.error('Could not rotate token', { description: (e as Error).message })
+    } finally {
+      setSavingGateway(null)
+    }
+  }
+
+  async function deleteGatewayRoute(connection: GatewayConnection) {
+    if (!confirm(`Delete gateway route ${connection.name}?`)) return
+    setSavingGateway(`delete-${connection.id}`)
+    try {
+      await api.deleteGatewayConnection(connection.id)
+      setGatewayConnections((rows) => rows.filter((row) => row.id !== connection.id))
+      setGatewayEvents((rows) => rows.filter((row) => row.connection_id !== connection.id))
+      toast.success('Gateway route deleted')
+    } catch (e) {
+      toast.error('Could not delete route', { description: (e as Error).message })
+    } finally {
+      setSavingGateway(null)
+    }
+  }
+
+  async function testGatewayRoute(connection: GatewayConnection) {
+    const prompt = gatewayTests[connection.id]?.prompt?.trim()
+    if (!prompt) return
+    setSavingGateway(`test-${connection.id}`)
+    try {
+      const result = await api.testGatewayConnection(connection.id, prompt)
+      setGatewayTests((tests) => ({ ...tests, [connection.id]: { prompt, result } }))
+      setGatewayEvents(await api.gatewayEvents())
+      toast.success('Gateway route test completed')
+    } catch (e) {
+      toast.error('Gateway route test failed', { description: (e as Error).message })
+      setGatewayEvents(await api.gatewayEvents())
+    } finally {
+      setSavingGateway(null)
     }
   }
 
@@ -619,6 +743,7 @@ export function SettingsPage({ onSaved }: Props) {
   const activeProviderCount = providerEntries.filter(([, status]) => status.present).length
   const sections: { id: SettingsSection; label: string; hint: string; icon: typeof Server; count?: number | string }[] = [
     { id: 'models', label: 'Models & keys', hint: `${activeProviderCount}/${providerEntries.length} cloud keys`, icon: KeyRound },
+    { id: 'gateway', label: 'API gateway', hint: 'External app routes', icon: Lock, count: gatewayConnections.length },
     { id: 'remote', label: 'Remote nodes', hint: 'LAN/server model routes', icon: Server, count: remoteNodes.length },
     { id: 'imports', label: 'GitHub import', hint: 'Review roles and skills', icon: GitBranch },
     { id: 'roles', label: 'Agent roles', hint: 'Delegation personas', icon: UserRound, count: roles?.roles.length ?? 0 },
@@ -862,6 +987,217 @@ export function SettingsPage({ onSaved }: Props) {
           </details>
         </section>
       </div>
+
+      <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'gateway' && 'hidden')}>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Lock className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">API gateway routes</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {gatewayConnections.length} configured
+            </Badge>
+          </div>
+          <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => void loadGateway()} disabled={gatewayLoading}>
+            {gatewayLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+            Refresh
+          </Button>
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <div className="rounded-lg border border-border bg-secondary/15 p-4">
+            <div className="mb-3 text-sm font-medium">Create route</div>
+            <div className="grid gap-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Name</Label>
+                  <Input value={gatewayDraft.name} onChange={(e) => setGatewayDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Project docs route" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Alias</Label>
+                  <Input value={gatewayDraft.model_alias} onChange={(e) => setGatewayDraft((d) => ({ ...d, model_alias: e.target.value }))} placeholder="project-docs" />
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>API style</Label>
+                  <select
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={gatewayDraft.api_style}
+                    onChange={(e) => setGatewayDraft((d) => ({ ...d, api_style: e.target.value }))}
+                  >
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="both">Both</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Route type</Label>
+                  <select
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={gatewayDraft.route_type}
+                    onChange={(e) => setGatewayDraft((d) => ({ ...d, route_type: e.target.value }))}
+                  >
+                    <option value="chat">Chat</option>
+                    <option value="council">Council</option>
+                    <option value="group">Group</option>
+                    <option value="workflow">Workflow</option>
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Route config JSON</Label>
+                <Textarea
+                  value={gatewayDraft.route_config}
+                  onChange={(e) => setGatewayDraft((d) => ({ ...d, route_config: e.target.value }))}
+                  rows={8}
+                  className="font-mono text-xs"
+                  placeholder='{"model_id":"ollama/qwen","use_docs":true,"doc_tags":["project-a"]}'
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Limits JSON</Label>
+                <Textarea
+                  value={gatewayDraft.limits}
+                  onChange={(e) => setGatewayDraft((d) => ({ ...d, limits: e.target.value }))}
+                  rows={3}
+                  className="font-mono text-xs"
+                  placeholder='{"max_runtime_seconds":120}'
+                />
+              </div>
+              <Button onClick={() => void createGatewayRoute()} disabled={savingGateway === 'create' || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()} className="gap-1.5">
+                {savingGateway === 'create' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Create route
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {gatewayConnections.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                No API gateway routes yet.
+              </div>
+            ) : (
+              gatewayConnections.map((connection) => {
+                const oneTimeToken = gatewayTokens[connection.id]
+                const testState = gatewayTests[connection.id] ?? { prompt: '' }
+                const base = window.location.origin
+                const curl = `curl ${base}/v1/chat/completions -H "Authorization: Bearer ${oneTimeToken || '<token>'}" -H "Content-Type: application/json" -d '{"model":"${connection.model_alias}","messages":[{"role":"user","content":"Hello"}]}'`
+                return (
+                  <div key={connection.id} className="rounded-lg border border-border bg-secondary/15 p-3">
+                    <div className="mb-3 flex flex-wrap items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-medium">{connection.name}</h3>
+                          <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">{connection.route_type}</Badge>
+                          <Badge variant="outline" className={connection.enabled ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-border bg-secondary text-muted-foreground'}>
+                            {connection.enabled ? 'enabled' : 'disabled'}
+                          </Badge>
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          Alias <code>{connection.model_alias}</code> · {connection.api_style} · token {connection.token_prefix || 'not set'}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={connection.enabled}
+                        disabled={savingGateway === `toggle-${connection.id}`}
+                        onCheckedChange={(checked) => void toggleGatewayRoute(connection, checked)}
+                      />
+                    </div>
+
+                    {oneTimeToken && (
+                      <div className="mb-3 rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
+                        <div className="mb-2 font-medium">One-time token</div>
+                        <div className="flex gap-2">
+                          <Input value={oneTimeToken} readOnly className="h-8 font-mono text-xs" />
+                          <Button size="sm" variant="secondary" onClick={() => void copyText(oneTimeToken, 'Gateway token')}>Copy</Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <details className={drawerClass}>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Route details
+                      </summary>
+                      <div className="space-y-3 border-t border-border p-3">
+                        <div className="grid gap-3 xl:grid-cols-2">
+                          <div>
+                            <div className="mb-1 text-xs font-medium text-muted-foreground">Route config</div>
+                            <pre className="max-h-52 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(connection.route_config, null, 2)}</pre>
+                          </div>
+                          <div>
+                            <div className="mb-1 text-xs font-medium text-muted-foreground">Limits</div>
+                            <pre className="max-h-52 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(connection.limits, null, 2)}</pre>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label>OpenAI curl</Label>
+                          <div className="flex gap-2">
+                            <Input value={curl} readOnly className="h-9 font-mono text-xs" />
+                            <Button size="sm" variant="secondary" onClick={() => void copyText(curl, 'curl command')}>Copy</Button>
+                          </div>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                          <Input
+                            value={testState.prompt}
+                            onChange={(e) => setGatewayTests((tests) => ({ ...tests, [connection.id]: { ...testState, prompt: e.target.value } }))}
+                            placeholder="Test prompt"
+                          />
+                          <Button
+                            variant="secondary"
+                            disabled={savingGateway === `test-${connection.id}` || !testState.prompt.trim()}
+                            onClick={() => void testGatewayRoute(connection)}
+                          >
+                            {savingGateway === `test-${connection.id}` ? 'Testing…' : 'Test route'}
+                          </Button>
+                        </div>
+                        {testState.result && (
+                          <div className="rounded-md border border-border bg-background p-2 text-sm">
+                            <div className="mb-1 text-xs font-medium text-muted-foreground">Response</div>
+                            <div className="whitespace-pre-wrap">{testState.result.response}</div>
+                          </div>
+                        )}
+                      </div>
+                    </details>
+
+                    <div className="mt-3 flex flex-wrap justify-end gap-2">
+                      <Button size="sm" variant="secondary" disabled={savingGateway === `rotate-${connection.id}`} onClick={() => void rotateGatewayToken(connection)}>
+                        Rotate token
+                      </Button>
+                      <Button size="sm" variant="destructive" disabled={savingGateway === `delete-${connection.id}`} onClick={() => void deleteGatewayRoute(connection)}>
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+
+            <details className={drawerClass}>
+              <summary className={drawerSummaryClass}>
+                <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                Recent gateway calls
+                <Badge variant="secondary" className="ml-auto">{gatewayEvents.length}</Badge>
+              </summary>
+              <div className="space-y-2 border-t border-border p-3">
+                {gatewayEvents.length === 0 ? (
+                  <div className="text-sm text-muted-foreground">No gateway calls recorded.</div>
+                ) : gatewayEvents.slice(0, 12).map((event) => (
+                  <div key={event.id} className="rounded-md border border-border bg-background p-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className={event.status === 'ok' ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-red-900/60 bg-red-500/10 text-red-300'}>{event.status}</Badge>
+                      <span>{event.connection_name || event.model_alias || 'unknown route'}</span>
+                      <span className="text-muted-foreground">{event.route_type}</span>
+                      <span className="ml-auto text-muted-foreground">{formatShortTime(event.created_at)} · {formatLatency(event.latency_ms)}</span>
+                    </div>
+                    {event.error && <div className="mt-1 text-red-300">{event.error}</div>}
+                  </div>
+                ))}
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
 
       <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'remote' && 'hidden')}>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">

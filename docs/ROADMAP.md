@@ -450,12 +450,13 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phases 1-4 are implemented: token contract, OpenAI-compatible
-non-streaming gateway, RAG-aware route config, and Chat/Council/Group/Workflow
-route execution. UI, streaming, Anthropic gateway tokens, and hardening remain
-planned. This is a user-requested feature and should not be implemented ad hoc;
-keep it phase-gated because it touches auth, routing, RAG, workflow execution,
-logs, usage/cost controls, and provider-compatible API semantics.
+Status: Phases 1-5 are implemented: token contract, OpenAI-compatible
+non-streaming gateway, RAG-aware route config, Chat/Council/Group/Workflow route
+execution, and Settings management UI/test harness. Streaming, Anthropic gateway
+tokens, and hardening remain planned. This is a user-requested feature and
+should not be implemented ad hoc; keep it phase-gated because it touches auth,
+routing, RAG, workflow execution, logs, usage/cost controls, and
+provider-compatible API semantics.
 
 Core product contract:
 
@@ -583,6 +584,12 @@ Scope:
 #### Phase 5. Settings UI And Local Test Harness
 
 Goal: make the feature usable and inspectable without asking users to edit JSON.
+
+Status: implemented. `/api/gateway/*` exposes safe management endpoints for
+listing, creating, updating, deleting, rotating, testing, and inspecting
+redacted events. Settings has an API Gateway section for JSON route config,
+limits, one-time token copy, enable/disable, token rotation, deletion, OpenAI
+curl snippets, local test prompts, and recent call logs.
 
 Scope:
 

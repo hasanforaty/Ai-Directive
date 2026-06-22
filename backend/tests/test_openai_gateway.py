@@ -448,3 +448,95 @@ def test_openai_gateway_workflow_route_maps_prompt_and_output_path(tmp_path, mon
     assert resp.json()["usage"] == {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
     assert captured["initial_data"] == {"question": "Run it"}
     assert db.list_api_connection_events()[0]["route_type"] == "workflow"
+
+
+def test_gateway_management_crud_and_token_rotation(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+
+    with TestClient(main.app) as client:
+        created = client.post(
+            "/api/gateway/connections",
+            json={
+                "name": "Docs route",
+                "api_style": "both",
+                "model_alias": "docs-route",
+                "route_type": "chat",
+                "route_config": {"model_id": "ollama/qwen", "use_docs": True},
+                "limits": {"max_runtime_seconds": 60},
+            },
+        )
+        assert created.status_code == 200
+        payload = created.json()
+        token = payload["token"]
+        cid = payload["connection"]["id"]
+        assert token.startswith("aidir_")
+        assert payload["connection"]["token_configured"] is True
+        assert "token_hash" not in payload["connection"]
+
+        listed = client.get("/api/gateway/connections")
+        assert listed.status_code == 200
+        assert listed.json()["connections"][0]["model_alias"] == "docs-route"
+        assert token not in listed.text
+        assert "token_hash" not in listed.text
+
+        updated = client.put(
+            f"/api/gateway/connections/{cid}",
+            json={"enabled": False, "model_alias": "docs-route-v2"},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["enabled"] is False
+        assert updated.json()["model_alias"] == "docs-route-v2"
+
+        rotated = client.post(f"/api/gateway/connections/{cid}/rotate-token")
+        assert rotated.status_code == 200
+        assert rotated.json()["token"].startswith("aidir_")
+        assert rotated.json()["token"] != token
+
+        deleted = client.delete(f"/api/gateway/connections/{cid}")
+        assert deleted.status_code == 200
+        assert client.get("/api/gateway/connections").json()["connections"] == []
+
+
+def test_gateway_management_rejects_invalid_contract_values(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/api/gateway/connections",
+            json={"name": "Bad", "api_style": "raw", "model_alias": "../bad", "route_type": "chat"},
+        )
+
+    assert resp.status_code == 400
+
+
+def test_gateway_test_route_runs_connection_and_returns_event(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection()
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            f"/api/gateway/connections/{created['connection']['id']}/test",
+            json={"prompt": "Test the route"},
+        )
+        events = client.get("/api/gateway/events", params={"connection_id": created["connection"]["id"]})
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["response"] == "hello"
+    assert payload["usage"] == {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}
+    assert payload["event"]["status"] == "ok"
+    assert captured["messages"] == [{"role": "user", "content": "Test the route"}]
+    assert events.status_code == 200
+    assert events.json()["events"][0]["connection_id"] == created["connection"]["id"]
+    assert "Test the route" not in events.text

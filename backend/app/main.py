@@ -450,6 +450,30 @@ class OpenAIChatCompletionBody(BaseModel):
     max_tokens: int | None = None
 
 
+class GatewayConnectionBody(BaseModel):
+    name: str
+    api_style: str = "openai"
+    model_alias: str
+    route_type: str = "chat"
+    route_config: dict = {}
+    limits: dict = {}
+    enabled: bool = True
+
+
+class GatewayConnectionPatch(BaseModel):
+    name: str | None = None
+    api_style: str | None = None
+    model_alias: str | None = None
+    route_type: str | None = None
+    route_config: dict | None = None
+    limits: dict | None = None
+    enabled: bool | None = None
+
+
+class GatewayTestBody(BaseModel):
+    prompt: str
+
+
 class AgentRunBody(BaseModel):
     goal: str
     model_id: str
@@ -878,6 +902,23 @@ def _openai_bearer_token(request: Request) -> str | None:
     if scheme.lower() != "bearer":
         return None
     return token.strip() or None
+
+
+def _gateway_safe_update_payload(body: GatewayConnectionPatch) -> dict:
+    updates = body.model_dump(exclude_unset=True)
+    if "api_style" in updates:
+        updates["api_style"] = gateway.validate_api_style(updates["api_style"])
+    if "route_type" in updates:
+        updates["route_type"] = gateway.validate_route_type(updates["route_type"])
+    if "model_alias" in updates:
+        updates["model_alias"] = gateway.validate_model_alias(updates["model_alias"])
+    if "name" in updates:
+        updates["name"] = str(updates["name"] or "").strip() or "API connection"
+    if "route_config" in updates and not isinstance(updates["route_config"], dict):
+        raise ValueError("route_config must be an object")
+    if "limits" in updates and not isinstance(updates["limits"], dict):
+        raise ValueError("limits must be an object")
+    return updates
 
 
 def _openai_text(content) -> str:
@@ -1363,6 +1404,99 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         ],
         "usage": usage_obj,
     }
+
+
+@app.get("/api/gateway/connections")
+async def gateway_connections() -> dict:
+    return {"connections": db.list_api_connections()}
+
+
+@app.get("/api/gateway/events")
+async def gateway_events(connection_id: int | None = None, limit: int = 50) -> dict:
+    return {"events": db.list_api_connection_events(limit=limit, connection_id=connection_id)}
+
+
+@app.post("/api/gateway/connections")
+async def create_gateway_connection(body: GatewayConnectionBody) -> dict:
+    try:
+        created = gateway.create_connection(
+            name=body.name,
+            api_style=body.api_style,
+            model_alias=body.model_alias,
+            route_type=body.route_type,
+            route_config=body.route_config,
+            limits=body.limits,
+            enabled=body.enabled,
+        )
+    except gateway.GatewayConfigError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return created
+
+
+@app.put("/api/gateway/connections/{connection_id}")
+async def update_gateway_connection(connection_id: int, body: GatewayConnectionPatch) -> dict:
+    try:
+        updates = _gateway_safe_update_payload(body)
+    except (ValueError, gateway.GatewayConfigError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    updated = db.update_api_connection(connection_id, **updates)
+    if updated is None:
+        raise HTTPException(404, "gateway connection not found")
+    return updated
+
+
+@app.post("/api/gateway/connections/{connection_id}/rotate-token")
+async def rotate_gateway_connection(connection_id: int) -> dict:
+    try:
+        return gateway.rotate_connection_token(connection_id)
+    except gateway.GatewayConfigError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/api/gateway/connections/{connection_id}")
+async def delete_gateway_connection(connection_id: int) -> dict:
+    if not db.delete_api_connection(connection_id):
+        raise HTTPException(404, "gateway connection not found")
+    return {"ok": True}
+
+
+@app.post("/api/gateway/connections/{connection_id}/test")
+async def test_gateway_connection(connection_id: int, body: GatewayTestBody) -> dict:
+    connection = db.get_api_connection(connection_id)
+    if connection is None:
+        raise HTTPException(404, "gateway connection not found")
+    started_at = time.perf_counter()
+    request_body = OpenAIChatCompletionBody(
+        model=connection["model_alias"],
+        messages=[OpenAIChatMessage(role="user", content=body.prompt)],
+    )
+    try:
+        text, usage_obj, sources = await _run_gateway_connection_route(connection, request_body)
+    except ValueError as exc:
+        event = gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={},
+        )
+        raise HTTPException(400, {"message": str(exc), "event": event}) from exc
+    except Exception as exc:
+        event = gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={},
+        )
+        raise HTTPException(502, {"message": str(exc), "event": event}) from exc
+    event = gateway.record_event(
+        connection,
+        status="ok",
+        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+        usage={**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj,
+    )
+    return {"response": text, "usage": usage_obj, "sources": _gateway_route_sources_summary(sources), "event": event}
 
 
 @app.get("/api/models/cloud")

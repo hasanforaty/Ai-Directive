@@ -137,6 +137,11 @@ search, or fixed web fetch URLs. The connection owner controls those flags;
 external OpenAI-compatible clients cannot broaden RAG/Web access through request
 fields. Gateway audit events store only bounded source summaries (`kind`,
 title/url/source/tags) and omit retrieved chunk or memory text.
+Settings management routes under `/api/gateway/*` list/create/update/delete
+safe connection rows, rotate tokens, return plaintext tokens only on
+create/rotation, expose recent redacted event rows, and provide a local `test`
+endpoint that runs a configured route from a prompt without storing that prompt
+in the audit log.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
