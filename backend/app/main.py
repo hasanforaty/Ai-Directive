@@ -670,6 +670,9 @@ async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
     remote_nodes = db.list_remote_nodes()
     enabled_remote_nodes = [row for row in remote_nodes if row.get("enabled")]
     configured_keys = [name for name, row in config.provider_key_status().items() if row.get("present")]
+    gateway_connections = db.list_api_connections()
+    enabled_gateway = [row for row in gateway_connections if row.get("enabled")]
+    gateway_recent_errors = [row for row in db.list_api_connection_events(limit=25) if row.get("status") == "error"]
 
     services = [
         _service_row("backend", "Backend API", "ok", "ok", "FastAPI is responding.", url=str(request.url_for("health"))),
@@ -727,6 +730,14 @@ async def _dev_service_status(diag: dict, request: Request) -> list[dict]:
             f"{len(configured_keys)} configured",
             ", ".join(configured_keys) if configured_keys else "No cloud provider keys configured.",
             page="Settings -> Models & keys",
+        ),
+        _service_row(
+            "gateway",
+            "API gateway routes",
+            "error" if gateway_recent_errors else ("ok" if enabled_gateway else ("warn" if gateway_connections else "disabled")),
+            f"{len(enabled_gateway)} enabled",
+            f"{len(gateway_connections)} configured route rows; {len(gateway_recent_errors)} recent error event(s).",
+            page="Settings -> API gateway",
         ),
     ]
     return services
@@ -1035,6 +1046,70 @@ def _gateway_route_sources_summary(sources: list[dict]) -> list[dict]:
     return summary
 
 
+def _gateway_limits(connection: dict) -> dict:
+    return connection.get("limits") or {}
+
+
+def _gateway_limit_int(connection: dict, key: str) -> int | None:
+    value = _gateway_limits(connection).get(key)
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except Exception as exc:
+        raise ValueError(f"gateway limit {key} must be an integer") from exc
+
+
+def _gateway_limit_float(connection: dict, key: str) -> float | None:
+    value = _gateway_limits(connection).get(key)
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except Exception as exc:
+        raise ValueError(f"gateway limit {key} must be a number") from exc
+
+
+def _gateway_route_model_ids(connection: dict) -> list[str]:
+    route_config = connection.get("route_config") or {}
+    ids: list[str] = []
+    for key in ("model_id", "judge", "budget_model"):
+        value = str(route_config.get(key) or "").strip()
+        if value:
+            ids.append(value)
+    ids.extend(_gateway_route_str_list(route_config, "members"))
+    ids.extend(_gateway_route_str_list(route_config, "participants"))
+    return sorted(set(ids))
+
+
+async def _enforce_gateway_limits(connection: dict, body: OpenAIChatCompletionBody) -> None:
+    max_request_bytes = _gateway_limit_int(connection, "max_request_bytes")
+    if max_request_bytes is not None and len(body.model_dump_json().encode("utf-8")) > max_request_bytes:
+        raise ValueError("gateway limit exceeded: request body is too large")
+
+    max_prompt_tokens = _gateway_limit_int(connection, "max_prompt_tokens")
+    if max_prompt_tokens is not None and _estimate_messages_tokens(_openai_messages(body)) > max_prompt_tokens:
+        raise ValueError("gateway limit exceeded: prompt is too large")
+
+    max_calls = _gateway_limit_int(connection, "max_calls_per_window")
+    if max_calls is not None:
+        window_seconds = _gateway_limit_int(connection, "window_seconds") or 60
+        cutoff = time.time() - window_seconds
+        recent = [
+            event for event in db.list_api_connection_events(limit=max(max_calls + 5, 50), connection_id=connection.get("id"))
+            if event.get("created_at", 0) >= cutoff
+        ]
+        if len(recent) >= max_calls:
+            raise ValueError("gateway limit exceeded: call window exhausted")
+
+    if _gateway_limits(connection).get("allow_paid") is False:
+        model_ids = set(_gateway_route_model_ids(connection))
+        if model_ids:
+            for model in await registry.list_models():
+                if model.get("id") in model_ids and model.get("paid"):
+                    raise ValueError("gateway limit exceeded: paid model route is disabled")
+
+
 async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
                                      messages: list[dict]) -> tuple[list[dict], list[dict]]:
     memory_mode = context.normalize_memory_mode(route_config.get("memory_mode"))
@@ -1181,7 +1256,7 @@ async def _run_gateway_workflow(route_config: dict, messages: list[dict]) -> tup
     return _gateway_output_text(selected), usage_obj
 
 
-async def _run_gateway_connection_route(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
     route_config = connection.get("route_config") or {}
     route_type = connection.get("route_type")
     messages = _openai_messages(body)
@@ -1235,6 +1310,17 @@ async def _run_gateway_connection_route(connection: dict, body: OpenAIChatComple
         return text, usage_obj, sources
 
     raise ValueError(f"alias '{body.model}' is configured as unsupported route type '{route_type}'")
+
+
+async def _run_gateway_connection_route(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+    await _enforce_gateway_limits(connection, body)
+    timeout = _gateway_limit_float(connection, "max_runtime_seconds")
+    if timeout is not None:
+        try:
+            return await asyncio.wait_for(_run_gateway_connection_route_unlimited(connection, body), timeout=max(0.1, timeout))
+        except asyncio.TimeoutError as exc:
+            raise RuntimeError("gateway limit exceeded: route timed out") from exc
+    return await _run_gateway_connection_route_unlimited(connection, body)
 
 
 async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:

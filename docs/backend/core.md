@@ -144,6 +144,12 @@ safe connection rows, rotate tokens, return plaintext tokens only on
 create/rotation, expose recent redacted event rows, and provide a local `test`
 endpoint that runs a configured route from a prompt without storing that prompt
 in the audit log.
+Gateway route `limits` are enforced by the shared runner before external
+OpenAI, Anthropic, and Settings-test execution: request byte caps, estimated
+prompt-token caps, per-window call caps, whole-route runtime timeouts, and
+explicit `allow_paid:false` paid-model blocking for configured model ids. Dev
+status includes an API gateway service row with configured/enabled route counts
+and recent failure counts.
 The root `/v1/messages` Anthropic adapter now checks Connection Control tokens
 first: a gateway token whose API style is `anthropic` or `both` can route the
 Anthropic request through the same configured gateway runner, including
