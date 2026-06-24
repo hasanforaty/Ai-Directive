@@ -202,6 +202,72 @@ def test_stream_events_sends_project_memory_scope(monkeypatch):
     assert seen["json"]["memory_tags"] == ["release"]
 
 
+# --- Connection Control gateway CLI -----------------------------------------
+
+def test_gateway_list_command(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [{
+        "id": 7,
+        "name": "Docs Route",
+        "enabled": True,
+        "api_style": "both",
+        "model_alias": "project-docs",
+        "route_type": "chat",
+        "token_prefix": "aidir_abc",
+    }])
+
+    result = CliRunner().invoke(app, ["gateway", "list"])
+
+    assert result.exit_code == 0
+    assert "Docs Route" in result.output
+    assert "project-docs" in result.output
+
+
+def test_gateway_create_builds_default_chat_route(monkeypatch):
+    from aidir.main import app
+
+    seen = {}
+
+    def fake_create_gateway_connection(**kwargs):
+        seen.update(kwargs)
+        return {
+            "connection": {"id": 8, "model_alias": kwargs["model_alias"]},
+            "token": "aidir_test_token",
+        }
+
+    monkeypatch.setattr(backend, "create_gateway_connection", fake_create_gateway_connection)
+
+    result = CliRunner().invoke(app, [
+        "gateway", "create", "Coder",
+        "--alias", "aidir-coder",
+        "--model", "ollama/qwen2.5-coder:7b",
+        "--api-style", "openai",
+    ])
+
+    assert result.exit_code == 0
+    assert seen["name"] == "Coder"
+    assert seen["api_style"] == "openai"
+    assert seen["model_alias"] == "aidir-coder"
+    assert seen["route_type"] == "chat"
+    assert seen["route_config"] == {"model_id": "ollama/qwen2.5-coder:7b"}
+    assert seen["enabled"] is True
+    assert "aidir_test_token" in result.output
+
+
+def test_gateway_create_rejects_invalid_route_config():
+    from aidir.main import app
+
+    result = CliRunner().invoke(app, [
+        "gateway", "create", "Broken",
+        "--alias", "broken",
+        "--route-config", "[1, 2]",
+    ])
+
+    assert result.exit_code == 1
+    assert "route config must be a JSON object" in result.output
+
+
 # --- local agent session index ----------------------------------------------
 
 def test_session_index_path_env_override(monkeypatch, tmp_path: Path):
