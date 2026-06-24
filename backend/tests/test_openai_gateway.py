@@ -140,9 +140,17 @@ def test_openai_chat_completion_rejects_alias_mismatch(tmp_path, monkeypatch):
     assert "model alias" in resp.json()["error"]["message"]
 
 
-def test_openai_chat_completion_rejects_streaming_and_audits(tmp_path, monkeypatch):
+def test_openai_chat_completion_streams_final_text_and_audits(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
     created = _connection()
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
 
     with TestClient(main.app) as client:
         resp = client.post(
@@ -151,11 +159,14 @@ def test_openai_chat_completion_rejects_streaming_and_audits(tmp_path, monkeypat
             json={"model": "aidir-chat", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
         )
 
-    assert resp.status_code == 400
-    assert resp.json()["error"]["code"] == "unsupported_streaming"
+    assert resp.status_code == 200
+    assert "data: " in resp.text
+    assert '"object": "chat.completion.chunk"' in resp.text
+    assert '"content": "hello"' in resp.text
+    assert "data: [DONE]" in resp.text
     events = db.list_api_connection_events()
-    assert events[0]["status"] == "error"
-    assert "streaming" in events[0]["error"]
+    assert events[0]["status"] == "ok"
+    assert events[0]["usage"]["total_tokens"] == 10
 
 
 def test_openai_chat_completion_rejects_unsupported_route(tmp_path, monkeypatch):

@@ -961,6 +961,54 @@ def _openai_usage(usage_obj: dict) -> dict:
     }
 
 
+def _openai_completion_payload(*, model: str, text: str, usage_obj: dict) -> dict:
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": usage_obj,
+    }
+
+
+def _openai_sse(data: dict | str) -> str:
+    payload = data if isinstance(data, str) else json.dumps(data)
+    return f"data: {payload}\n\n"
+
+
+def _gateway_event_usage(usage_obj: dict, sources: list[dict]) -> dict:
+    return {**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj
+
+
+def _anthropic_request_token(request: Request) -> str | None:
+    auth = request.headers.get("authorization") or ""
+    scheme, _, bearer = auth.partition(" ")
+    api_key = request.headers.get("x-api-key") or ""
+    supplied = bearer.strip() if scheme.lower() == "bearer" else api_key.strip()
+    return supplied or None
+
+
+def _anthropic_gateway_connection(request: Request, model_alias: str) -> dict | None:
+    token = _anthropic_request_token(request)
+    if not token:
+        return None
+    return gateway.authenticate_token(token, api_style="anthropic", model_alias=model_alias)
+
+
+def _anthropic_gateway_body(body: AnthropicMessageBody) -> OpenAIChatCompletionBody:
+    return OpenAIChatCompletionBody(
+        model=body.model,
+        messages=[OpenAIChatMessage(role=m["role"], content=m["content"]) for m in _anthropic_messages(body)],
+    )
+
+
 def _gateway_route_bool(route_config: dict, key: str) -> bool:
     return bool(route_config.get(key))
 
@@ -1342,7 +1390,7 @@ async def openai_models(request: Request):
 
 @app.post("/v1/chat/completions")
 async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBody):
-    """OpenAI-compatible non-streaming chat completions backed by a gateway route."""
+    """OpenAI-compatible chat completions backed by a gateway route."""
     token = _openai_bearer_token(request)
     if not token:
         return _openai_error_response("Missing bearer token", 401, "authentication_error", "invalid_api_key")
@@ -1351,18 +1399,57 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         return _openai_error_response("Invalid API key or model alias", 401, "authentication_error", "invalid_api_key")
     started_at = time.perf_counter()
     if body.stream:
-        gateway.record_event(
-            connection,
-            status="error",
-            error="streaming chat completions are not supported by this gateway route yet",
-            latency_ms=0,
-            usage={},
-        )
-        return _openai_error_response(
-            "stream=true is not supported by this gateway endpoint yet",
-            400,
-            "invalid_request_error",
-            "unsupported_streaming",
+        async def event_stream() -> AsyncIterator[str]:
+            chunk_id = f"chatcmpl-{uuid.uuid4().hex}"
+            created = int(time.time())
+            try:
+                text, usage_obj, sources = await _run_openai_chat_connection(connection, body)
+                gateway.record_event(
+                    connection,
+                    status="ok",
+                    latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                    usage=_gateway_event_usage(usage_obj, sources),
+                )
+                if text:
+                    yield _openai_sse({
+                        "id": chunk_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": body.model,
+                        "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}],
+                    })
+                yield _openai_sse({
+                    "id": chunk_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": body.model,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": usage_obj,
+                })
+            except ValueError as exc:
+                gateway.record_event(
+                    connection,
+                    status="error",
+                    error=str(exc),
+                    latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                    usage={},
+                )
+                yield _openai_sse({"error": {"message": str(exc), "type": "invalid_request_error", "param": None, "code": None}})
+            except Exception as exc:
+                gateway.record_event(
+                    connection,
+                    status="error",
+                    error=str(exc),
+                    latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                    usage={},
+                )
+                yield _openai_sse({"error": {"message": str(exc), "type": "api_error", "param": None, "code": "upstream_error"}})
+            yield _openai_sse("[DONE]")
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     try:
         text, usage_obj, sources = await _run_openai_chat_connection(connection, body)
@@ -1388,22 +1475,9 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         connection,
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-        usage={**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj,
+        usage=_gateway_event_usage(usage_obj, sources),
     )
-    return {
-        "id": f"chatcmpl-{uuid.uuid4().hex}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": body.model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": text},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": usage_obj,
-    }
+    return _openai_completion_payload(model=body.model, text=text, usage_obj=usage_obj)
 
 
 @app.get("/api/gateway/connections")
@@ -2808,6 +2882,111 @@ async def anthropic_messages(request: Request, body: AnthropicMessageBody):
     This is intentionally minimal: text-only, single-chat, token-protected, and
     local-Ollama-only unless explicitly widened by env.
     """
+    gateway_connection = _anthropic_gateway_connection(request, body.model)
+    if gateway_connection is not None:
+        request_body = _anthropic_gateway_body(body)
+        message_id = f"msg_{uuid.uuid4().hex}"
+        started_at = time.perf_counter()
+        if body.stream:
+            async def gateway_event_stream() -> AsyncIterator[str]:
+                yield _anthropic_sse("message_start", {
+                    "type": "message_start",
+                    "message": {
+                        "id": message_id,
+                        "type": "message",
+                        "role": "assistant",
+                        "model": body.model,
+                        "content": [],
+                        "stop_reason": None,
+                        "stop_sequence": None,
+                        "usage": {"input_tokens": _estimate_messages_tokens(_anthropic_messages(body)), "output_tokens": 0},
+                    },
+                })
+                yield _anthropic_sse("content_block_start", {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                })
+                try:
+                    text, usage_obj, sources = await _run_gateway_connection_route(gateway_connection, request_body)
+                    gateway.record_event(
+                        gateway_connection,
+                        status="ok",
+                        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                        usage=_gateway_event_usage(usage_obj, sources),
+                    )
+                    if text:
+                        yield _anthropic_sse("content_block_delta", {
+                            "type": "content_block_delta",
+                            "index": 0,
+                            "delta": {"type": "text_delta", "text": text},
+                        })
+                    yield _anthropic_sse("content_block_stop", {"type": "content_block_stop", "index": 0})
+                    yield _anthropic_sse("message_delta", {
+                        "type": "message_delta",
+                        "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                        "usage": {"output_tokens": usage_obj.get("completion_tokens", 0)},
+                    })
+                    yield _anthropic_sse("message_stop", {"type": "message_stop"})
+                except Exception as exc:
+                    gateway.record_event(
+                        gateway_connection,
+                        status="error",
+                        error=str(exc),
+                        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                        usage={},
+                    )
+                    yield _anthropic_sse("error", {
+                        "type": "error",
+                        "error": {"type": "api_error", "message": str(exc)},
+                    })
+
+            return StreamingResponse(
+                gateway_event_stream(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
+        try:
+            text, usage_obj, sources = await _run_gateway_connection_route(gateway_connection, request_body)
+        except ValueError as exc:
+            gateway.record_event(
+                gateway_connection,
+                status="error",
+                error=str(exc),
+                latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                usage={},
+            )
+            raise HTTPException(400, str(exc)) from exc
+        except Exception as exc:
+            gateway.record_event(
+                gateway_connection,
+                status="error",
+                error=str(exc),
+                latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+                usage={},
+            )
+            raise HTTPException(502, str(exc)) from exc
+        gateway.record_event(
+            gateway_connection,
+            status="ok",
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage=_gateway_event_usage(usage_obj, sources),
+        )
+        return {
+            "id": message_id,
+            "type": "message",
+            "role": "assistant",
+            "model": body.model,
+            "content": [{"type": "text", "text": text}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {
+                "input_tokens": usage_obj.get("prompt_tokens", 0),
+                "output_tokens": usage_obj.get("completion_tokens", 0),
+            },
+        }
+
     _require_anthropic_compat_token(request)
     await _require_anthropic_model_allowed(body.model)
     pattern = get_pattern("single_chat")

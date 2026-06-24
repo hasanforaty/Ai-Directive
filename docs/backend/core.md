@@ -125,7 +125,9 @@ bearer token and returns only that token's exposed alias, while
 `chat`, `council`, `group`, and `workflow` gateway routes, resolves the external
 model name as the connection alias, runs the configured internal route, returns
 one OpenAI-style final response, and records latency/usage/error audit events
-without prompt bodies or tokens. Chat routes use `route_config.model_id` and
+without prompt bodies or tokens. It also accepts `stream:true`, returning
+OpenAI-compatible SSE chunks with final text plus `[DONE]` while preserving the
+same audit behavior. Chat routes use `route_config.model_id` and
 `single_chat`; Council routes use configured `members` plus `judge` and return
 the judge text; Group routes use configured `participants` and return joined
 participant replies by default; Workflow routes run an existing workflow
@@ -142,6 +144,11 @@ safe connection rows, rotate tokens, return plaintext tokens only on
 create/rotation, expose recent redacted event rows, and provide a local `test`
 endpoint that runs a configured route from a prompt without storing that prompt
 in the audit log.
+The root `/v1/messages` Anthropic adapter now checks Connection Control tokens
+first: a gateway token whose API style is `anthropic` or `both` can route the
+Anthropic request through the same configured gateway runner, including
+Anthropic-style SSE for `stream:true`. If no gateway token matches, the previous
+static `AIDIR_ANTHROPIC_COMPAT_TOKEN` local-model path is used unchanged.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
