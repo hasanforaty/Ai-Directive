@@ -1,5 +1,6 @@
 """OpenAI-compatible Connection Control gateway endpoints."""
 
+import asyncio
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -551,3 +552,77 @@ def test_gateway_test_route_runs_connection_and_returns_event(tmp_path, monkeypa
     assert events.status_code == 200
     assert events.json()["events"][0]["connection_id"] == created["connection"]["id"]
     assert "Test the route" not in events.text
+
+
+def test_gateway_prompt_token_limit_blocks_route(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(limits={"max_prompt_tokens": 1})
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "this prompt is too long"}]},
+        )
+
+    assert resp.status_code == 400
+    assert "prompt is too large" in resp.json()["error"]["message"]
+    assert db.list_api_connection_events()[0]["status"] == "error"
+
+
+def test_gateway_call_window_limit_blocks_after_recent_call(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(limits={"max_calls_per_window": 1, "window_seconds": 60})
+    gateway.record_event(created["connection"], status="ok", usage={})
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 400
+    assert "call window exhausted" in resp.json()["error"]["message"]
+
+
+def test_gateway_runtime_limit_times_out_route(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(limits={"max_runtime_seconds": 0.1})
+
+    class _SlowPattern:
+        async def stream(self, req):
+            await asyncio.sleep(0.3)
+            yield _TokenEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _SlowPattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 502
+    assert "timed out" in resp.json()["error"]["message"]
+
+
+def test_gateway_paid_model_limit_blocks_explicit_paid_route(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "openai/gpt-paid"}, limits={"allow_paid": False})
+
+    async def fake_models():
+        return [{"id": "openai/gpt-paid", "paid": True, "available": True, "chat": True}]
+
+    monkeypatch.setattr(main.registry, "list_models", fake_models)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 400
+    assert "paid model route is disabled" in resp.json()["error"]["message"]

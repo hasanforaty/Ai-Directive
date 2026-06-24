@@ -450,11 +450,11 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phases 1-6 are implemented: token contract, OpenAI-compatible gateway,
+Status: Phases 1-7 are implemented: token contract, OpenAI-compatible gateway,
 RAG-aware route config, Chat/Council/Group/Workflow route execution, Settings
-management UI/test harness, streaming, and Anthropic gateway-token routing.
-Limits/cost controls, security hardening, and CLI/docs polish remain planned.
-This is a user-requested feature and should not be implemented ad hoc; keep it
+management UI/test harness, streaming, Anthropic gateway-token routing, and
+basic limits/security hardening. CLI/docs polish remains planned. This is a
+user-requested feature and should not be implemented ad hoc; keep it
 phase-gated because it touches auth, routing, RAG, workflow execution, logs,
 usage/cost controls, and provider-compatible API semantics.
 
@@ -630,6 +630,13 @@ Scope:
 #### Phase 7. Limits, Cost Controls, And Security Hardening
 
 Goal: make it safe to hand tokens to other local apps and services.
+
+Status: implemented for the first enforceable guard set. Shared gateway route
+execution now enforces `max_request_bytes`, `max_prompt_tokens`,
+`max_runtime_seconds`, `max_calls_per_window` + `window_seconds`, and
+`allow_paid:false` paid-model blocking for explicitly configured model ids.
+Dev status includes an API gateway service row with enabled/configured route
+counts and recent failure counts.
 
 Scope:
 
