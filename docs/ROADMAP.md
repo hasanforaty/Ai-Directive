@@ -450,13 +450,13 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phases 1-5 are implemented: token contract, OpenAI-compatible
-non-streaming gateway, RAG-aware route config, Chat/Council/Group/Workflow route
-execution, and Settings management UI/test harness. Streaming, Anthropic gateway
-tokens, and hardening remain planned. This is a user-requested feature and
-should not be implemented ad hoc; keep it phase-gated because it touches auth,
-routing, RAG, workflow execution, logs, usage/cost controls, and
-provider-compatible API semantics.
+Status: Phases 1-6 are implemented: token contract, OpenAI-compatible gateway,
+RAG-aware route config, Chat/Council/Group/Workflow route execution, Settings
+management UI/test harness, streaming, and Anthropic gateway-token routing.
+Limits/cost controls, security hardening, and CLI/docs polish remain planned.
+This is a user-requested feature and should not be implemented ad hoc; keep it
+phase-gated because it touches auth, routing, RAG, workflow execution, logs,
+usage/cost controls, and provider-compatible API semantics.
 
 Core product contract:
 
@@ -607,6 +607,12 @@ Scope:
 #### Phase 6. Anthropic-Compatible Gateway And Streaming
 
 Goal: broaden compatibility after the non-stream OpenAI path is stable.
+
+Status: implemented. OpenAI-compatible `stream:true` emits final-text-compatible
+SSE chunks plus `[DONE]` for gateway routes. `/v1/messages` checks Connection
+Control tokens first, so `anthropic`/`both` gateway routes can return
+Anthropic-style JSON or SSE; the legacy static local-Ollama token path remains
+as fallback.
 
 Scope:
 

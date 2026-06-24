@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from app import config, main
+from app import config, db, gateway, main
 
 
 class _TokenEv:
@@ -15,6 +15,11 @@ class _DoneEv:
 
 def _headers(token: str = "compat-token") -> dict[str, str]:
     return {"x-api-key": token}
+
+
+def _fresh_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "anthropic-gateway.db")
+    db.init_db()
 
 
 async def _models():
@@ -115,6 +120,71 @@ def test_anthropic_messages_streams_anthropic_sse(monkeypatch):
             "/v1/messages",
             headers={"Authorization": "Bearer compat-token"},
             json={"model": "ollama/qwen", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 200
+    assert "event: message_start" in resp.text
+    assert "event: content_block_delta" in resp.text
+    assert '"text": "hello"' in resp.text
+    assert "event: message_stop" in resp.text
+
+
+def test_anthropic_messages_accepts_gateway_token(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    created = gateway.create_connection(
+        name="Anthropic route",
+        api_style="anthropic",
+        model_alias="aidir-anthropic",
+        route_type="chat",
+        route_config={"model_id": "ollama/qwen"},
+    )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers={"Authorization": f"Bearer {created['token']}"},
+            json={"model": "aidir-anthropic", "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["model"] == "aidir-anthropic"
+    assert resp.json()["content"] == [{"type": "text", "text": "hello"}]
+    events = db.list_api_connection_events()
+    assert events[0]["status"] == "ok"
+    assert events[0]["model_alias"] == "aidir-anthropic"
+
+
+def test_anthropic_messages_gateway_streams_sse(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    created = gateway.create_connection(
+        name="Anthropic route",
+        api_style="both",
+        model_alias="aidir-anthropic",
+        route_type="chat",
+        route_config={"model_id": "ollama/qwen"},
+    )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers={"x-api-key": created["token"]},
+            json={"model": "aidir-anthropic", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
         )
 
     assert resp.status_code == 200
