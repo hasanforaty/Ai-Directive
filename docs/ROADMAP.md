@@ -181,9 +181,9 @@ own worktree and merge only after focused tests pass.
 
 Recommended order:
 
-1. **MarkItDown URL ingestion** — extend the optional MarkItDown Knowledge
-   converter beyond uploaded files to URL ingestion, while preserving the
-   existing SSRF-safe web fetch guard and built-in fallback.
+1. **MarkItDown URL ingestion** — implemented. The optional MarkItDown Knowledge
+   converter now applies to URL ingestion as well as uploaded files, while
+   preserving the existing SSRF-safe web fetch preflight and built-in fallback.
 2. **Memory proposal extraction P2** — add reviewed model-assisted
    ADD/UPDATE/DELETE/NOOP memory proposals from completed turns/runs, with
    redaction, no automatic writes, and tests for secret-like data.
@@ -757,11 +757,12 @@ Scope:
 Goal: make Microsoft MarkItDown useful for document ingestion without making it
 mandatory or silently starting host code.
 
-Status: first file-upload slice implemented. Knowledge uploads can prefer the
-enabled MarkItDown MCP converter and fall back to built-in extraction with
-response provenance/warnings. URL conversion is intentionally deferred until the
-Phase 4 MCP/network security review because the existing URL path is SSRF-guarded
-inside `web.fetch`.
+Status: implemented for uploaded files and URL ingestion. Knowledge uploads can
+prefer the enabled MarkItDown MCP converter and fall back to built-in extraction
+with response provenance/warnings. URL ingestion always runs the existing
+SSRF-safe `web.fetch` preflight before optional MarkItDown conversion and falls
+back to the built-in fetched text with a warning when MarkItDown is unavailable
+or fails.
 
 Scope:
 

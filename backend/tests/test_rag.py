@@ -6,7 +6,7 @@ without a model or network. (Live end-to-end is verified separately.)"""
 from fastapi.testclient import TestClient
 import pytest
 
-from app import config, db, embeddings, main, rag, tools
+from app import config, db, embeddings, main, rag, tools, web
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +77,106 @@ def test_rag_endpoint_uses_first_line_as_default_title(monkeypatch):
     assert resp.json()["title"] == "Secret Project Brief"
     assert resp.json()["tags"] == ["project-x"]
     assert db.list_rag_documents()[0]["title"] == "Secret Project Brief"
+
+
+def test_rag_url_can_prefer_markitdown_mcp(monkeypatch):
+    _fake_embedder(monkeypatch)
+    monkeypatch.setattr(web, "fetch", lambda url: {
+        "url": url,
+        "title": "Built in title",
+        "text": "Built in cat text.",
+        "truncated": False,
+    })
+
+    async def fake_markitdown(params, ctx):
+        assert params["uri"] == "https://example.com/project"
+        return {"is_error": False, "text": "# Converted URL\n\nThe dog project uses cobalt green.", "structured": None}
+
+    main.tools.register(main.tools.Tool(
+        name=main.MARKITDOWN_TOOL_NAME,
+        description="fake markitdown",
+        input_schema={"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"]},
+        run=lambda _params, _ctx: {},
+        run_async=fake_markitdown,
+        mutates=False,
+    ))
+    try:
+        resp = TestClient(main.app).post("/api/rag/documents", json={
+            "url": "https://example.com/project",
+            "converter": "markitdown",
+        })
+    finally:
+        main.tools.REGISTRY.pop(main.MARKITDOWN_TOOL_NAME, None)
+
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "Built in title"
+    assert resp.json()["converter"] == "markitdown"
+    hits = TestClient(main.app).post("/api/rag/search", json={"query": "dog", "k": 1})
+    assert hits.status_code == 200
+    assert hits.json()["results"][0]["title"] == "Built in title"
+
+
+def test_rag_url_markitdown_falls_back_when_unavailable(monkeypatch):
+    _fake_embedder(monkeypatch)
+    main.tools.REGISTRY.pop(main.MARKITDOWN_TOOL_NAME, None)
+    monkeypatch.setattr(web, "fetch", lambda url: {
+        "url": url,
+        "title": "Fallback URL",
+        "text": "The cat fallback URL path works.",
+        "truncated": False,
+    })
+
+    resp = TestClient(main.app).post("/api/rag/documents", json={
+        "url": "https://example.com/fallback",
+        "converter": "markitdown",
+    })
+
+    assert resp.status_code == 200
+    assert resp.json()["converter"] == "built-in"
+    assert "MarkItDown MCP tool is not enabled" in resp.json()["conversion_warning"]
+
+
+def test_rag_url_rejects_invalid_converter(monkeypatch):
+    _fake_embedder(monkeypatch)
+    resp = TestClient(main.app).post("/api/rag/documents", json={
+        "url": "https://example.com/project",
+        "converter": "unknown",
+    })
+
+    assert resp.status_code == 400
+    assert "converter must be" in resp.json()["detail"]
+
+
+def test_rag_url_does_not_call_markitdown_when_safe_fetch_rejects(monkeypatch):
+    _fake_embedder(monkeypatch)
+    called = {"markitdown": False}
+
+    def fake_fetch(_url):
+        raise web.WebError("blocked private URL")
+
+    async def fake_markitdown(_params, _ctx):
+        called["markitdown"] = True
+        return {"is_error": False, "text": "should not run", "structured": None}
+
+    monkeypatch.setattr(web, "fetch", fake_fetch)
+    main.tools.register(main.tools.Tool(
+        name=main.MARKITDOWN_TOOL_NAME,
+        description="fake markitdown",
+        input_schema={"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"]},
+        run=lambda _params, _ctx: {},
+        run_async=fake_markitdown,
+        mutates=False,
+    ))
+    try:
+        resp = TestClient(main.app).post("/api/rag/documents", json={
+            "url": "http://127.0.0.1/private",
+            "converter": "markitdown",
+        })
+    finally:
+        main.tools.REGISTRY.pop(main.MARKITDOWN_TOOL_NAME, None)
+
+    assert resp.status_code == 400
+    assert called["markitdown"] is False
 
 
 def test_rag_file_upload_ingests_text_file_with_filename_title(monkeypatch):

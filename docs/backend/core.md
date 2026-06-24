@@ -433,10 +433,11 @@ the source and debugging can see which signal won. Scale path
 (documented, isolated to this module): swap vector ranking for `sqlite-vec` KNN
 and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
 Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
-ingest reuses `web.fetch` (SSRF-safe), and file ingest accepts multipart uploads
-for text-like files, PDF, DOCX, and XLSX using the shared extraction helper or,
-when explicitly requested, the enabled MarkItDown MCP converter with built-in
-fallback.
+ingest always preflights through `web.fetch` (SSRF-safe) and can then prefer the
+enabled MarkItDown MCP converter with built-in fetch text as fallback. File
+ingest accepts multipart uploads for text-like files, PDF, DOCX, and XLSX using
+the shared extraction helper or, when explicitly requested, the enabled
+MarkItDown MCP converter with built-in fallback.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
