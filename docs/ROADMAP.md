@@ -173,6 +173,41 @@ turns those gaps plus requested future improvements into a work order. When a
 gap closes, move it out of `GAP_AUDIT.md`'s open list and update this order in
 the same change.
 
+## Current Remaining Expansion Plan
+
+The known logical gaps are closed as of the current audit; the remaining work is
+product expansion and quality hardening. Implement each independent phase in its
+own worktree and merge only after focused tests pass.
+
+Recommended order:
+
+1. **MarkItDown URL ingestion** — extend the optional MarkItDown Knowledge
+   converter beyond uploaded files to URL ingestion, while preserving the
+   existing SSRF-safe web fetch guard and built-in fallback.
+2. **Memory proposal extraction P2** — add reviewed model-assisted
+   ADD/UPDATE/DELETE/NOOP memory proposals from completed turns/runs, with
+   redaction, no automatic writes, and tests for secret-like data.
+3. **Memory eval/safety fixtures** — add memory-on/off and project-isolation
+   eval fixtures plus stored-context attack regression cases.
+4. **MCP/tool trace drill-in** — attach durable, redacted tool-call summaries to
+   Agent/Workflow/agentic-chat runs instead of only showing recent rows in Dev.
+5. **MCP/security hardening P2** — deepen package provenance, per-tool mutating
+   warnings, failed startup/call audit coverage, and stored markdown/link/image
+   rendering safety checks.
+6. **RAG quality P2** — add eval-backed reranking/hovercard/source-title
+   improvements for ambiguous Knowledge corpora, keeping heavy model-assisted
+   reranking opt-in.
+7. **Advanced chat Tools contracts** — only after backend behavior is defined,
+   add Fusion/advisor/subagent controls and any per-chat response-profile
+   controls to the existing Tools drill-in pattern.
+8. **Desktop/no-Docker launcher polish** — continue first-run health and
+   service automation cleanup, especially where users still need manual setup.
+9. **Gateway real-client compatibility** — respond to concrete Cursor/OpenAI
+   SDK/Anthropic SDK incompatibilities found during real use; avoid broad API
+   cloning without a failing client case.
+10. **Faster local inference** — keep parked until Ollama exposes a practical
+    speculative decoding or equivalent path for the target setup.
+
 ## Recommended Order
 
 ### 1. Second Mind Memory Design

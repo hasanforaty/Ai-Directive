@@ -24,7 +24,7 @@ FastAPI (backend/app/main.py)
       ├── structured.py    constrained-JSON reliability core
       ├── grounding.py     Docs/Web context assembly for Chat/Council/Group
       ├── rag.py           local Knowledge ingestion + retrieval
-      ├── memory.py        planned file-backed Second Mind notes + recall index
+      ├── memory.py        file-backed Second Mind notes + recall index
       ├── context.py       per-model history budgeting + memory controls
       ├── registry.py      local/cloud/custom/remote model hub → LiteLLM kwargs
       ├── provider_profiles.py  declarative OpenAI-compatible provider JSON
