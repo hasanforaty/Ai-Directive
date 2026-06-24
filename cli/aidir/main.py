@@ -14,6 +14,7 @@ Flags: --council, --model ID, --judge ID, --yes (skip confirm)
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import subprocess
 import sys
@@ -29,7 +30,9 @@ from . import approval_policy, backend, commands
 API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
 memory_app = typer.Typer(help="Manage Second Mind memory notes.")
+gateway_app = typer.Typer(help="Manage Connection Control API gateway routes.")
 app.add_typer(memory_app, name="memory")
+app.add_typer(gateway_app, name="gateway")
 console = Console()
 
 EDIT_SYSTEM = (
@@ -56,6 +59,20 @@ def _get(path: str) -> dict:
         return backend.get_json(path)
     except backend.BackendError as exc:
         _exit_on_error(exc)
+
+
+def _parse_json_option(raw: str | None, label: str) -> dict:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        console.print(f"[red]Invalid {label} JSON:[/] {exc}")
+        raise typer.Exit(1)
+    if not isinstance(parsed, dict):
+        console.print(f"[red]{label} must be a JSON object.[/]")
+        raise typer.Exit(1)
+    return parsed
 
 
 def available_models() -> list[dict]:
@@ -243,6 +260,170 @@ def models() -> None:
 def sessions() -> None:
     """List recent agent/team runs remembered by this machine."""
     commands._list_sessions(console)
+
+
+@gateway_app.command("list")
+def gateway_list() -> None:
+    """List Connection Control gateway routes."""
+    try:
+        connections = backend.list_gateway_connections()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not connections:
+        console.print("[dim]no gateway routes configured[/]")
+        return
+    for row in connections:
+        flag = "[green]●[/]" if row.get("enabled") else "[dim]○[/]"
+        console.print(
+            f"{flag} [bold]{row['id']}[/] {row['name']} "
+            f"[dim]alias={row['model_alias']} style={row['api_style']} "
+            f"route={row['route_type']} token={row.get('token_prefix') or 'not generated'}[/]"
+        )
+
+
+@gateway_app.command("create")
+def gateway_create(
+    name: str,
+    alias: str = typer.Option(..., "--alias", help="External model alias exposed to clients."),
+    model: str = typer.Option(None, "--model", help="Internal model id for a chat route."),
+    api_style: str = typer.Option("both", "--api-style", help="openai, anthropic, or both."),
+    route_type: str = typer.Option("chat", "--route-type", help="chat, council, group, or workflow."),
+    route_config: str = typer.Option(None, "--route-config", help="JSON object overriding the route config."),
+    limits: str = typer.Option(None, "--limits", help="JSON object with gateway limits."),
+    disabled: bool = typer.Option(False, "--disabled", help="Create the route disabled."),
+) -> None:
+    """Create a gateway route and print its one-time token."""
+    config = _parse_json_option(route_config, "route config")
+    if route_type == "chat":
+        if model:
+            config.setdefault("model_id", model)
+        if not config.get("model_id"):
+            console.print("[red]chat routes need --model or route_config.model_id[/]")
+            raise typer.Exit(1)
+    limit_config = _parse_json_option(limits, "limits")
+    try:
+        result = backend.create_gateway_connection(
+            name=name,
+            api_style=api_style,
+            model_alias=alias,
+            route_type=route_type,
+            route_config=config,
+            limits=limit_config,
+            enabled=not disabled,
+        )
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    connection = result["connection"]
+    console.print(f"[green]created[/] {connection['id']} {connection['model_alias']}")
+    console.print("[bold]Token, shown once:[/]")
+    console.print(result["token"])
+
+
+@gateway_app.command("test")
+def gateway_test(connection_id: int, prompt: str) -> None:
+    """Run a local test through one gateway route."""
+    try:
+        result = backend.test_gateway_connection(connection_id, prompt)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(Panel(result.get("response") or "", title=f"gateway {connection_id} response"))
+    usage = result.get("usage") or {}
+    if usage:
+        console.print(f"[dim]usage: {json.dumps(usage, sort_keys=True)}[/]")
+    sources = result.get("sources") or []
+    if sources:
+        console.print(f"[dim]sources: {json.dumps(sources, sort_keys=True)}[/]")
+
+
+@gateway_app.command("events")
+def gateway_events(
+    connection_id: int | None = typer.Option(None, "--connection-id", help="Filter by route id."),
+    limit: int = typer.Option(20, "--limit", min=1, max=200),
+) -> None:
+    """Show recent redacted gateway call events."""
+    try:
+        events = backend.list_gateway_events(connection_id=connection_id, limit=limit)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not events:
+        console.print("[dim]no gateway events[/]")
+        return
+    for ev in events:
+        error = f" [red]{ev.get('error_class')}: {ev.get('error_message')}[/]" if ev.get("status") == "error" else ""
+        console.print(
+            f"[bold]{ev['id']}[/] {ev.get('created_at')} "
+            f"{ev.get('connection_name') or ev.get('connection_id')} "
+            f"[dim]{ev.get('model_alias')} {ev.get('route_type')} {ev.get('status')} "
+            f"{ev.get('latency_ms')}ms[/]{error}"
+        )
+
+
+@gateway_app.command("snippet")
+def gateway_snippet(connection_id: int | None = typer.Argument(None)) -> None:
+    """Print OpenAI and Anthropic client snippets for a gateway route."""
+    try:
+        connections = backend.list_gateway_connections()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    rows = [c for c in connections if connection_id is None or c.get("id") == connection_id]
+    if connection_id is not None and not rows:
+        console.print(f"[red]gateway route {connection_id} not found[/]")
+        raise typer.Exit(1)
+    if not rows:
+        console.print("[dim]no gateway routes configured[/]")
+        return
+    for row in rows:
+        alias = row["model_alias"]
+        console.print(f"\n[bold]{row['id']} {row['name']}[/] [dim]{row['api_style']} · {alias}[/]")
+        if row["api_style"] in ("openai", "both"):
+            console.print(
+                "OpenAI base URL: "
+                f"[bold]{API}/v1[/]\n"
+                "curl:\n"
+                f"  curl {API}/v1/chat/completions \\\n"
+                "    -H 'Authorization: Bearer <gateway-token>' \\\n"
+                "    -H 'Content-Type: application/json' \\\n"
+                f"    -d '{{\"model\":\"{alias}\",\"messages\":[{{\"role\":\"user\",\"content\":\"Hello\"}}]}}'"
+            )
+        if row["api_style"] in ("anthropic", "both"):
+            console.print(
+                "Anthropic base URL: "
+                f"[bold]{API}[/]\n"
+                "curl:\n"
+                f"  curl {API}/v1/messages \\\n"
+                "    -H 'x-api-key: <gateway-token>' \\\n"
+                "    -H 'anthropic-version: 2023-06-01' \\\n"
+                "    -H 'Content-Type: application/json' \\\n"
+                f"    -d '{{\"model\":\"{alias}\",\"max_tokens\":256,\"messages\":[{{\"role\":\"user\",\"content\":\"Hello\"}}]}}'"
+            )
+
+
+@gateway_app.command("rotate")
+def gateway_rotate(connection_id: int) -> None:
+    """Rotate a route token and print the new one-time token."""
+    try:
+        result = backend.rotate_gateway_connection_token(connection_id)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(f"[green]rotated[/] {result['connection']['id']} {result['connection']['model_alias']}")
+    console.print("[bold]Token, shown once:[/]")
+    console.print(result["token"])
+
+
+@gateway_app.command("delete")
+def gateway_delete(
+    connection_id: int,
+    yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
+) -> None:
+    """Delete/revoke one gateway route."""
+    if not yes and not typer.confirm(f"Delete gateway route {connection_id}?"):
+        console.print("Aborted.")
+        raise typer.Exit()
+    try:
+        ok = backend.delete_gateway_connection(connection_id)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print("[green]deleted[/]" if ok else "[yellow]not found[/]")
 
 
 @memory_app.command("list")

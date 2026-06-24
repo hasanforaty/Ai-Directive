@@ -450,13 +450,13 @@ Agent, without exposing which provider/model/orchestration is actually used.
 The external app calls a familiar provider-compatible API; AI Directive returns
 only the final response.
 
-Status: Phases 1-7 are implemented: token contract, OpenAI-compatible gateway,
+Status: Phases 1-8 are implemented: token contract, OpenAI-compatible gateway,
 RAG-aware route config, Chat/Council/Group/Workflow route execution, Settings
 management UI/test harness, streaming, Anthropic gateway-token routing, and
-basic limits/security hardening. CLI/docs polish remains planned. This is a
-user-requested feature and should not be implemented ad hoc; keep it
-phase-gated because it touches auth, routing, RAG, workflow execution, logs,
-usage/cost controls, and provider-compatible API semantics.
+basic limits/security hardening, plus CLI/docs adoption polish. Further work
+should be driven by real client compatibility reports rather than broad ad hoc
+expansion because this surface touches auth, routing, RAG, workflow execution,
+logs, usage/cost controls, and provider-compatible API semantics.
 
 Core product contract:
 
@@ -656,6 +656,11 @@ Scope:
 #### Phase 8. CLI And Documentation Polish
 
 Goal: make Connection Control easy to adopt from scripts and external tools.
+
+Status: implemented. The CLI now has `aidir gateway list/create/test/events/
+snippet/rotate/delete` commands, README documents OpenAI/Anthropic client setup,
+API docs state supported fields and smoke checks, and architecture docs show the
+external-app -> token -> internal route -> provider-compatible response flow.
 
 Scope:
 

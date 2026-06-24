@@ -15,9 +15,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 ## Modules
 - **`backend.py`** — the single HTTP layer (`API`, `get_json`, `get_models`,
   `available_models`, `resolve_model`, `stream_events`, `context_preflight`,
-  `context_compact`, and the memory helpers for note/proposal list, search, add,
-  delete, apply, and reject, including app/project memory scope fields). Raises `BackendError`
-  (never exits) so the REPL can recover; the one-shot commands catch it and exit.
+  `context_compact`, gateway helpers for Connection Control route list/create,
+  test, rotate, delete, and event reads, and the memory helpers for note/proposal
+  list, search, add, delete, apply, and reject, including app/project memory
+  scope fields). Raises `BackendError` (never exits) so the REPL can recover;
+  the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
   Model resolution is intentionally provider-agnostic: exact id, label, and id
@@ -96,6 +98,21 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir approvals --reset`** — clear the local approval policy.
 - **`aidir memory list/search/add/forget/proposals/apply/reject`** — manage
   Second Mind notes and reviewed proposals through the backend.
+- **`aidir gateway list`** — list Connection Control API gateway routes and
+  exposed aliases without showing secret tokens.
+- **`aidir gateway create <name> --alias <alias> --model <model_id>`** — create
+  a chat gateway route and print its one-time token. Use `--api-style openai`,
+  `anthropic`, or `both`; use `--route-type`, `--route-config '{...}'`, and
+  `--limits '{...}'` for council/group/workflow or constrained routes.
+- **`aidir gateway test <id> <prompt>`** — run a local Settings-style route test
+  and print response, usage, and source summaries.
+- **`aidir gateway events [--connection-id <id>] [--limit N]`** — show recent
+  redacted gateway audit events without prompt bodies or tokens.
+- **`aidir gateway snippet [id]`** — print OpenAI-compatible and
+  Anthropic-compatible curl/base-URL examples for configured routes.
+- **`aidir gateway rotate <id>`** — rotate a route token and print the new
+  one-time token.
+- **`aidir gateway delete <id> [--yes]`** — delete/revoke a route.
 - **`aidir ask <prompt>`** — one-shot question; `--model`, `--council`. Streams
   and prints the estimated token/duration usage line returned by `/api/complete`.
   `--memory` enables explicit Second Mind recall; repeat `--memory-tag` to scope

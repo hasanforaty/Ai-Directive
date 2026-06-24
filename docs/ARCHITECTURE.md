@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Architecture
@@ -51,9 +51,19 @@ routes. The initiating app keeps ownership of conversations, context, workflows,
 agents, Knowledge, and workspaces; remote nodes only receive the model request
 for the selected remote model. See [REMOTE_NODES.md](REMOTE_NODES.md).
 
-Second Mind memory is planned in [SECOND_MIND.md](SECOND_MIND.md): Markdown note
-files are the source of truth, SQLite stores derived indexes/audit rows, and
-recalled notes enter prompts only as visible, untrusted context.
+Second Mind memory is implemented from the design in
+[SECOND_MIND.md](SECOND_MIND.md): Markdown note files are the source of truth,
+SQLite stores derived indexes/audit rows, and recalled notes enter prompts only
+as visible, untrusted context.
+
+Connection Control API gateway routes let external provider-compatible clients
+call AI Directive without learning the internal provider or orchestration. A
+stored route maps one hashed bearer token and exposed alias to `chat`,
+`council`, `group`, or `workflow`; route config can opt into Knowledge tags,
+Second Mind memory, web search/fetch, and limits. The compatibility endpoints
+return OpenAI-style `/v1/chat/completions` or Anthropic-style `/v1/messages`
+responses while gateway audit rows store only redacted status, latency, usage,
+and source summaries.
 
 ## The core idea: a pattern is a plugin
 
@@ -131,10 +141,26 @@ Agent and workflow runs can take minutes, so they don't block the request:
 4. Cancellation marks the record cancelled and now terminates active workflow
    code subprocesses or sandboxed `run_command` containers best-effort.
 
+## Request flow — Connection Control gateway
+
+1. An external app calls `/v1/models`, `/v1/chat/completions`, or `/v1/messages`
+   with a gateway token and exposed model alias.
+2. `gateway.py` verifies the PBKDF2 token hash, enabled flag, API style, and
+   alias; plaintext tokens are only shown during create/rotation.
+3. `main.py` enforces route limits, converts provider-style messages into AI
+   Directive messages, and runs the configured `chat`, `council`, `group`, or
+   `workflow` route.
+4. Optional route grounding is assembled through the same Knowledge/RAG,
+   Second Mind memory, and SSRF-guarded web/fetch paths as first-party chat.
+5. The final route output is converted back to the called provider's response
+   shape; audit rows persist status, latency, usage, and bounded source/error
+   summaries without prompt bodies or tokens.
+
 ## Persistence
 
 One SQLite file for app state, encrypted provider/node secrets, declarative
-provider profiles, Knowledge documents/chunks, remote-node audit events,
+provider profiles, Knowledge documents/chunks, gateway routes/events,
+remote-node audit events,
 content-addressed Ollama models in a movable `./models` folder, and agent
 build/run workspaces under `./workspaces/<session id>`. Full schema in
 [docs/DATA_MODEL.md](DATA_MODEL.md).

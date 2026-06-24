@@ -268,6 +268,42 @@ Cloud models are shown in **Models -> Cloud** and can be activated/deactivated.
 Paid/default-off routes require explicit activation so they do not silently show
 up in pickers.
 
+### Connection Control API gateway
+
+Connection Control lets you give another local app one AI Directive token while
+you decide what that token actually runs: direct Chat, Council, Group, Workflow,
+Knowledge/RAG, Memory, Web, or a fixed model route. The external app sees an
+OpenAI-compatible or Anthropic-compatible model alias; it does not see your real
+provider keys, internal model choice, or orchestration.
+
+Create and test routes from **Settings -> API gateway** or from the CLI:
+
+```bash
+cd cli
+uv run aidir gateway create "Project docs" \
+  --alias project-docs \
+  --model ollama/qwen2.5-coder:7b \
+  --api-style both \
+  --limits '{"allow_paid":false,"max_prompt_tokens":12000}'
+
+uv run aidir gateway list
+uv run aidir gateway snippet
+uv run aidir gateway test 1 "Answer using the configured route."
+```
+
+Use the printed one-time token as the client API key. OpenAI-compatible clients
+use base URL `http://localhost:8000/v1` and call model `project-docs`:
+
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H 'Authorization: Bearer <gateway-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"project-docs","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+Anthropic-compatible clients use base URL `http://localhost:8000` and
+`/v1/messages` with `x-api-key: <gateway-token>`.
+
 ### Remote AI Directive nodes
 
 Remote nodes let another AI Directive instance expose its local chat models over
@@ -386,6 +422,7 @@ Implemented:
 - MCP server management and trust gate
 - Prompt budget and context compacting
 - Anthropic-compatible local `/v1/messages`
+- Connection Control API gateway routes for OpenAI/Anthropic-compatible tokens
 - Eval harness with negative controls and cost-per-correct reporting
 - CI/security gates and provider smoke checks
 
@@ -398,9 +435,8 @@ Active/open themes:
 - More MCP/security hardening as host-executed tools become more useful.
 - RAG quality and Memory follow-ups driven by evals and real-usecase QA.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
-- Connection Control / API Gateway Routes: user-generated tokens that expose an
-  OpenAI/Anthropic-compatible alias while internally routing to Chat, Council,
-  Group, Workflow, and RAG-scoped Knowledge.
+- Real-client compatibility follow-up for Connection Control gateway routes as
+  external apps are tested.
 - Faster local inference experiments when Ollama exposes the required paths.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the detailed plan.

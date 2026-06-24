@@ -109,6 +109,31 @@ URLs through the SSRF-safe web fetcher and adds them as cited web sources. When
 `use_web:true` or `fetch_urls` has no usable web source, the stream emits the
 source/error status and an `error` event, then stops before model generation.
 
+## Compatibility notes
+
+Connection Control gateway routes are provider-compatible adapters, not full
+provider clones. OpenAI-compatible clients should set base URL
+`http://localhost:8000/v1`, use `Authorization: Bearer <gateway-token>`, and
+request the configured `model_alias`. Anthropic-compatible clients should set
+base URL `http://localhost:8000`, send `x-api-key: <gateway-token>`, and call
+`/v1/messages` with the same alias. Supported fields are intentionally narrow:
+messages, model/alias, `stream`, `temperature`, and `max_tokens` on the OpenAI
+path; Anthropic accepts `system`, `messages`, `model`, `stream`, and
+`max_tokens`. The gateway rejects alias mismatches, disabled routes, unsupported
+route types, unknown/unsafe request fields, and limit violations instead of
+silently ignoring them.
+
+Real-usecase smoke checklist:
+
+- `aidir gateway snippet <id>` prints the active base URLs and curl shapes.
+- `aidir gateway test <id> "hello"` exercises the configured internal route.
+- Python OpenAI SDK clients use `base_url="http://localhost:8000/v1"` and
+  `api_key="<gateway-token>"`.
+- Anthropic SDK clients use `base_url="http://localhost:8000"` and
+  `api_key="<gateway-token>"`.
+- Cursor-like or other OpenAI-compatible clients should be pointed at the
+  exposed alias, not an internal provider id.
+
 ## Model library ("Add AI" page)
 | Method | Path | Purpose |
 |---|---|---|

@@ -155,6 +155,72 @@ def _post(path: str, body: dict | None = None) -> dict:
         raise BackendError(f"request failed: {exc}") from exc
 
 
+def _put(path: str, body: dict | None = None) -> dict:
+    try:
+        r = httpx.put(f"{API}{path}", json=body or {}, timeout=30)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise BackendError(f"request failed: {exc}") from exc
+
+
+def _delete(path: str) -> dict:
+    try:
+        r = httpx.delete(f"{API}{path}", timeout=30)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise BackendError(f"request failed: {exc}") from exc
+
+
+def list_gateway_connections() -> list[dict]:
+    return get_json("/api/gateway/connections")["connections"]
+
+
+def create_gateway_connection(
+    *,
+    name: str,
+    api_style: str,
+    model_alias: str,
+    route_type: str,
+    route_config: dict,
+    limits: dict | None = None,
+    enabled: bool = True,
+) -> dict:
+    return _post("/api/gateway/connections", {
+        "name": name,
+        "api_style": api_style,
+        "model_alias": model_alias,
+        "route_type": route_type,
+        "route_config": route_config,
+        "limits": limits or {},
+        "enabled": enabled,
+    })
+
+
+def update_gateway_connection(connection_id: int, **updates) -> dict:
+    return _put(f"/api/gateway/connections/{connection_id}", updates)["connection"]
+
+
+def rotate_gateway_connection_token(connection_id: int) -> dict:
+    return _post(f"/api/gateway/connections/{connection_id}/rotate-token")
+
+
+def delete_gateway_connection(connection_id: int) -> bool:
+    return bool(_delete(f"/api/gateway/connections/{connection_id}").get("ok"))
+
+
+def list_gateway_events(connection_id: int | None = None, limit: int = 20) -> list[dict]:
+    params = {"limit": limit}
+    if connection_id is not None:
+        params["connection_id"] = connection_id
+    return get_json(f"/api/gateway/events?{urlencode(params)}")["events"]
+
+
+def test_gateway_connection(connection_id: int, prompt: str) -> dict:
+    return _post(f"/api/gateway/connections/{connection_id}/test", {"prompt": prompt})
+
+
 def start_agent(body: dict) -> dict:
     """POST /api/agent/run — returns the new session row (with `id`, `status`)."""
     return _post("/api/agent/run", body)
