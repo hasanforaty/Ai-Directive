@@ -191,8 +191,11 @@ Recommended order:
 3. **Memory eval/safety fixtures** — implemented. The eval harness includes a
    `memory_safety` dataset and `memory-safety` preset for memory-on/off,
    project-isolation, and stored-context attack smoke checks.
-4. **MCP/tool trace drill-in** — attach durable, redacted tool-call summaries to
-   Agent/Workflow/agentic-chat runs instead of only showing recent rows in Dev.
+4. **MCP/tool trace drill-in** — first drill-in slice implemented. Agentic chat
+   already persists per-message `tool_calls`, and Dev recent MCP audit cards now
+   expand to show full redacted input/output/error summaries. Remaining
+   follow-up: attach per-run MCP audit rows directly to Agent/Workflow detail
+   records when the backend stores run ownership for MCP calls.
 5. **MCP/security hardening P2** — deepen package provenance, per-tool mutating
    warnings, failed startup/call audit coverage, and stored markdown/link/image
    rendering safety checks.
@@ -744,8 +747,10 @@ before normal chat gains tool-calling.
 
 Status: first Dev visibility slice implemented. `/api/dev/status` includes the
 latest MCP audit rows and Dev shows redacted input/output/error summaries with
-server/tool/status and mutating/read-only labels. Follow-up remains to attach
-tool-call cards directly to Agent/Workflow/agentic-chat runs.
+server/tool/status and mutating/read-only labels; rows can be expanded for full
+redacted details. Agentic Chat already persists and reloads compact per-message
+tool-call cards. Follow-up remains to attach MCP audit rows directly to
+Agent/Workflow runs once MCP call ownership is stored.
 
 Scope:
 
