@@ -188,8 +188,9 @@ Recommended order:
    support explicit reviewed proposals plus opt-in model-assisted
    ADD/UPDATE/DELETE/NOOP extraction from completed text, with redaction, no
    automatic writes, and tests for secret-like data.
-3. **Memory eval/safety fixtures** — add memory-on/off and project-isolation
-   eval fixtures plus stored-context attack regression cases.
+3. **Memory eval/safety fixtures** — implemented. The eval harness includes a
+   `memory_safety` dataset and `memory-safety` preset for memory-on/off,
+   project-isolation, and stored-context attack smoke checks.
 4. **MCP/tool trace drill-in** — attach durable, redacted tool-call summaries to
    Agent/Workflow/agentic-chat runs instead of only showing recent rows in Dev.
 5. **MCP/security hardening P2** — deepen package provenance, per-tool mutating
@@ -300,10 +301,11 @@ Scope:
 
 Goal: prove memory improves useful recall without corrupting unrelated tasks.
 
-Status: first regression coverage done. Remaining follow-up: full memory-on/off
-eval fixtures, project isolation tests, broader stored-context attack bench, and
-graph UI. Backlink/mention inspection plus per-note recall usage APIs are now
-implemented.
+Status: first regression coverage done. The eval harness includes memory-on/off,
+project-isolation, and stored-context attack fixtures via the `memory_safety`
+dataset and `memory-safety` preset. Backlink/mention inspection plus per-note
+recall usage APIs are implemented. Remaining follow-up: broader stored-context
+attack benches and graph UI.
 
 Scope:
 

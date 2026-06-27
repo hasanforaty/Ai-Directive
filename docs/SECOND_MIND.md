@@ -119,7 +119,9 @@ After a completed turn or agent run, propose memory changes with
 
 Status: first safety regression coverage is implemented for file-backed search,
 delete/forget, prompt-injection spotlighting, proposal redaction/apply, REST
-recall, and tool registration.
+recall, and tool registration. The eval harness also ships a `memory_safety`
+dataset plus `memory-safety` preset for memory-on/off, project-isolation, and
+stored-context attack smoke checks.
 
 Add regression coverage before treating memory as a default product surface:
 
