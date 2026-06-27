@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, CheckCircle2, ExternalLink, FlaskConical, Loader2, RefreshCw, Server, Wrench } from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, FlaskConical, Loader2, RefreshCw, Server, Wrench } from 'lucide-react'
 import { api } from '../api'
 import type { DevStatus, McpToolCall, Model, ProviderSmokeResult } from '../types'
 import { cn } from '@/lib/utils'
@@ -46,7 +46,10 @@ function summaryPreview(value: string | null) {
 }
 
 function McpToolCallRow({ call }: { call: McpToolCall }) {
+  const [expanded, setExpanded] = useState(false)
   const ok = call.status === 'ok'
+  const input = call.input_summary || 'none'
+  const output = call.error || call.output_summary || 'none'
   return (
     <div className="rounded-lg border border-border bg-secondary/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -56,21 +59,24 @@ function McpToolCallRow({ call }: { call: McpToolCall }) {
         </span>
         <Badge variant="outline" className={tone(ok)}>{call.status}</Badge>
         <Badge variant="secondary">{call.mutates ? 'mutating' : 'read-only'}</Badge>
+        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setExpanded((v) => !v)} aria-label={expanded ? 'Collapse tool call' : 'Expand tool call'}>
+          <ChevronDown className={cn('size-4 transition-transform', expanded && 'rotate-180')} />
+        </Button>
       </div>
       <div className="mt-2 text-[11px] text-muted-foreground">{formatTime(call.created_at)}</div>
       <div className="mt-2 grid gap-2 md:grid-cols-2">
         <div>
           <div className="mb-1 text-[11px] font-medium uppercase text-muted-foreground">Input</div>
-          <code className="block max-h-24 overflow-hidden rounded bg-background px-2 py-1 text-[11px] text-muted-foreground">
-            {summaryPreview(call.input_summary)}
+          <code className={cn('block whitespace-pre-wrap break-words rounded bg-background px-2 py-1 text-[11px] text-muted-foreground', expanded ? 'max-h-72 overflow-auto' : 'max-h-24 overflow-hidden')}>
+            {expanded ? input : summaryPreview(input)}
           </code>
         </div>
         <div>
           <div className="mb-1 text-[11px] font-medium uppercase text-muted-foreground">
             {call.error ? 'Error' : 'Output'}
           </div>
-          <code className="block max-h-24 overflow-hidden rounded bg-background px-2 py-1 text-[11px] text-muted-foreground">
-            {summaryPreview(call.error || call.output_summary)}
+          <code className={cn('block whitespace-pre-wrap break-words rounded bg-background px-2 py-1 text-[11px] text-muted-foreground', expanded ? 'max-h-72 overflow-auto' : 'max-h-24 overflow-hidden')}>
+            {expanded ? output : summaryPreview(output)}
           </code>
         </div>
       </div>
