@@ -49,7 +49,8 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
   async function ingest() {
     if (mode === 'file' && !file) return
     const tags = parseTags(tagInput)
-    const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined, tags }
+    const converter: 'built-in' | 'markitdown' = preferMarkitdown ? 'markitdown' : 'built-in'
+    const body = mode === 'url' ? { url: url.trim(), title: title.trim() || undefined, tags, converter }
                                 : { text: text.trim(), title: title.trim() || undefined, tags }
     if ((mode === 'url' && !body.url) || (mode === 'text' && !body.text)) return
     setIngesting(true)
@@ -168,12 +169,23 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
               </label>
             </>
           ) : (
-            <Input
-              className="mb-3"
-              placeholder="https://example.com/article"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
+            <>
+              <Input
+                className="mb-3"
+                placeholder="https://example.com/article"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              <label className="mb-3 flex items-start gap-2 rounded-lg border border-border bg-secondary/20 px-3 py-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-[var(--primary)]"
+                  checked={preferMarkitdown}
+                  onChange={(e) => setPreferMarkitdown(e.target.checked)}
+                />
+                <span>Prefer MarkItDown</span>
+              </label>
+            </>
           )}
           <Button onClick={() => void ingest()} disabled={ingesting || !canIngest} className="gap-1.5">
             {ingesting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}

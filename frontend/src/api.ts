@@ -84,7 +84,7 @@ export const api = {
     return (await json<{ tags: RagTag[] }>(await fetch('/api/rag/tags'))).tags
   },
 
-  async ragIngest(body: { title?: string; text?: string; url?: string; tags?: string[] }): Promise<RagIngestResult> {
+  async ragIngest(body: { title?: string; text?: string; url?: string; tags?: string[]; converter?: 'built-in' | 'markitdown' }): Promise<RagIngestResult> {
     return json<RagIngestResult>(await fetch('/api/rag/documents', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     }))

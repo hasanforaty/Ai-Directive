@@ -556,6 +556,7 @@ class RagIngestBody(BaseModel):
     text: str | None = None
     url: str | None = None
     tags: list[str] = []
+    converter: str = "built-in"
 
 
 class RagSearchBody(BaseModel):
@@ -1835,18 +1836,26 @@ async def rag_ingest(body: RagIngestBody) -> dict:
     """Ingest a document from raw `text` or a fetched `url`. Returns counts."""
     from . import rag, web, embeddings
     title, text, source = body.title, body.text, "text"
+    converter_used: str | None = None
+    conversion_warning: str | None = None
     if body.url:
         try:
-            page = web.fetch(body.url)
+            page, text, converter_used, conversion_warning = await _text_from_rag_url(body.url, converter=body.converter)
         except web.WebError as exc:
             raise HTTPException(400, str(exc)) from exc
-        text = page["text"]
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         title = title or page.get("title") or body.url
         source = body.url
     if not text or not text.strip():
         raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
     try:
-        return rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
+        result = rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
+        if converter_used:
+            result["converter"] = converter_used
+        if conversion_warning:
+            result["conversion_warning"] = conversion_warning
+        return result
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -3592,6 +3601,41 @@ def _text_from_attachment(meta: dict) -> str | None:
         content_type=meta.get("type") or "",
         size=int(meta.get("size") or 0),
     )
+
+
+async def _text_from_rag_url(url: str, *, converter: str = "built-in") -> tuple[dict, str, str, str | None]:
+    """Fetch a URL safely and optionally ask MarkItDown for Markdown conversion.
+
+    The built-in fetch is always run first so URL ingestion keeps the existing
+    public-address/redirect/timeout guard before any optional MCP converter sees
+    the URL. If MarkItDown is unavailable or fails, use the built-in extracted
+    text and return a warning for the UI.
+    """
+    from . import web
+
+    converter = (converter or "built-in").strip().lower()
+    if converter not in {"built-in", "markitdown"}:
+        raise ValueError("converter must be 'built-in' or 'markitdown'")
+
+    page = web.fetch(url)
+    built_in_text = _truncate_attachment_text(str(page.get("text") or ""))
+    if converter != "markitdown":
+        return page, built_in_text, "built-in", None
+
+    tool = tools.get(MARKITDOWN_TOOL_NAME)
+    if tool is None:
+        return page, built_in_text, "built-in", "MarkItDown MCP tool is not enabled; used built-in URL extraction."
+
+    try:
+        out = await tools.run_tool(tool, {"uri": url}, tools.ToolContext())
+        if out.get("is_error"):
+            raise ValueError(str(out.get("text") or "MarkItDown returned an error"))
+        text = _markdown_text_from_mcp_output(out)
+        if text.strip():
+            return page, _truncate_attachment_text(text), "markitdown", None
+        raise ValueError("MarkItDown returned empty Markdown")
+    except Exception as exc:
+        return page, built_in_text, "built-in", f"MarkItDown failed; used built-in URL extraction. {str(exc)[:240]}"
 
 
 async def _text_from_rag_upload(path: Path, *, content_type: str, size: int,
