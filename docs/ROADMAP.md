@@ -184,9 +184,10 @@ Recommended order:
 1. **MarkItDown URL ingestion** — implemented. The optional MarkItDown Knowledge
    converter now applies to URL ingestion as well as uploaded files, while
    preserving the existing SSRF-safe web fetch preflight and built-in fallback.
-2. **Memory proposal extraction P2** — add reviewed model-assisted
-   ADD/UPDATE/DELETE/NOOP memory proposals from completed turns/runs, with
-   redaction, no automatic writes, and tests for secret-like data.
+2. **Memory proposal extraction P2** — implemented. The Memory page and API now
+   support explicit reviewed proposals plus opt-in model-assisted
+   ADD/UPDATE/DELETE/NOOP extraction from completed text, with redaction, no
+   automatic writes, and tests for secret-like data.
 3. **Memory eval/safety fixtures** — add memory-on/off and project-isolation
    eval fixtures plus stored-context attack regression cases.
 4. **MCP/tool trace drill-in** — attach durable, redacted tool-call summaries to
@@ -278,9 +279,13 @@ Scope:
 
 Goal: help users create memory without making hidden irreversible changes.
 
-Status: conservative proposal queue done for explicit `remember:`/`memory:`
-lines with secret-like redaction. Remaining follow-up: model-assisted
-ADD/UPDATE/DELETE/NOOP extraction from completed turns/runs.
+Status: implemented for explicit and opt-in assisted review. Explicit
+`remember:`/`memory:` lines create add proposals with secret-like redaction.
+Assisted extraction requires a selected model and proposes reviewed
+ADD/UPDATE/DELETE/NOOP changes from completed text; noop creates no queue row,
+and notes are unchanged until the user applies a proposal. Remaining follow-up:
+automatic post-turn/run proposal triggers, if they can be made cost-visible and
+non-surprising.
 
 Scope:
 

@@ -512,9 +512,12 @@ class MemorySearchBody(BaseModel):
 class MemoryExtractBody(BaseModel):
     text: str
     scope: str = "app"
+    project_path: str | None = None
     tags: list[str] = []
     source: str = "manual"
     source_ref: str | None = None
+    mode: str = "explicit"
+    model_id: str | None = None
 
 
 class McpToggleBody(BaseModel):
@@ -2026,10 +2029,22 @@ async def memory_proposals(status: str | None = "pending") -> dict:
 @app.post("/api/memory/proposals")
 async def memory_create_proposals(body: MemoryExtractBody) -> dict:
     try:
-        return {"proposals": memory.propose_from_text(
-            body.text, source=body.source, source_ref=body.source_ref,
-            scope=body.scope, tags=body.tags,
-        )}
+        if body.mode == "assisted":
+            if not body.model_id:
+                raise HTTPException(400, "model_id is required for assisted memory extraction")
+            proposals = await memory.propose_assisted_from_text(
+                body.text, model_id=body.model_id, source=body.source,
+                source_ref=body.source_ref, scope=body.scope,
+                project_path=body.project_path, tags=body.tags,
+            )
+        elif body.mode == "explicit":
+            proposals = memory.propose_from_text(
+                body.text, source=body.source, source_ref=body.source_ref,
+                scope=body.scope, tags=body.tags,
+            )
+        else:
+            raise HTTPException(400, "mode must be 'explicit' or 'assisted'")
+        return {"proposals": proposals}
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 

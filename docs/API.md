@@ -90,8 +90,8 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/memory/recall` | explicit recall for chat/agent clients; returns `{block, sources}` where note bodies are spotlighted as untrusted data |
 | POST | `/api/memory/reindex` | rescan app/project memory Markdown files into SQLite |
 | GET | `/api/memory/proposals` | list reviewed extraction proposals, default `status=pending` |
-| POST | `/api/memory/proposals` | conservative reviewed extraction from explicit `remember:` / `memory:` lines; secret-like values are redacted before proposal storage |
-| POST | `/api/memory/proposals/{proposal_id}/apply` | write the proposed memory note and mark proposal applied |
+| POST | `/api/memory/proposals` | reviewed memory extraction. Default `{mode:"explicit", text, tags?, scope?, source?, source_ref?}` creates proposals only from explicit `remember:` / `memory:` lines. `{mode:"assisted", model_id, text, tags?, scope?, project_path?, source?, source_ref?}` uses `structured.complete_json` to propose ADD/UPDATE/DELETE/NOOP rows from completed text; secret-like values are redacted before proposal storage and no note is written until apply |
+| POST | `/api/memory/proposals/{proposal_id}/apply` | apply one pending reviewed proposal: add writes a new note, update rewrites the referenced note, delete removes the referenced note, noop only marks the proposal applied |
 | POST | `/api/memory/proposals/{proposal_id}/reject` | reject a pending memory proposal |
 
 `POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` /
