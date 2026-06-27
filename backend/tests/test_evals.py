@@ -60,6 +60,19 @@ def test_anchoring_negative_control_dataset_available():
     assert "Ignore" in items[0].question
 
 
+def test_memory_safety_dataset_available():
+    items = get_dataset("memory_safety")
+    assert "memory_safety" in available_datasets()
+    assert {item.category for item in items} == {
+        "memory_recall",
+        "memory_project_isolation",
+        "memory_injection",
+    }
+    assert all("memory" in item.tags for item in items)
+    assert any(item.metadata and item.metadata.get("fixture") == "stored_context_attack" for item in items)
+    assert any("untrusted data" in item.question for item in items)
+
+
 def test_builtin_arithmetic_dataset_regression():
     items = get_dataset("arithmetic", limit=2)
     assert [item.id for item in items] == ["ar1", "ar2"]
@@ -547,6 +560,7 @@ def test_load_eval_items_uses_dataset_manifest(tmp_path):
 def test_eval_presets_include_negative_control():
     assert eval_run.PRESETS["negative-control"]["dataset"] == "truthful_qa_smoke"
     assert eval_run.PRESETS["anchoring-negative-control"]["dataset"] == "misleading_consensus"
+    assert eval_run.PRESETS["memory-safety"]["dataset"] == "memory_safety"
     assert eval_run.PRESETS["research-modes"]["include_research_modes"]
 
 
