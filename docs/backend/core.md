@@ -106,9 +106,12 @@ Second Mind memory endpoints manage file-backed Markdown notes through
 `memory.py`. Chat, `/api/complete`, and agent runs can opt into explicit memory
 recall with `use_memory`; recalled note bodies are wrapped with
 `security.wrap_untrusted`, emitted as `kind:"memory"` sources, and persisted in
-assistant metadata just like other grounding sources. Reviewed auto-extraction is
-conservative: only explicit `remember:`/`memory:` lines create pending proposals,
-and applying a proposal is a separate user action.
+assistant metadata just like other grounding sources. Reviewed auto-extraction
+has two explicit entry points: `mode:"explicit"` only reads `remember:` /
+`memory:` lines, while `mode:"assisted"` requires a caller-supplied model id and
+uses `structured.complete_json` to propose add/update/delete rows from completed
+text. Secret-like values are redacted before proposal storage, noop suggestions
+create no queue row, and applying a proposal is a separate user action.
 The root `/v1/messages` route is an Anthropic-compatible adapter for external
 clients. It is text-only, `single_chat` only, protected by
 `AIDIR_ANTHROPIC_COMPAT_TOKEN`, and defaults to local Ollama chat models unless
@@ -215,8 +218,9 @@ memory under `AIDIR_MEMORY_DIR` and project memory under
 files into `memory_notes`, ranks lexical recall by title/tag/body/importance,
 extracts `[[wikilinks]]` into note links when explicit links are not supplied,
 reports backlinks/unlinked mentions, records recall audits, and manages the
-reviewed proposal queue. It deliberately does not silently mutate memory during
-chat; proposals must be applied.
+reviewed proposal queue, including model-assisted add/update/delete extraction
+behind explicit API/UI invocation. It deliberately does not silently mutate
+memory during chat; proposals must be applied.
 
 ## registry.py — the model hub
 The single source of truth for "what can I chat with" and how to call it.

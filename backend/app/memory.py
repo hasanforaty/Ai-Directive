@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import config, db, security
+from . import config, db, security, structured
 
 SCOPE_APP = "app"
 SCOPE_PROJECT = "project"
@@ -26,6 +26,31 @@ _SECRET_RE = re.compile(
 )
 _TERM_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]*")
 _WIKILINK_RE = re.compile(r"\[\[([^\]\n]{1,120})\]\]")
+_ASSISTED_PROPOSAL_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "proposals": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "operation": {"type": "string", "enum": ["add", "update", "delete", "noop"]},
+                    "note_id": {"type": ["string", "null"]},
+                    "title": {"type": ["string", "null"]},
+                    "body": {"type": ["string", "null"]},
+                    "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+                    "importance": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+                    "reason": {"type": ["string", "null"]},
+                },
+                "required": ["operation"],
+            },
+        }
+    },
+    "required": ["proposals"],
+}
 
 
 @dataclass
@@ -367,6 +392,32 @@ def _redact_secret_like(text: str) -> str:
     return _SECRET_RE.sub(lambda m: m.group(0).split("=", 1)[0].split(":", 1)[0] + ": [redacted]", text)
 
 
+def _bounded_text(value: Any, limit: int = 4000) -> str:
+    text = str(value or "").strip()
+    if len(text) > limit:
+        return text[:limit].rstrip() + "\n\n[truncated]"
+    return text
+
+
+def _assisted_existing_notes(scope: str, project_path: str | None = None) -> list[dict]:
+    notes = list_notes(scope=scope, project_path=project_path)
+    out = []
+    for note in notes[:30]:
+        out.append({
+            "id": note["id"],
+            "title": note["title"],
+            "tags": note.get("tags") or [],
+            "body": _bounded_text(note.get("body"), 900),
+            "importance": note.get("importance") or 0,
+        })
+    return out
+
+
+def _proposal_reason(raw: dict, fallback: str) -> str:
+    reason = _bounded_text(raw.get("reason"), 300)
+    return reason or fallback
+
+
 def propose_from_text(text: str, *, source: str = "chat", source_ref: str | None = None,
                       scope: str = SCOPE_APP, tags: list[str] | None = None) -> list[dict]:
     """Create reviewed memory proposals from explicit user wording.
@@ -405,6 +456,109 @@ def propose_from_text(text: str, *, source: str = "chat", source_ref: str | None
     return proposals
 
 
+async def propose_assisted_from_text(text: str, *, model_id: str, source: str = "chat",
+                                     source_ref: str | None = None, scope: str = SCOPE_APP,
+                                     project_path: str | None = None,
+                                     tags: list[str] | None = None) -> list[dict]:
+    """Create reviewed memory proposals from completed text using a model.
+
+    This never writes notes directly. The model may suggest add/update/delete or
+    noop; noop creates no queue row. All text fields are secret-redacted before
+    entering the review queue.
+    """
+    scope = _validate_scope(scope)
+    normalized_tags = _normalize_tags(tags)
+    input_data = {
+        "scope": scope,
+        "default_tags": normalized_tags,
+        "source": source,
+        "source_ref": source_ref,
+        "existing_notes": _assisted_existing_notes(scope, project_path),
+        "completed_text": _bounded_text(text, 12000),
+    }
+    instruction = (
+        "Review the completed conversation or run text and propose durable Second Mind memory changes. "
+        "Only propose stable user/project preferences, decisions, facts, reusable procedures, or corrections likely "
+        "to help future sessions. Do not store secrets, API keys, passwords, transient errors, one-off task text, "
+        "or generic summaries. Use operation 'noop' when nothing should be remembered. "
+        "Use 'update' only when an existing note_id should be changed, and 'delete' only when the text clearly says "
+        "a memory is obsolete or wrong. Keep bodies concise and factual."
+    )
+    result = await structured.complete_json(
+        model_id,
+        instruction,
+        input_data=input_data,
+        output_schema=_ASSISTED_PROPOSAL_SCHEMA,
+    )
+    proposals: list[dict] = []
+    existing_by_id = {note["id"]: note for note in _assisted_existing_notes(scope, project_path)}
+    for raw in result.get("proposals") or []:
+        if not isinstance(raw, dict):
+            continue
+        operation = str(raw.get("operation") or "noop").strip().lower()
+        if operation == "noop":
+            continue
+        if operation not in {"add", "update", "delete"}:
+            continue
+        note_id = str(raw.get("note_id") or "").strip() or None
+        if operation in {"update", "delete"} and (not note_id or note_id not in existing_by_id):
+            continue
+        redacted_title = _redact_secret_like(_bounded_text(raw.get("title"), 160))
+        redacted_body = _redact_secret_like(_bounded_text(raw.get("body"), 3000))
+        reason = _proposal_reason(raw, "Model-assisted memory proposal; review before saving.")
+        if "[redacted]" in redacted_title or "[redacted]" in redacted_body:
+            reason = f"{reason} Secret-like value was redacted."
+        payload_tags = _normalize_tags(raw.get("tags") if isinstance(raw.get("tags"), list) else normalized_tags)
+        importance = max(0.0, min(1.0, float(raw.get("importance") or 0.5)))
+        if operation == "add":
+            if not redacted_body.strip():
+                continue
+            payload = {
+                "title": redacted_title or redacted_body[:60].rstrip(".") or "Memory",
+                "body": redacted_body,
+                "scope": scope,
+                "project_path": project_path if scope == SCOPE_PROJECT else None,
+                "tags": payload_tags or normalized_tags,
+                "importance": importance,
+                "source": source,
+                "source_ref": source_ref,
+            }
+        elif operation == "update":
+            existing = existing_by_id[note_id]
+            payload = {
+                "note_id": note_id,
+                "title": redacted_title or existing["title"],
+                "body": redacted_body or existing.get("body") or "",
+                "scope": scope,
+                "project_path": project_path if scope == SCOPE_PROJECT else None,
+                "tags": payload_tags or existing.get("tags") or normalized_tags,
+                "importance": importance,
+                "source": source,
+                "source_ref": source_ref,
+            }
+        else:
+            existing = existing_by_id[note_id]
+            payload = {
+                "note_id": note_id,
+                "title": redacted_title or existing["title"],
+                "body": redacted_body or f"Delete memory note: {existing['title']}",
+                "scope": scope,
+                "project_path": project_path if scope == SCOPE_PROJECT else None,
+                "tags": payload_tags or existing.get("tags") or normalized_tags,
+                "source": source,
+                "source_ref": source_ref,
+            }
+        proposals.append(db.add_memory_proposal(
+            operation=operation,
+            note_id=note_id,
+            payload=payload,
+            reason=reason,
+            source=source,
+            source_ref=source_ref,
+        ))
+    return proposals
+
+
 def list_proposals(status: str | None = "pending") -> list[dict]:
     return db.list_memory_proposals(status)
 
@@ -415,19 +569,44 @@ def apply_proposal(proposal_id: int) -> dict:
         raise KeyError(proposal_id)
     if proposal["status"] != "pending":
         return proposal
-    if proposal["operation"] != "add":
-        raise ValueError(f"unsupported memory proposal operation: {proposal['operation']}")
+    operation = proposal["operation"]
     payload = proposal["payload"]
-    note = write_note(MemoryWrite(
-        title=payload.get("title") or "Memory",
-        body=payload.get("body") or "",
-        scope=payload.get("scope") or SCOPE_APP,
-        project_path=payload.get("project_path"),
-        tags=payload.get("tags") or [],
-        importance=payload.get("importance") or 0,
-        source=payload.get("source") or proposal.get("source"),
-        source_ref=payload.get("source_ref") or proposal.get("source_ref"),
-    ))
+    note = None
+    if operation == "add":
+        note = write_note(MemoryWrite(
+            title=payload.get("title") or "Memory",
+            body=payload.get("body") or "",
+            scope=payload.get("scope") or SCOPE_APP,
+            project_path=payload.get("project_path"),
+            tags=payload.get("tags") or [],
+            importance=payload.get("importance") or 0,
+            source=payload.get("source") or proposal.get("source"),
+            source_ref=payload.get("source_ref") or proposal.get("source_ref"),
+        ))
+    elif operation == "update":
+        note_id = proposal.get("note_id") or payload.get("note_id")
+        existing = get_note(note_id)
+        if not existing:
+            raise KeyError(note_id)
+        note = write_note(MemoryWrite(
+            note_id=note_id,
+            title=payload.get("title") or existing["title"],
+            body=payload.get("body") or existing.get("body") or "",
+            scope=payload.get("scope") or existing["scope"],
+            project_path=payload.get("project_path") or existing.get("project_path"),
+            tags=payload.get("tags") or existing.get("tags") or [],
+            importance=payload.get("importance") if payload.get("importance") is not None else existing.get("importance") or 0,
+            source=payload.get("source") or proposal.get("source"),
+            source_ref=payload.get("source_ref") or proposal.get("source_ref"),
+        ))
+    elif operation == "delete":
+        note_id = proposal.get("note_id") or payload.get("note_id")
+        if not note_id or not delete_note(note_id):
+            raise KeyError(note_id)
+    elif operation == "noop":
+        pass
+    else:
+        raise ValueError(f"unsupported memory proposal operation: {operation}")
     updated = db.set_memory_proposal_status(proposal_id, "applied")
     return {"proposal": updated, "note": note}
 

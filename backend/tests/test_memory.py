@@ -128,6 +128,103 @@ def test_memory_proposal_redacts_secret_like_values_and_requires_apply():
     assert "[redacted]" in applied["note"]["body"]
 
 
+@pytest.mark.anyio
+async def test_assisted_memory_proposal_adds_reviewed_redacted_rows(monkeypatch):
+    async def fake_complete_json(*_args, **_kwargs):
+        return {
+            "proposals": [
+                {
+                    "operation": "add",
+                    "title": "Project API key",
+                    "body": "The project api_key=sk-test-secret-value should be remembered.",
+                    "tags": ["Project X"],
+                    "importance": 0.7,
+                    "reason": "User asked for durable project memory.",
+                },
+                {"operation": "noop", "reason": "No other stable facts."},
+            ]
+        }
+
+    monkeypatch.setattr(memory.structured, "complete_json", fake_complete_json)
+
+    proposals = await memory.propose_assisted_from_text(
+        "Completed turn text",
+        model_id="ollama/test",
+        tags=["debug"],
+        source="chat",
+    )
+
+    assert len(proposals) == 1
+    assert proposals[0]["operation"] == "add"
+    assert proposals[0]["payload"]["tags"] == ["project x"]
+    assert "[redacted]" in proposals[0]["payload"]["body"]
+    assert "Secret-like value was redacted" in proposals[0]["reason"]
+    assert memory.list_notes() == []
+
+
+@pytest.mark.anyio
+async def test_assisted_memory_proposal_can_update_and_delete_existing_notes(monkeypatch):
+    keep = memory.write_note(memory.MemoryWrite(
+        title="Project color",
+        body="The color is cobalt green.",
+        tags=["project"],
+    ))
+    remove = memory.write_note(memory.MemoryWrite(
+        title="Old server",
+        body="The old server is active.",
+        tags=["infra"],
+    ))
+
+    async def fake_complete_json(*_args, **_kwargs):
+        return {
+            "proposals": [
+                {
+                    "operation": "update",
+                    "note_id": keep["id"],
+                    "title": "Project color",
+                    "body": "The color is cobalt blue.",
+                    "tags": ["project"],
+                    "reason": "User corrected the color.",
+                },
+                {
+                    "operation": "delete",
+                    "note_id": remove["id"],
+                    "reason": "User said the old server note is obsolete.",
+                },
+            ]
+        }
+
+    monkeypatch.setattr(memory.structured, "complete_json", fake_complete_json)
+
+    proposals = await memory.propose_assisted_from_text(
+        "The old server note is obsolete. Project color is cobalt blue.",
+        model_id="ollama/test",
+    )
+
+    assert {p["operation"] for p in proposals} == {"update", "delete"}
+    update = next(p for p in proposals if p["operation"] == "update")
+    delete = next(p for p in proposals if p["operation"] == "delete")
+
+    updated = memory.apply_proposal(update["id"])
+    deleted = memory.apply_proposal(delete["id"])
+
+    assert updated["note"]["body"].strip() == "The color is cobalt blue."
+    assert deleted["note"] is None
+    assert memory.get_note(remove["id"]) is None
+
+
+def test_memory_assisted_proposal_api_requires_model_id():
+    client = TestClient(main.app)
+
+    resp = client.post("/api/memory/proposals", json={
+        "text": "Remember durable facts from this turn.",
+        "mode": "assisted",
+    })
+
+    assert resp.status_code == 400
+    assert "model_id is required" in resp.json()["detail"]
+
+
 def test_memory_api_crud_and_recall():
     client = TestClient(main.app)
     created = client.post("/api/memory/notes", json={

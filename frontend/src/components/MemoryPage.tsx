@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Brain, Check, Download, Pencil, Pin, Search, Trash2, X } from 'lucide-react'
 import { api } from '../api'
-import type { MemoryNote, MemoryProposal } from '../types'
+import type { MemoryNote, MemoryProposal, Model } from '../types'
+import { ModelSelector } from './ModelSelector'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,11 +15,16 @@ function tagList(value: string): string[] {
 export function MemoryPage() {
   const [notes, setNotes] = useState<MemoryNote[]>([])
   const [proposals, setProposals] = useState<MemoryProposal[]>([])
+  const [models, setModels] = useState<Model[]>([])
   const [query, setQuery] = useState('')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [tags, setTags] = useState('')
   const [editing, setEditing] = useState<MemoryNote | null>(null)
+  const [proposalText, setProposalText] = useState('')
+  const [proposalMode, setProposalMode] = useState<'explicit' | 'assisted'>('explicit')
+  const [proposalModel, setProposalModel] = useState('')
+  const [proposalTags, setProposalTags] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function refresh() {
@@ -28,6 +34,9 @@ export function MemoryPage() {
   }
 
   useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    api.models().then(setModels).catch(() => setModels([]))
+  }, [])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -114,6 +123,26 @@ export function MemoryPage() {
     await refresh()
   }
 
+  async function proposeMemory() {
+    if (!proposalText.trim()) return
+    if (proposalMode === 'assisted' && !proposalModel) return
+    setBusy(true)
+    try {
+      await api.createMemoryProposals({
+        text: proposalText.trim(),
+        tags: tagList(proposalTags),
+        source: 'memory-page',
+        mode: proposalMode,
+        model_id: proposalMode === 'assisted' ? proposalModel : undefined,
+      })
+      setProposalText('')
+      setProposalTags('')
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
       <header className="mb-5">
@@ -160,6 +189,40 @@ export function MemoryPage() {
               <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Review queue</h2>
               <Badge variant="outline">{proposals.length}</Badge>
             </div>
+            <div className="mb-4 space-y-2 rounded-md border border-border bg-secondary/20 p-3">
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant={proposalMode === 'explicit' ? 'default' : 'outline'} onClick={() => setProposalMode('explicit')}>
+                  Explicit
+                </Button>
+                <Button size="sm" variant={proposalMode === 'assisted' ? 'default' : 'outline'} onClick={() => setProposalMode('assisted')}>
+                  Assisted
+                </Button>
+              </div>
+              {proposalMode === 'assisted' && (
+                <ModelSelector
+                  value={proposalModel}
+                  onChange={setProposalModel}
+                  models={models}
+                  placeholder="Extraction model"
+                  className="w-full"
+                />
+              )}
+              <Textarea
+                value={proposalText}
+                onChange={(e) => setProposalText(e.target.value)}
+                placeholder={proposalMode === 'explicit' ? 'remember: preference or durable fact' : 'Paste completed turn or run text'}
+                className="min-h-24"
+              />
+              <Input value={proposalTags} onChange={(e) => setProposalTags(e.target.value)} placeholder="proposal tags, comma separated" />
+              <Button
+                size="sm"
+                onClick={() => void proposeMemory()}
+                disabled={busy || !proposalText.trim() || (proposalMode === 'assisted' && !proposalModel)}
+                className="w-full"
+              >
+                Propose memories
+              </Button>
+            </div>
             {proposals.length === 0 ? (
               <p className="text-sm text-muted-foreground">No pending memory proposals.</p>
             ) : (
@@ -168,7 +231,10 @@ export function MemoryPage() {
                   const payload = proposal.payload as { title?: string; body?: string; tags?: string[] }
                   return (
                     <div key={proposal.id} className="rounded-md border border-border bg-secondary/20 p-3">
-                      <div className="font-medium">{payload.title || 'Untitled memory'}</div>
+                      <div className="flex items-center gap-2">
+                        <div className="font-medium">{payload.title || 'Untitled memory'}</div>
+                        <Badge variant="outline" className="capitalize">{proposal.operation}</Badge>
+                      </div>
                       <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{payload.body}</p>
                       <div className="mt-3 flex items-center justify-end gap-2">
                         <Button size="sm" variant="outline" onClick={() => rejectProposal(proposal.id)}>

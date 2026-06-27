@@ -155,8 +155,14 @@ export const api = {
     return (await json<{ proposals: MemoryProposal[] }>(await fetch('/api/memory/proposals'))).proposals
   },
 
-  async applyMemoryProposal(id: number): Promise<{ proposal: MemoryProposal; note: MemoryNote }> {
-    return json<{ proposal: MemoryProposal; note: MemoryNote }>(await fetch(`/api/memory/proposals/${id}/apply`, { method: 'POST' }))
+  async createMemoryProposals(body: { text: string; tags?: string[]; source?: string; source_ref?: string; mode?: 'explicit' | 'assisted'; model_id?: string }): Promise<MemoryProposal[]> {
+    return (await json<{ proposals: MemoryProposal[] }>(await fetch('/api/memory/proposals', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))).proposals
+  },
+
+  async applyMemoryProposal(id: number): Promise<{ proposal: MemoryProposal; note: MemoryNote | null }> {
+    return json<{ proposal: MemoryProposal; note: MemoryNote | null }>(await fetch(`/api/memory/proposals/${id}/apply`, { method: 'POST' }))
   },
 
   async rejectMemoryProposal(id: number): Promise<MemoryProposal> {

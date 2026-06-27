@@ -1,8 +1,8 @@
 <!-- AI-DOC
-covers: planned memory.py, notes/memory APIs, memory UI, CLI memory commands
+covers: backend/app/memory.py, notes/memory APIs, memory UI, CLI memory commands
 directive: Keep this design current when Second Mind storage, recall, extraction,
            UI, CLI behavior, or safety/eval rules change.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Second Mind Memory
@@ -99,14 +99,17 @@ Add the visible management surface:
 
 ### Phase 5 — Reviewed Auto-Extraction
 
-Status: implemented conservatively with an explicit proposal API. Automatic
-post-turn extraction and model-assisted `structured.complete_json` extraction are
-still later work.
+Status: implemented as a reviewed proposal queue. Explicit extraction creates
+proposals from `remember:` / `memory:` lines. Assisted extraction is available
+only when the caller supplies `mode:"assisted"` and a `model_id`; it uses
+`structured.complete_json` to propose ADD/UPDATE/DELETE/NOOP rows from completed
+text, redacts secret-like values, and still requires user review/apply before
+notes change. Automatic post-turn extraction remains future work.
 
 After a completed turn or agent run, propose memory changes with
 `structured.complete_json`:
 
-- operations: `ADD`, `UPDATE`, `DELETE`, `NOOP`;
+- operations: `ADD`, `UPDATE`, `DELETE`, `NOOP`; `NOOP` produces no queue row;
 - never store secrets, API keys, credentials, transient provider errors, or
   one-off task instructions by default;
 - start in reviewed/pending mode, with approve/reject/undo;
