@@ -373,6 +373,7 @@ class ChatBody(BaseModel):
     allow_paid_compaction: bool = False
     # Agentic chat: opt-in ReAct loop for normal Chat, limited to read-only tools.
     tool_calling: bool = False
+    tool_mode: str = "read_only"
     tool_calling_max_steps: int = 4
 
 
@@ -3854,6 +3855,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     stream_pattern = pattern
     if body.tool_calling and body.pattern_id != "single_chat":
         raise HTTPException(400, "tool calling is only available in single chat")
+    if body.tool_calling and body.tool_mode != "read_only":
+        raise HTTPException(400, "unsupported chat tool mode; only read_only is available")
 
     attachments = [_read_attachment(aid) for aid in (body.attachments or [])]
     model_content, image_paths = _content_with_attachments(body.content, attachments)

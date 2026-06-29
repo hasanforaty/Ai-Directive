@@ -292,6 +292,8 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
         "model_id": "model-a",
         "content": "Use a tool.",
         "tool_calling": True,
+        "tool_mode": "read_only",
+        "tool_calling_max_steps": 3,
         "use_web": True,
     })
 
@@ -299,6 +301,7 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
     assert agent.request is not None
     assert agent.request.options["tools"] == ["web_fetch", "web_search"]
     assert agent.request.options["tool_policy"] == "optional"
+    assert agent.request.options["max_steps"] == 3
     assert '"phase": "tool_calls"' in res.text
     assert '"tool": "web_search"' in res.text
 
@@ -358,6 +361,26 @@ async def test_chat_background_task_persists_without_stream_reader(tmp_path: Pat
     assert assistant["model_id"] == "model-a"
     assert assistant["content"] == "background answer"
     assert not assistant.get("pending")
+
+
+def test_agentic_chat_rejects_unsupported_tool_mode(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: capture)
+
+    conv = db.create_conversation()
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "model-a",
+        "content": "Use tools.",
+        "tool_calling": True,
+        "tool_mode": "fusion",
+        "use_web": True,
+    })
+
+    assert res.status_code == 400
+    assert "only read_only" in res.text
+    assert capture.request is None
 
 
 def test_running_chat_message_hydrates_as_pending(tmp_path: Path, monkeypatch):

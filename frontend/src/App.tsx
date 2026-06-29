@@ -8,7 +8,7 @@ import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, ChevronLeft, ChevronRight, Database, Globe, Link2, Plus, SlidersHorizontal, Wrench, X } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Cpu, Database, Globe, Lightbulb, Link2, Plus, SlidersHorizontal, Sparkles, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -75,6 +75,8 @@ function ChatToolsPopover({
   setCompactModel,
   toolCalling,
   setToolCalling,
+  toolCallingMaxSteps,
+  setToolCallingMaxSteps,
   toolCallingAvailable,
   models,
 }: {
@@ -99,10 +101,12 @@ function ChatToolsPopover({
   setCompactModel: (value: string) => void
   toolCalling: boolean
   setToolCalling: (value: boolean) => void
+  toolCallingMaxSteps: number
+  setToolCallingMaxSteps: (value: number) => void
   toolCallingAvailable: boolean
   models: Model[]
 }) {
-  const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch' | 'memory' | 'compacting'>('main')
+  const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch' | 'memory' | 'compacting' | 'agentic-tools'>('main')
   const [urlInput, setUrlInput] = useState('')
   const activeCount = Number(useDocs) + Number(useWeb) + Number(fetchUrls.length > 0) + Number(useSecondMind) + Number(memoryMode !== 'auto') + Number(compactNext) + Number(toolCalling && toolCallingAvailable)
   const docScope = selectedDocTags.length ? selectedDocTags.join(', ') : 'All Knowledge'
@@ -328,6 +332,69 @@ function ChatToolsPopover({
               />
             </div>
           </div>
+        ) : panel === 'agentic-tools' ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPanel('main')}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <ChevronLeft className="size-4" />
+              Back
+            </button>
+            <div className="rounded-md px-2 py-2">
+              <div className="mb-1 flex items-center gap-2">
+                <Wrench className="size-4 text-primary" />
+                <div className="text-sm font-medium">Agentic tools</div>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Supported today: a bounded read-only tool loop for Single Chat.
+              </div>
+            </div>
+            <label className={`flex items-center justify-between gap-3 rounded-md px-2 py-2 ${toolCallingAvailable ? 'cursor-pointer hover:bg-accent' : 'opacity-60'}`}>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Read-only tool loop</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {toolCallingAvailable ? 'May use enabled Web, Knowledge, Memory, and read-only MCP tools' : 'Available only in Single Chat'}
+                </span>
+              </span>
+              <Switch checked={toolCalling && toolCallingAvailable} disabled={!toolCallingAvailable} onCheckedChange={setToolCalling} />
+            </label>
+            <div className="space-y-2 px-2">
+              <label className="text-xs font-medium text-muted-foreground">Max tool steps</label>
+              <Input
+                type="number"
+                min={1}
+                max={8}
+                value={toolCallingMaxSteps}
+                disabled={!toolCallingAvailable}
+                onChange={(event) => setToolCallingMaxSteps(Number(event.target.value))}
+                aria-label="Maximum read-only tool steps"
+                className="h-8"
+              />
+            </div>
+            <div className="rounded-md border border-dashed border-border p-2">
+              {[
+                { label: 'Fusion', detail: 'Multi-model consensus inside Chat', icon: Sparkles },
+                { label: 'Advisor', detail: 'Consult a stronger model for guidance', icon: Lightbulb },
+                { label: 'Subagent', detail: 'Delegate a bounded read-only subtask', icon: Cpu },
+              ].map((item) => {
+                const Icon = item.icon
+                return (
+                  <div key={item.label} className="flex items-center justify-between gap-3 rounded-md px-1.5 py-2 opacity-55">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Icon className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">{item.label}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-md border border-border bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">planned</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         ) : (
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-accent">
@@ -418,22 +485,34 @@ function ChatToolsPopover({
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </button>
-            <label className={`flex items-center justify-between gap-3 rounded-md px-2 py-2 ${toolCallingAvailable ? 'cursor-pointer hover:bg-accent' : 'opacity-60'}`}>
-              <span className="flex min-w-0 items-center gap-2">
+            <div className={`flex items-center justify-between gap-2 rounded-md px-2 py-2 ${toolCallingAvailable ? 'hover:bg-accent' : 'opacity-60'}`}>
+              <button
+                type="button"
+                onClick={() => setPanel('agentic-tools')}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
                 <Wrench className="size-4 shrink-0 text-primary" />
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium">Tool calling</span>
+                  <span className="block text-sm font-medium">Agentic tools</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {toolCallingAvailable ? 'Let this chat use enabled read-only tools' : 'Single chat only'}
+                    {toolCallingAvailable ? `Read-only loop · ${toolCallingMaxSteps} step${toolCallingMaxSteps === 1 ? '' : 's'}` : 'Single chat only'}
                   </span>
                 </span>
-              </span>
+              </button>
               <Switch
                 checked={toolCalling && toolCallingAvailable}
                 disabled={!toolCallingAvailable}
                 onCheckedChange={setToolCalling}
               />
-            </label>
+              <button
+                type="button"
+                onClick={() => setPanel('agentic-tools')}
+                className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
+                aria-label="Agentic tool settings"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
           </div>
         )}
       </PopoverContent>
@@ -468,6 +547,7 @@ export default function App() {
   const [compactNext, setCompactNext] = useState(false)
   const [compactModel, setCompactModel] = useState('')
   const [toolCalling, setToolCalling] = useState(false)
+  const [toolCallingMaxSteps, setToolCallingMaxStepsState] = useState(4)
   const [chatMode, setChatMode] = useState<ChatMode>('single_chat')
   const [panelMode, setPanelMode] = useState<PanelMode>('council')
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
@@ -572,6 +652,11 @@ export default function App() {
     const next = Math.min(200, Math.max(1, Math.round(Number.isFinite(value) ? value : 24)))
     setMemoryTurnsState(next)
     localStorage.setItem(CHAT_MEMORY_TURNS_KEY, String(next))
+  }
+
+  function setToolCallingMaxSteps(value: number) {
+    const next = Math.min(8, Math.max(1, Math.round(Number.isFinite(value) ? value : 4)))
+    setToolCallingMaxStepsState(next)
   }
 
   function setQueue(next: QueuedChatMessage[]) {
@@ -741,6 +826,8 @@ export default function App() {
         compact_now: compactNext || undefined,
         compact_model: compactModel.trim() || undefined,
         tool_calling: toolCallingAvailable && toolCalling || undefined,
+        tool_mode: toolCallingAvailable && toolCalling ? 'read_only' : undefined,
+        tool_calling_max_steps: toolCallingAvailable && toolCalling ? toolCallingMaxSteps : undefined,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -802,6 +889,8 @@ export default function App() {
       setCompactModel={setCompactModel}
       toolCalling={toolCalling}
       setToolCalling={setToolCalling}
+      toolCallingMaxSteps={toolCallingMaxSteps}
+      setToolCallingMaxSteps={setToolCallingMaxSteps}
       toolCallingAvailable={toolCallingAvailable}
       models={chatModels}
     />

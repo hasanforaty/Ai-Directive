@@ -429,9 +429,8 @@ Implemented:
 
 Active/open themes:
 
-- MCP/tool-call visibility and the first opt-in read-only agentic Chat slice.
-- Opt-in agentic Chat from the existing Tools popover, with Direct Chat kept as
-  the default.
+- Future Agentic Chat modes such as Fusion, Advisor, and Subagent, with Direct
+  Chat kept as the default until a mode is explicitly enabled.
 - More MCP/security hardening as host-executed tools become more useful.
 - Optional model-assisted RAG reranking and Memory follow-ups driven by evals
   and real-usecase QA.
