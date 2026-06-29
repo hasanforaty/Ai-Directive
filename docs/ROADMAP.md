@@ -196,9 +196,11 @@ Recommended order:
    expand to show full redacted input/output/error summaries. Remaining
    follow-up: attach per-run MCP audit rows directly to Agent/Workflow detail
    records when the backend stores run ownership for MCP calls.
-5. **MCP/security hardening P2** — deepen package provenance, per-tool mutating
-   warnings, failed startup/call audit coverage, and stored markdown/link/image
-   rendering safety checks.
+5. **MCP/security hardening P2** — first UI warning slice implemented. Settings
+   MCP rows now show read-only/mutating tool counts, expanded per-tool safety
+   labels, and stronger enable confirmation when mutating tools are registered.
+   Remaining follow-up: package provenance verification, failed startup/call
+   audit coverage, and stored markdown/link/image rendering safety checks.
 6. **RAG quality P2** — add eval-backed reranking/hovercard/source-title
    improvements for ambiguous Knowledge corpora, keeping heavy model-assisted
    reranking opt-in.
@@ -831,8 +833,9 @@ Scope:
   custom MCP configs, including package/command provenance where practical.
   Partly done via scan warnings; package registry verification remains.
 - Add clearer warnings for host execution, network-capable tools, secret env
-  values, and mutating tools. Host/network/env warnings are done; per-tool
-  mutating warnings need UI-level follow-up.
+  values, and mutating tools. Host/network/env warnings are done; Settings now
+  shows per-server read-only/mutating counts, per-tool mutating labels, and
+  stronger enable confirmation when mutating tools are registered.
 - Review Markdown/link/image rendering CSP and stored-context injection tests.
 - Expand MCP audit tests around failed startup, failed tool calls, and redacted
   summaries.

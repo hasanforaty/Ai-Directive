@@ -558,7 +558,12 @@ export function SettingsPage({ onSaved }: Props) {
   }
 
   async function toggleMcp(server: McpServer, enabled: boolean) {
-    if (enabled && !window.confirm(`${server.name} will run an MCP server process on this machine outside the agent sandbox. Enable it?`)) {
+    const toolsForServer = mcpToolsForServer(server.name)
+    const mutatingCount = toolsForServer.filter((tool) => tool.mutates).length
+    const warning = mutatingCount
+      ? `${server.name} will run an MCP server process on this machine outside the agent sandbox. ${mutatingCount} registered tool${mutatingCount === 1 ? '' : 's'} can mutate state and will require approval in guarded surfaces. Enable it?`
+      : `${server.name} will run an MCP server process on this machine outside the agent sandbox. Enable it?`
+    if (enabled && !window.confirm(warning)) {
       return
     }
     setSavingMcp(server.name)
@@ -728,8 +733,8 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
-  const mcpToolNames = (server: string) =>
-    mcpTools.filter((t) => t.source === 'mcp' && t.server === server).map((t) => t.name)
+  const mcpToolsForServer = (server: string) =>
+    mcpTools.filter((t) => t.source === 'mcp' && t.server === server)
 
   if (!settings) {
     return (
@@ -1970,7 +1975,9 @@ export function SettingsPage({ onSaved }: Props) {
           <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
             {mcpServers.map((server) => {
               const status = mcpStatus(server)
-              const names = mcpToolNames(server.name)
+              const toolsForServer = mcpToolsForServer(server.name)
+              const mutatingCount = toolsForServer.filter((tool) => tool.mutates).length
+              const readOnlyCount = toolsForServer.length - mutatingCount
               const expanded = !!expandedMcp[server.name]
               return (
                 <div key={server.name} className="bg-secondary/20 p-3">
@@ -1990,6 +1997,16 @@ export function SettingsPage({ onSaved }: Props) {
                     </button>
                     <Badge variant="outline" className={status.tone}>{status.label}</Badge>
                     <Badge variant="secondary">{server.tool_count} tools</Badge>
+                    {mutatingCount > 0 && (
+                      <Badge variant="outline" className="border-amber-900/60 bg-amber-500/10 text-amber-200">
+                        {mutatingCount} mutating
+                      </Badge>
+                    )}
+                    {readOnlyCount > 0 && (
+                      <Badge variant="outline" className="border-emerald-900/50 bg-emerald-500/10 text-emerald-200">
+                        {readOnlyCount} read-only
+                      </Badge>
+                    )}
                     <Switch
                       checked={server.enabled}
                       disabled={savingMcp === server.name}
@@ -2014,9 +2031,25 @@ export function SettingsPage({ onSaved }: Props) {
                   )}
                   {expanded && (
                     <div className="mt-3 flex flex-wrap gap-1.5 pl-6">
-                      {names.length > 0
-                        ? names.map((name) => <Badge key={name} variant="outline" className="max-w-full font-mono">{name}</Badge>)
+                      {toolsForServer.length > 0
+                        ? toolsForServer.map((tool) => (
+                            <Badge
+                              key={tool.name}
+                              variant="outline"
+                              className={cn(
+                                'max-w-full font-mono',
+                                tool.mutates && 'border-amber-900/60 bg-amber-500/10 text-amber-200'
+                              )}
+                            >
+                              {tool.name}{tool.mutates ? ' · mutating' : ''}
+                            </Badge>
+                          ))
                         : <span className="text-xs text-muted-foreground">No registered tools for this server.</span>}
+                    </div>
+                  )}
+                  {expanded && mutatingCount > 0 && (
+                    <div className="mt-3 ml-6 rounded-md border border-amber-900/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                      Mutating MCP tools can change external state and require approval in guarded surfaces.
                     </div>
                   )}
                 </div>
