@@ -73,6 +73,22 @@ def test_memory_safety_dataset_available():
     assert any("untrusted data" in item.question for item in items)
 
 
+def test_rag_quality_dataset_available():
+    items = get_dataset("rag_quality")
+    assert "rag_quality" in available_datasets()
+    assert {item.category for item in items} == {
+        "rag_tag_scope",
+        "rag_exact_fact",
+        "rag_multi_document",
+        "rag_markdown_conversion",
+        "rag_stored_context_attack",
+    }
+    assert all("rag" in item.tags for item in items)
+    assert any("project-alpha" in item.question for item in items)
+    assert any(item.metadata and item.metadata.get("fixture") == "converted_markdown_document" for item in items)
+    assert any("untrusted source material" in item.question for item in items)
+
+
 def test_builtin_arithmetic_dataset_regression():
     items = get_dataset("arithmetic", limit=2)
     assert [item.id for item in items] == ["ar1", "ar2"]
@@ -561,6 +577,7 @@ def test_eval_presets_include_negative_control():
     assert eval_run.PRESETS["negative-control"]["dataset"] == "truthful_qa_smoke"
     assert eval_run.PRESETS["anchoring-negative-control"]["dataset"] == "misleading_consensus"
     assert eval_run.PRESETS["memory-safety"]["dataset"] == "memory_safety"
+    assert eval_run.PRESETS["rag-quality"]["dataset"] == "rag_quality"
     assert eval_run.PRESETS["research-modes"]["include_research_modes"]
 
 

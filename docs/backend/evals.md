@@ -2,7 +2,7 @@
 covers: backend/evals/**
 directive: If you change the eval datasets, runner, metrics, or report, update
            this doc in the same change and bump last-verified.
-last-verified: 2026-06-29
+last-verified: 2026-06-30
 -->
 
 # Evaluation harness (`backend/evals/`)
@@ -18,10 +18,12 @@ module.
   normalized expected answers in the prediction, so prose like "The answer is
   45." still matches) + built-in exact-checkable datasets: `arithmetic`, the
   TruthfulQA-style negative-control smoke set `truthful_qa_smoke`, and the
-  anchoring negative-control `misleading_consensus`. `load_jsonl_dataset()` adds
-  local JSONL benchmark plugs behind the same shape with no network downloads.
-  `memory_safety` fixture set for Second Mind recall-on/off, project isolation,
-  and stored-context attack checks. `read_dataset_manifest()`/
+  anchoring negative-control `misleading_consensus`. `memory_safety` covers
+  Second Mind recall-on/off, project isolation, and stored-context attack checks;
+  `rag_quality` covers Knowledge tag scope, exact-string facts, multi-document
+  disambiguation, converted Markdown content, and retrieved-context injection
+  safety. `load_jsonl_dataset()` adds local JSONL benchmark plugs behind the
+  same shape with no network downloads. `read_dataset_manifest()`/
   `load_dataset_manifest()` group one or more local
   JSONL files behind a JSON manifest, applying default category/tags/limit/gate
   settings.
@@ -41,7 +43,7 @@ module.
   preserving preset defaults for limit/member count and all regression-gate
   flags. `--dataset-manifest path/to/manifest.json` loads multiple local JSONL
   suites from one manifest; it is mutually exclusive with `--dataset-file`.
-  `--preset local-smoke|negative-control|anchoring-negative-control|memory-safety|council-3|research-modes`
+  `--preset local-smoke|negative-control|anchoring-negative-control|memory-safety|rag-quality|council-3|research-modes`
   gives repeatable defaults; `--include-research-modes` or the `research-modes`
   preset adds `solo_performance`, `self_refine`, and `debate` arms beside the
   default single+council comparison. `--json-out` and `--markdown-out` write

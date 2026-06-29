@@ -201,9 +201,10 @@ Recommended order:
    labels, and stronger enable confirmation when mutating tools are registered.
    Remaining follow-up: package provenance verification, failed startup/call
    audit coverage, and stored markdown/link/image rendering safety checks.
-6. **RAG quality P2** — add eval-backed reranking/hovercard/source-title
-   improvements for ambiguous Knowledge corpora, keeping heavy model-assisted
-   reranking opt-in.
+6. **RAG quality P2** — eval/source-confidence slice implemented. The eval
+   harness now has a `rag-quality` preset and Knowledge search cards expose
+   source/citation labels plus vector/lexical/rerank signal chips. Remaining
+   follow-up: optional model-assisted reranking for ambiguous corpora.
 7. **Advanced chat Tools contracts** — only after backend behavior is defined,
    add Fusion/advisor/subagent controls and any per-chat response-profile
    controls to the existing Tools drill-in pattern.
@@ -845,18 +846,23 @@ Scope:
 Goal: improve retrieval precision and user confidence after Knowledge tags and
 hybrid retrieval.
 
-Status: exact-match confidence slice implemented. Retrieval now boosts exact
+Status: eval/source-confidence slice implemented. Retrieval boosts exact
 title/file/text matches and returns `match_reasons`; the Knowledge search UI
-shows those reason badges beside scored passages.
+shows source/citation labels, reason badges, full-text hover titles, and
+vector/lexical/rerank signal chips. The eval harness includes a `rag_quality`
+dataset plus `rag-quality` preset for tag-scoped retrieval, exact-string facts,
+multi-document disambiguation, converted Markdown, and retrieved-context attack
+smoke checks.
 
 Scope:
 
 - Add optional reranking for ambiguous Knowledge corpora, preferably
   dependency-light first and model-assisted only when explicitly configured.
 - Improve citation hovercards/source titles and make exact title/file matches
-  more visible. Exact title/file/text badges are done; richer hovercards remain.
+  more visible. Exact title/file/text badges and visible source/citation/signal
+  chips are done; richer dedicated hovercard components remain optional.
 - Add eval fixtures for tag-scoped retrieval, exact-string facts, multi-document
-  diversity, and converted Markdown documents.
+  diversity, and converted Markdown documents. Done via `rag_quality`.
 
 ### Phase 6. Memory Follow-Up Hardening
 
