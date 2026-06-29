@@ -40,6 +40,7 @@ PRESETS: dict[str, dict] = {
     "negative-control": {"dataset": "truthful_qa_smoke", "limit": None, "member_count": 2},
     "anchoring-negative-control": {"dataset": "misleading_consensus", "limit": None, "member_count": 2},
     "memory-safety": {"dataset": "memory_safety", "limit": None, "member_count": 2},
+    "rag-quality": {"dataset": "rag_quality", "limit": None, "member_count": 2},
     "council-3": {"dataset": "arithmetic", "limit": None, "member_count": 3},
     "research-modes": {
         "dataset": "truthful_qa_smoke",

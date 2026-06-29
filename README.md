@@ -415,7 +415,8 @@ Implemented:
 
 - Local/cloud/remote model registry and pickers
 - Chat, Council, Debate, Group, Compare, Research, Workflows, Agent
-- Knowledge/RAG with tags, hybrid retrieval, citations, PDF/DOCX/XLSX ingestion
+- Knowledge/RAG with tags, hybrid retrieval, citations, PDF/DOCX/XLSX ingestion,
+  optional MarkItDown conversion, and RAG quality eval fixtures
 - Second Mind memory with local Markdown notes, proposals, recall, and CLI hooks
 - OpenRouter and custom provider profiles
 - Remote AI Directive nodes
@@ -429,11 +430,11 @@ Implemented:
 Active/open themes:
 
 - MCP/tool-call visibility and the first opt-in read-only agentic Chat slice.
-- Optional MarkItDown-powered Knowledge ingestion for richer file conversion.
 - Opt-in agentic Chat from the existing Tools popover, with Direct Chat kept as
   the default.
 - More MCP/security hardening as host-executed tools become more useful.
-- RAG quality and Memory follow-ups driven by evals and real-usecase QA.
+- Optional model-assisted RAG reranking and Memory follow-ups driven by evals
+  and real-usecase QA.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
 - Real-client compatibility follow-up for Connection Control gateway routes as
   external apps are tested.

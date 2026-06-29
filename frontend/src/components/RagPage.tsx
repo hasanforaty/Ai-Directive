@@ -18,6 +18,10 @@ function parseTags(value: string): string[] {
   })
 }
 
+function formatScore(value?: number) {
+  return typeof value === 'number' ? value.toFixed(3) : 'n/a'
+}
+
 /**
  * Knowledge page — ingest documents (text or URL) into RAG and test retrieval.
  * Consumes the /api/rag/* endpoints; retrieved passages show their source so the
@@ -222,16 +226,24 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
           )}
           <div className="flex flex-col gap-2">
             {hits?.map((h, i) => (
-              <div key={i} className="rounded-lg border border-border bg-secondary/40 p-3">
-                <div className="mb-1 flex items-center gap-2 text-xs">
-                  <span className="font-medium text-foreground">{h.title}</span>
-                  {h.source && <span className="truncate text-muted-foreground">· {h.source}</span>}
+              <div key={h.chunk_id ?? i} className="rounded-lg border border-border bg-secondary/40 p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="min-w-0 max-w-full truncate font-medium text-foreground" title={h.source_label || h.title}>
+                    {h.source_label || h.title}
+                  </span>
+                  {h.citation && <Badge variant="outline" className="shrink-0 font-mono">{h.citation}</Badge>}
                   {h.match_reasons?.map((reason) => (
                     <Badge key={reason} variant="secondary" className="shrink-0 capitalize">{reason}</Badge>
                   ))}
                   <Badge variant="outline" className="ml-auto shrink-0">score {h.score.toFixed(3)}</Badge>
                 </div>
-                <p className="line-clamp-4 text-sm text-muted-foreground">{h.text}</p>
+                <p className="line-clamp-4 text-sm text-muted-foreground" title={h.text}>{h.text}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+                  <span className="rounded-md bg-background/60 px-2 py-1">vector {formatScore(h.vector_score)}</span>
+                  <span className="rounded-md bg-background/60 px-2 py-1">lexical {formatScore(h.lexical_score)}</span>
+                  <span className="rounded-md bg-background/60 px-2 py-1">rerank {formatScore(h.rerank_score)}</span>
+                  <span className="rounded-md bg-background/60 px-2 py-1">chunk {h.ordinal + 1}</span>
+                </div>
               </div>
             ))}
           </div>

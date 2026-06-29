@@ -376,12 +376,18 @@ export interface RagTag {
 }
 
 export interface RagHit {
+  chunk_id: number
   doc_id: number
   title: string
   source: string | null
+  source_label?: string
+  citation?: string
   ordinal: number
   text: string
   score: number
+  vector_score?: number
+  lexical_score?: number
+  rerank_score?: number
   match_reasons?: string[]
 }
 

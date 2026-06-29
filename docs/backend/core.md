@@ -433,7 +433,7 @@ Retrieval optionally limits candidates to documents with selected Knowledge tags
 and returns
 `[{chunk_id, doc_id, title, source, source_label, citation, ordinal, text, score,
 vector_score, lexical_score, rerank_score, match_reasons}]` so answers can cite
-the source and debugging can see which signal won. Scale path
+the source and debugging/UI confidence views can see which signal won. Scale path
 (documented, isolated to this module): swap vector ranking for `sqlite-vec` KNN
 and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
 Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
