@@ -99,7 +99,11 @@ def start_ollama(processes: list[subprocess.Popen]) -> None:
     wait_for("http://127.0.0.1:11434/api/tags", "ollama", timeout=20)
 
 
-def maybe_start_search(with_search: bool, env: dict[str, str]) -> None:
+def maybe_start_search(with_search: bool, env: dict[str, str], search_url: str | None = None) -> None:
+    if search_url:
+        env["AIDIR_SEARXNG_URL"] = search_url.rstrip("/")
+        log(f"web search uses {env['AIDIR_SEARXNG_URL']}")
+        return
     if env.get("AIDIR_SEARXNG_URL"):
         log(f"web search uses {env['AIDIR_SEARXNG_URL']}")
         return
@@ -115,6 +119,7 @@ def maybe_start_search(with_search: bool, env: dict[str, str]) -> None:
         subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         run_step("start bundled SearXNG", ["docker", "compose", "up", "-d", "searxng"], ROOT)
         env["AIDIR_SEARXNG_URL"] = "http://localhost:8888"
+        wait_for("http://127.0.0.1:8888/", "searxng", timeout=20)
     except subprocess.CalledProcessError:
         env.setdefault("AIDIR_WEB_ENABLED", "0")
         log("docker is not running; web search disabled")
@@ -161,6 +166,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
     parser.add_argument("--skip-install", action="store_true", help="do not run uv/npm dependency install")
     parser.add_argument("--with-search", action="store_true", help="start bundled SearXNG via Docker Compose")
+    parser.add_argument("--search-url", help="use an existing SearXNG base URL, e.g. http://localhost:8888")
     return parser.parse_args()
 
 
@@ -178,7 +184,7 @@ def main() -> None:
 
     ensure_dependencies(args.skip_install)
     start_ollama(processes)
-    maybe_start_search(args.with_search, env)
+    maybe_start_search(args.with_search, env, args.search_url)
 
     backend_ready = f"http://127.0.0.1:{args.backend_port}/api/health"
     frontend_url = f"http://127.0.0.1:{args.frontend_port}/"

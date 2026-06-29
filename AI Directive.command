@@ -1,3 +1,5 @@
-#!/usr/bin/env bash
+#!/bin/zsh
+set -e
+
 cd "$(dirname "$0")"
 exec /usr/bin/env python3 scripts/launch.py "$@"
