@@ -166,6 +166,12 @@ the bundled SearXNG service through Docker Compose:
 python3 scripts/launch.py --with-search
 ```
 
+To use an existing SearXNG instance without setting shell environment variables:
+
+```bash
+python3 scripts/launch.py --search-url http://localhost:8888
+```
+
 On macOS you can also double-click `AI Directive.command`.
 
 ### Option C: local dev with hot reload

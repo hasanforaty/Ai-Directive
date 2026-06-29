@@ -210,8 +210,12 @@ Recommended order:
    accepts only `tool_mode:"read_only"` and rejects planned modes, and
    Fusion/Advisor/Subagent are visible as disabled planned contracts. Remaining:
    implement those backend behaviors before enabling their controls.
-8. **Desktop/no-Docker launcher polish** — continue first-run health and
-   service automation cleanup, especially where users still need manual setup.
+8. **Desktop/no-Docker launcher polish** — macOS launcher/search-url slice
+   implemented. The documented `AI Directive.command` remains executable and
+   forwards launcher flags, `scripts/launch.py --search-url` can use an existing
+   SearXNG without manual env setup, and `--with-search` waits briefly for
+   bundled SearXNG readiness. Remaining follow-up: signed/package-style desktop
+   distribution.
 9. **Gateway real-client compatibility** — respond to concrete Cursor/OpenAI
    SDK/Anthropic SDK incompatibilities found during real use; avoid broad API
    cloning without a failing client case.
@@ -436,6 +440,12 @@ Scope:
 
 Goal: finish the first-run experience so users do not manually assemble local
 services.
+
+Status: macOS launcher/search-url slice implemented. `AI Directive.command`
+supports double-click startup and forwards CLI flags, `scripts/launch.py
+--search-url <url>` sets `AIDIR_SEARXNG_URL` for an existing SearXNG instance,
+and `--with-search` waits briefly for the bundled SearXNG service before
+starting the backend.
 
 Scope:
 
