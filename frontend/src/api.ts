@@ -657,6 +657,7 @@ export const api = {
       compact_model?: string
       allow_paid_compaction?: boolean
       tool_calling?: boolean
+      tool_mode?: 'read_only'
       tool_calling_max_steps?: number
     },
     onEvent: (ev: StreamEvent) => void,

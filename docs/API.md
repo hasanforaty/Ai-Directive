@@ -174,7 +174,7 @@ Real-usecase smoke checklist:
 judge?, participants?, attachments?, use_web?, use_docs?, use_memory?,
 doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?,
 memory_mode?, memory_turns?, compact_now?, compact_model?,
-allow_paid_compaction?, tool_calling?, tool_calling_max_steps?}` where
+allow_paid_compaction?, tool_calling?, tool_mode?, tool_calling_max_steps?}` where
 `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
@@ -184,9 +184,11 @@ forces an explicit compaction pass before the next model call, and
 blocked unless `allow_paid_compaction` is true. Text-like
 attachments, PDFs, DOCX, and XLSX files are extracted into the current user
 turn; image attachments are sent as multimodal image parts to models/providers
-that support them. `tool_calling:true` is single-chat only and routes the turn
-through the agent pattern with a low step cap and read-only tools from the
-enabled Chat Tools switches: web search/fetch when `use_web` is on,
+that support them. `tool_calling:true` is single-chat only; `tool_mode` must be
+`read_only` (the default) and any other planned mode fails closed. It routes the
+turn through the agent pattern with a bounded step cap (`tool_calling_max_steps`,
+clamped server-side) and read-only tools from the enabled Chat Tools switches:
+web search/fetch when `use_web` is on,
 `rag_search` when `use_docs` is on, `memory_search` when `use_memory` is on, and
 registered read-only MCP tools. Chat tool calling uses optional tool policy:
 the model may answer directly with `finish` when a tool is not useful, so the

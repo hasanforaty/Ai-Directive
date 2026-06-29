@@ -35,16 +35,18 @@ in `index.css`.
   Compare / Models / Workflows / Agent / Knowledge / Dev pages directly, else the chat workspace.
   Chat/Council/Group share a compact composer **Tools** popover for Docs/Web
   grounding (`useDocs`/`useWeb`), exact URL Web Fetch (`fetchUrls`), chat memory
-  controls (`memoryMode` / `memoryTurns`), and context compaction controls
-  (`compactNext` / `compactModel`). Single Chat also exposes a `Tool calling`
-  switch that routes the next turn through the backend's read-only agentic chat
-  slice; it is disabled outside single-chat mode. Knowledge, Web Fetch, Chat
-  memory, and Context compacting use drill-in rows in the popover; compacting model
-  selection uses the shared searchable `ModelSelector` instead of a free-text
-  input. These values are passed to `streamChat` as
+  controls (`memoryMode` / `memoryTurns`), context compaction controls
+  (`compactNext` / `compactModel`), and an Agentic tools drill-in. Single Chat
+  exposes the only active agentic mode today: a read-only tool loop with a max
+  step control; Fusion, Advisor, and Subagent are shown as planned/disabled
+  contracts. It is disabled outside single-chat mode. Knowledge, Web Fetch, Chat
+  memory, Context compacting, and Agentic tools use drill-in rows in the popover;
+  compacting model selection uses the shared searchable `ModelSelector` instead
+  of a free-text input. These values are passed to `streamChat` as
   `use_docs`/`use_web`/`fetch_urls`, `memory_mode`/`memory_turns`, and
-  `compact_now`/`compact_model`, plus `tool_calling` when available; memory
-  preferences are stored in `localStorage`.
+  `compact_now`/`compact_model`, plus `tool_calling`, `tool_mode:"read_only"`,
+  and `tool_calling_max_steps` when available; memory preferences are stored in
+  `localStorage`.
   The `status {phase:"sources"}` event is captured onto the assistant message's
   `sources` for the `SourcesStrip` (or onto every Group participant reply for
   that room round). `status {phase:"tool_calls"}` updates the assistant

@@ -205,9 +205,11 @@ Recommended order:
    harness now has a `rag-quality` preset and Knowledge search cards expose
    source/citation labels plus vector/lexical/rerank signal chips. Remaining
    follow-up: optional model-assisted reranking for ambiguous corpora.
-7. **Advanced chat Tools contracts** — only after backend behavior is defined,
-   add Fusion/advisor/subagent controls and any per-chat response-profile
-   controls to the existing Tools drill-in pattern.
+7. **Advanced chat Tools contracts** — read-only contract slice implemented.
+   Chat Tools now has an Agentic tools drill-in with max tool steps, the API
+   accepts only `tool_mode:"read_only"` and rejects planned modes, and
+   Fusion/Advisor/Subagent are visible as disabled planned contracts. Remaining:
+   implement those backend behaviors before enabling their controls.
 8. **Desktop/no-Docker launcher polish** — continue first-run health and
    service automation cleanup, especially where users still need manual setup.
 9. **Gateway real-client compatibility** — respond to concrete Cursor/OpenAI
@@ -418,6 +420,11 @@ Scope:
 ### 11. Advanced Chat Tools Contracts: Remaining Designs
 
 Goal: expand the composer Tools popover only when backend contracts exist.
+
+Status: read-only contract slice implemented. The Tools popover has an Agentic
+tools drill-in, exposes max tool steps for the supported read-only loop, and
+shows Fusion/Advisor/Subagent as disabled planned contracts. `/api/chat`
+accepts only `tool_mode:"read_only"` and rejects unsupported planned modes.
 
 Scope:
 
@@ -796,11 +803,12 @@ Scope:
 Goal: add Codex-like tool-calling to normal Chat as an explicit per-chat Tools
 toggle while preserving Direct Chat as the default.
 
-Status: first read-only slice implemented. Single Chat has an opt-in `Tool
-calling` switch in Chat Tools. When enabled, `/api/chat` routes that turn
-through the agent pattern with a low step cap, web/RAG/memory tools gated by the
-existing Chat Tools switches, and enabled read-only MCP tools. The transcript
-shows compact live tool-call cards and persisted history reloads the trace.
+Status: read-only contract slice implemented. Single Chat has an opt-in
+Agentic tools drill-in in Chat Tools. When enabled, `/api/chat` routes that turn
+through the agent pattern with a configurable low step cap, web/RAG/memory tools
+gated by the existing Chat Tools switches, and enabled read-only MCP tools. The
+transcript shows compact live tool-call cards and persisted history reloads the
+trace.
 
 Scope:
 
@@ -810,6 +818,8 @@ Scope:
 - Persist tool trace metadata with the assistant message so reload remains
   understandable. Done.
 - Add a drill-in panel for allowed tools, max tool steps, and approval policy.
+  Max-step control and planned-mode labels are done; per-tool subset selection
+  remains.
 - Let users select a subset of read-only MCP tools instead of exposing every
   registered read-only MCP tool.
 - Mutating tools require explicit approval and a separate UX before they are
