@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-06-30
+last-verified: 2026-07-01
 -->
 
 # aidir CLI
@@ -110,6 +110,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   redacted gateway audit events without prompt bodies or tokens.
 - **`aidir gateway snippet [id]`** — print OpenAI-compatible and
   Anthropic-compatible curl/base-URL examples for configured routes.
+- **`aidir gateway claude-code <id> [--token <token>] [--run]`** — print or run
+  Claude Code / Free Claude Code environment variables for an Anthropic-enabled
+  gateway route. The token can also come from `AIDIR_GATEWAY_TOKEN`; the helper
+  sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_MODEL`, and `ANTHROPIC_SMALL_FAST_MODEL`.
 - **`aidir gateway rotate <id>`** — rotate a route token and print the new
   one-time token.
 - **`aidir gateway delete <id> [--yes]`** — delete/revoke a route.

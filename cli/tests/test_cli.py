@@ -268,6 +268,28 @@ def test_gateway_create_rejects_invalid_route_config():
     assert "route config must be a JSON object" in result.output
 
 
+def test_gateway_claude_code_prints_env(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [{
+        "id": 7,
+        "name": "Claude Route",
+        "enabled": True,
+        "api_style": "both",
+        "model_alias": "project-coder",
+        "route_type": "chat",
+        "token_prefix": "aidir_abc",
+    }])
+
+    result = CliRunner().invoke(app, ["gateway", "claude-code", "7", "--token", "aidir_test_token"])
+
+    assert result.exit_code == 0
+    assert "ANTHROPIC_BASE_URL" in result.output
+    assert "ANTHROPIC_AUTH_TOKEN=aidir_test_token" in result.output
+    assert "ANTHROPIC_MODEL=project-coder" in result.output
+    assert "claude --model project-coder" in result.output
+
+
 # --- local agent session index ----------------------------------------------
 
 def test_session_index_path_env_override(monkeypatch, tmp_path: Path):
