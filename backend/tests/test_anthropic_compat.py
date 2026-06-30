@@ -192,3 +192,45 @@ def test_anthropic_messages_gateway_streams_sse(tmp_path, monkeypatch):
     assert "event: content_block_delta" in resp.text
     assert '"text": "hello"' in resp.text
     assert "event: message_stop" in resp.text
+
+
+def test_anthropic_count_tokens_accepts_legacy_token(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "compat-token")
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_ALLOW_CLOUD", False)
+    monkeypatch.setattr(main.registry, "list_models", _models)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages/count_tokens",
+            headers=_headers(),
+            json={
+                "model": "ollama/qwen",
+                "system": "Be brief.",
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "Hi there"}]}],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["input_tokens"] > 0
+
+
+def test_anthropic_count_tokens_accepts_gateway_token(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    created = gateway.create_connection(
+        name="Anthropic route",
+        api_style="both",
+        model_alias="aidir-anthropic",
+        route_type="chat",
+        route_config={"model_id": "ollama/qwen"},
+    )
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages/count_tokens",
+            headers={"Authorization": f"Bearer {created['token']}"},
+            json={"model": "aidir-anthropic", "messages": [{"role": "user", "content": "Hi"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["input_tokens"] > 0

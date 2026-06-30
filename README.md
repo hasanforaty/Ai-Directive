@@ -310,6 +310,45 @@ curl http://localhost:8000/v1/chat/completions \
 Anthropic-compatible clients use base URL `http://localhost:8000` and
 `/v1/messages` with `x-api-key: <gateway-token>`.
 
+### Claude Code / Free Claude Code
+
+AI Directive can expose any Connection Control route as an Anthropic-compatible
+Claude Code endpoint. Create the route with `--api-style anthropic` or `both`,
+copy the one-time token, then print the launcher environment:
+
+```bash
+cd cli
+uv run aidir gateway claude-code 1 --token aidir_...
+```
+
+That command prints the exports Claude Code-style clients expect:
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:8000
+export ANTHROPIC_AUTH_TOKEN=aidir_...
+export ANTHROPIC_API_KEY=aidir_...
+export ANTHROPIC_MODEL=project-docs
+export ANTHROPIC_SMALL_FAST_MODEL=project-docs
+claude --model project-docs
+```
+
+To launch directly, use either the CLI:
+
+```bash
+AIDIR_GATEWAY_TOKEN=aidir_... uv run aidir gateway claude-code 1 --run
+```
+
+or the repo script:
+
+```bash
+AIDIR_GATEWAY_TOKEN=aidir_... ./scripts/claude-code-aidir.sh 1 claude
+```
+
+This path supports `/v1/models`, `/v1/messages`, streaming messages, and
+`/v1/messages/count_tokens`. Claude Code's tool execution still happens in
+Claude Code; AI Directive receives the final Anthropic-compatible model request
+and routes it to the configured chat/council/group/workflow route.
+
 ### Remote AI Directive nodes
 
 Remote nodes let another AI Directive instance expose its local chat models over

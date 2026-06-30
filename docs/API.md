@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-06-30
+last-verified: 2026-07-01
 -->
 
 # HTTP / SSE API
@@ -28,6 +28,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | GET | `/api/node/models` | bearer-token protected list of chat-capable node-local models; excludes unavailable, embedding-only, and already-remote ids |
 | POST | `/api/node/complete` | bearer-token protected **SSE** single-model completion for trusted controllers: `{messages, model_id}`; `model_id` must be node-local, not `remote/...`; emits the same final usage status frame as `/api/complete` |
 | POST | `/v1/messages` | Anthropic-compatible text-only messages adapter for external clients. With a Connection Control gateway token, `model` is resolved as the exposed alias and can route through `chat`, `council`, `group`, or `workflow`; otherwise it falls back to the legacy `AIDIR_ANTHROPIC_COMPAT_TOKEN` local-Ollama adapter. Accepts `{model, system?, messages, stream?}`, returns Anthropic-style message JSON or Anthropic-style SSE events |
+| POST | `/v1/messages/count_tokens` | Anthropic-compatible token-count endpoint for Claude Code-style clients. Uses the same gateway or legacy Anthropic auth path as `/v1/messages`, accepts `{model, system?, messages}`, and returns `{input_tokens}` from AI Directive's local estimator without calling a model |
 | GET | `/v1/models` | OpenAI-compatible model list for Connection Control tokens. Requires `Authorization: Bearer <gateway-token>` and returns only that token's exposed alias as a provider-style model row |
 | POST | `/v1/chat/completions` | OpenAI-compatible chat completion for Connection Control routes. Requires a gateway bearer token, accepts `{model, messages, stream?, temperature?, max_tokens?}`, resolves `model` as the exposed alias, runs the configured internal `chat`, `council`, `group`, or `workflow` route, returns one OpenAI-style final response plus `{choices,usage}`, and records a redacted gateway audit event. Streaming emits final-text-compatible OpenAI SSE chunks plus `[DONE]`. The connection's `route_config` can opt into `use_docs`, `doc_tags`, `use_memory`, `memory_scope`, `memory_project_path`, `memory_tags`, `memory_mode`, `memory_turns`, `use_web`, and fixed `fetch_urls`; source audit summaries omit retrieved text. `limits` can enforce `max_request_bytes`, `max_prompt_tokens`, `max_runtime_seconds`, `max_calls_per_window` + `window_seconds`, and `allow_paid:false` for explicit paid-model blocking. Council returns the judge response; Group returns joined participant replies unless `response_mode:"participant"` and `final_participant` are configured; Workflow maps the latest prompt to `input_key` (default `prompt`) and returns `output_path`/`output_field` when configured. Unknown fields, alias mismatches, and unsupported route types are rejected explicitly |
 | GET | `/api/gateway/connections` | list safe Connection Control route rows for Settings; never returns token hashes or plaintext tokens |
@@ -116,7 +117,8 @@ provider clones. OpenAI-compatible clients should set base URL
 `http://localhost:8000/v1`, use `Authorization: Bearer <gateway-token>`, and
 request the configured `model_alias`. Anthropic-compatible clients should set
 base URL `http://localhost:8000`, send `x-api-key: <gateway-token>`, and call
-`/v1/messages` with the same alias. Supported fields are intentionally narrow:
+`/v1/messages` with the same alias. `/v1/messages/count_tokens` is also
+available for Claude Code-style preflight checks. Supported fields are intentionally narrow:
 messages, model/alias, `stream`, `temperature`, and `max_tokens` on the OpenAI
 path; Anthropic accepts `system`, `messages`, `model`, `stream`, and
 `max_tokens`. The gateway rejects alias mismatches, disabled routes, unsupported
@@ -126,6 +128,8 @@ silently ignoring them.
 Real-usecase smoke checklist:
 
 - `aidir gateway snippet <id>` prints the active base URLs and curl shapes.
+- `aidir gateway claude-code <id> --token <gateway-token>` prints Claude Code /
+  Free Claude Code environment exports for the route.
 - `aidir gateway test <id> "hello"` exercises the configured internal route.
 - Python OpenAI SDK clients use `base_url="http://localhost:8000/v1"` and
   `api_key="<gateway-token>"`.

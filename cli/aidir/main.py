@@ -16,6 +16,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -396,6 +397,58 @@ def gateway_snippet(connection_id: int | None = typer.Argument(None)) -> None:
                 "    -H 'Content-Type: application/json' \\\n"
                 f"    -d '{{\"model\":\"{alias}\",\"max_tokens\":256,\"messages\":[{{\"role\":\"user\",\"content\":\"Hello\"}}]}}'"
             )
+
+
+@gateway_app.command("claude-code")
+def gateway_claude_code(
+    connection_id: int = typer.Argument(..., help="Gateway route id to expose to Claude Code."),
+    token: str | None = typer.Option(None, "--token", envvar="AIDIR_GATEWAY_TOKEN", help="One-time gateway token. Can also be set as AIDIR_GATEWAY_TOKEN."),
+    run: bool = typer.Option(False, "--run", help="Launch the Claude Code command after exporting env."),
+    command: str = typer.Option("claude", "--command", help="Claude Code command to run, e.g. 'claude' or 'npx free-claude-code'."),
+) -> None:
+    """Print or run Claude Code / Free Claude Code env for a gateway route."""
+    try:
+        connections = backend.list_gateway_connections()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    row = next((c for c in connections if c.get("id") == connection_id), None)
+    if row is None:
+        console.print(f"[red]gateway route {connection_id} not found[/]")
+        raise typer.Exit(1)
+    if row.get("api_style") not in ("anthropic", "both"):
+        console.print("[yellow]This route is not Anthropic-enabled. Update it to api_style 'anthropic' or 'both'.[/]")
+    alias = str(row["model_alias"])
+    base_url = API
+    visible_token = token or "<gateway-token>"
+    exports = {
+        "ANTHROPIC_BASE_URL": base_url,
+        "ANTHROPIC_AUTH_TOKEN": visible_token,
+        "ANTHROPIC_API_KEY": visible_token,
+        "ANTHROPIC_MODEL": alias,
+        "ANTHROPIC_SMALL_FAST_MODEL": alias,
+    }
+    console.print(f"[bold]{row['id']} {row['name']}[/] [dim]Claude Code / Free Claude Code[/]")
+    for key, value in exports.items():
+        console.print(f"export {key}={shlex.quote(value)}")
+    console.print(f"{command} --model {shlex.quote(alias)}")
+    console.print("[dim]The gateway token is shown once when you create or rotate a route; pass it with --token or AIDIR_GATEWAY_TOKEN.[/]")
+
+    if not run:
+        return
+    if not token:
+        console.print("[red]--run needs --token or AIDIR_GATEWAY_TOKEN.[/]")
+        raise typer.Exit(1)
+    env = os.environ.copy()
+    env.update(exports)
+    args = shlex.split(command)
+    if not args:
+        console.print("[red]--command cannot be empty.[/]")
+        raise typer.Exit(1)
+    try:
+        raise typer.Exit(subprocess.run([*args, "--model", alias], env=env).returncode)
+    except FileNotFoundError:
+        console.print(f"[red]command not found:[/] {args[0]}")
+        raise typer.Exit(1)
 
 
 @gateway_app.command("rotate")

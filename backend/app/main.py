@@ -433,6 +433,13 @@ class AnthropicMessageBody(BaseModel):
     stop_sequences: list[str] | None = None
 
 
+class AnthropicCountTokensBody(BaseModel):
+    """Minimal Anthropic /v1/messages/count_tokens compatibility body."""
+    model: str
+    messages: list[dict]
+    system: str | list[dict] | None = None
+
+
 class OpenAIChatMessage(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -1023,6 +1030,10 @@ def _anthropic_gateway_body(body: AnthropicMessageBody) -> OpenAIChatCompletionB
         model=body.model,
         messages=[OpenAIChatMessage(role=m["role"], content=m["content"]) for m in _anthropic_messages(body)],
     )
+
+
+def _anthropic_message_body_for_count(body: AnthropicCountTokensBody) -> AnthropicMessageBody:
+    return AnthropicMessageBody(model=body.model, messages=body.messages, system=body.system)
 
 
 def _gateway_route_bool(route_config: dict, key: str) -> bool:
@@ -3190,6 +3201,17 @@ async def anthropic_messages(request: Request, body: AnthropicMessageBody):
             "output_tokens": usage_obj.get("output_tokens") or usage_obj.get("output_tokens_est"),
         },
     }
+
+
+@app.post("/v1/messages/count_tokens")
+async def anthropic_count_tokens(request: Request, body: AnthropicCountTokensBody) -> dict:
+    """Anthropic-compatible token counting for Claude Code-style clients."""
+    gateway_connection = _anthropic_gateway_connection(request, body.model)
+    if gateway_connection is None:
+        _require_anthropic_compat_token(request)
+        await _require_anthropic_model_allowed(body.model)
+    messages = _anthropic_messages(_anthropic_message_body_for_count(body))
+    return {"input_tokens": _estimate_messages_tokens(messages)}
 
 
 @app.get("/api/settings")

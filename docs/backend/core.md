@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-06-30
+last-verified: 2026-07-01
 -->
 
 # Backend core modules
@@ -117,7 +117,10 @@ create no queue row, and applying a proposal is a separate user action.
 The root `/v1/messages` route is an Anthropic-compatible adapter for external
 clients. It is text-only, `single_chat` only, protected by
 `AIDIR_ANTHROPIC_COMPAT_TOKEN`, and defaults to local Ollama chat models unless
-`AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD=1` is set.
+`AIDIR_ANTHROPIC_COMPAT_ALLOW_CLOUD=1` is set. The companion
+`/v1/messages/count_tokens` route shares the same auth/model checks and returns
+AI Directive's estimated `input_tokens` for Claude Code-style preflight calls
+without running a model.
 
 `gateway.py` is the foundation for Connection Control / API Gateway Routes. It
 generates one-time plaintext `aidir_...` tokens, stores only PBKDF2-SHA256 token
@@ -158,8 +161,11 @@ and recent failure counts.
 The root `/v1/messages` Anthropic adapter now checks Connection Control tokens
 first: a gateway token whose API style is `anthropic` or `both` can route the
 Anthropic request through the same configured gateway runner, including
-Anthropic-style SSE for `stream:true`. If no gateway token matches, the previous
-static `AIDIR_ANTHROPIC_COMPAT_TOKEN` local-model path is used unchanged.
+Anthropic-style SSE for `stream:true`. `/v1/messages/count_tokens` follows the
+same gateway-token-first resolution so Claude Code / Free Claude Code clients can
+probe token counts against the exposed alias. If no gateway token matches, the
+previous static `AIDIR_ANTHROPIC_COMPAT_TOKEN` local-model path is used
+unchanged.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new
