@@ -299,7 +299,9 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
 
     assert res.status_code == 200
     assert agent.request is not None
-    assert agent.request.options["tools"] == ["web_fetch", "web_search"]
+    allowed_tools = agent.request.options["tools"]
+    assert {"web_fetch", "web_search"}.issubset(set(allowed_tools))
+    assert all(main.tools.get(name) and not main.tools.get(name).mutates for name in allowed_tools)
     assert agent.request.options["tool_policy"] == "optional"
     assert agent.request.options["max_steps"] == 3
     assert '"phase": "tool_calls"' in res.text
