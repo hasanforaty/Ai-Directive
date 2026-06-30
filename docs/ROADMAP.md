@@ -199,8 +199,10 @@ Recommended order:
 5. **MCP/security hardening P2** — first UI warning slice implemented. Settings
    MCP rows now show read-only/mutating tool counts, expanded per-tool safety
    labels, and stronger enable confirmation when mutating tools are registered.
-   Remaining follow-up: package provenance verification, failed startup/call
-   audit coverage, and stored markdown/link/image rendering safety checks.
+   Audit regression coverage now includes startup failures, protocol-level tool
+   errors, exception redaction, and truncation. Markdown rendering review found
+   remote images are inert labels and links use `rel=noreferrer`. Remaining
+   follow-up: deeper package provenance verification.
 6. **RAG quality P2** — eval/source-confidence slice implemented. The eval
    harness now has a `rag-quality` preset and Knowledge search cards expose
    source/citation labels plus vector/lexical/rerank signal chips. Remaining
@@ -842,11 +844,15 @@ Scope:
 Goal: tighten host-executed MCP safety now that more chat surfaces may call
 tools.
 
-Status: warning/reporting slice implemented. `/api/mcp/scan` now separates
-blocking `issues` from advisory `warnings`, with a `warning_count` for
-unsandboxed host execution, unreviewed configs, network/package-resolving
+Status: warning/reporting and audit-test slices implemented. `/api/mcp/scan`
+now separates blocking `issues` from advisory `warnings`, with a `warning_count`
+for unsandboxed host execution, unreviewed configs, network/package-resolving
 launchers, unpinned catalog packages, URL args, and env values passed to MCP
-processes. Dev status surfaces both scan error and warning counts.
+processes. Dev status surfaces both scan error and warning counts. Tests cover
+startup failure status, failed MCP calls, protocol-level `is_error` results,
+secret redaction, truncation, and audit write failure resilience. Markdown
+rendering review confirms assistant markdown images render as inert labels
+instead of remote loads, and links open with `rel=noreferrer`.
 
 Scope:
 
@@ -858,8 +864,10 @@ Scope:
   shows per-server read-only/mutating counts, per-tool mutating labels, and
   stronger enable confirmation when mutating tools are registered.
 - Review Markdown/link/image rendering CSP and stored-context injection tests.
+  Renderer behavior is reviewed; broader CSP header work remains optional.
 - Expand MCP audit tests around failed startup, failed tool calls, and redacted
-  summaries.
+  summaries. Done for startup status, failed calls, protocol errors, redaction,
+  truncation, and audit write failure resilience.
 
 ### Phase 5. RAG Quality Follow-Up
 

@@ -113,6 +113,43 @@ def test_failed_mcp_tool_call_records_audit_and_reraises(monkeypatch):
     assert rows[0]["output_summary"] is None
 
 
+def test_mcp_tool_protocol_error_result_records_error_audit(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        return {"is_error": True, "text": "tool refused token=secret-token", "structured": {"reason": "bad request"}}
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv", mutates=False)
+    out = run({"query": "alpha"}, tools.ToolContext())
+
+    assert out["is_error"] is True
+    row = db.list_mcp_tool_calls()[0]
+    assert row["server"] == "srv"
+    assert row["tool"] == "search"
+    assert row["mutates"] is False
+    assert row["status"] == "error"
+    assert "secret-token" not in row["error"]
+    assert "[REDACTED]" in row["error"]
+    assert "secret-token" not in row["output_summary"]
+    assert "[REDACTED]" in row["output_summary"]
+
+
+def test_failed_mcp_tool_call_redacts_exception_text(monkeypatch):
+    async def fake_call(cfg, tool_name, arguments):
+        raise RuntimeError("upstream failed with Authorization: Bearer secret-token")
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+
+    run = mcp_client._make_run({"command": "x"}, "search", server_name="srv")
+    with pytest.raises(RuntimeError):
+        run({"query": "alpha"}, tools.ToolContext())
+
+    row = db.list_mcp_tool_calls()[0]
+    assert row["status"] == "error"
+    assert "secret-token" not in row["error"]
+    assert "Bearer [REDACTED]" in row["error"]
+
+
 def test_mcp_tool_call_audit_redacts_and_truncates(monkeypatch):
     async def fake_call(cfg, tool_name, arguments):
         return {
