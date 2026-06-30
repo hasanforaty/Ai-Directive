@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, NodeServingInfo, RemoteNode, RemoteNodeEvent, Settings, ToolSpec } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
+import { ModelMultiList, ModelSelector } from './ModelSelector'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -71,6 +72,28 @@ const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_su
 const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium hover:bg-secondary/40'
 
 type SettingsSection = 'models' | 'gateway' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
+type GatewayRouteType = 'chat' | 'council' | 'group' | 'workflow'
+
+function splitCsvLines(value: string) {
+  return value
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function setNumberField(target: Record<string, unknown>, key: string, value: string, multiplier = 1) {
+  const trimmed = value.trim()
+  if (!trimmed) return
+  const parsed = Number(trimmed)
+  if (Number.isFinite(parsed) && parsed > 0) target[key] = Math.round(parsed * multiplier)
+}
+
+function routeSummary(routeType: GatewayRouteType) {
+  if (routeType === 'chat') return 'Expose one selected model behind a private token.'
+  if (routeType === 'council') return 'Expose a council route; members answer and the judge response is returned.'
+  if (routeType === 'group') return 'Expose a group route; participant replies are joined unless one participant is selected as final.'
+  return 'Expose a workflow; the latest user prompt becomes the configured workflow input.'
+}
 
 export function SettingsPage({ onSaved }: Props) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('models')
@@ -90,13 +113,47 @@ export function SettingsPage({ onSaved }: Props) {
   const [savingRemote, setSavingRemote] = useState<string | null>(null)
   const [gatewayConnections, setGatewayConnections] = useState<GatewayConnection[]>([])
   const [gatewayEvents, setGatewayEvents] = useState<GatewayEvent[]>([])
+  const [gatewayModels, setGatewayModels] = useState<Model[]>([])
+  const [gatewayWorkflows, setGatewayWorkflows] = useState<Workflow[]>([])
+  const [gatewayRagTags, setGatewayRagTags] = useState<RagTag[]>([])
   const [gatewayDraft, setGatewayDraft] = useState({
     name: '',
     api_style: 'openai',
     model_alias: '',
-    route_type: 'chat',
-    route_config: '{\n  "model_id": "ollama/example"\n}',
-    limits: '{}',
+    route_type: 'chat' as GatewayRouteType,
+  })
+  const [gatewayRouteForm, setGatewayRouteForm] = useState({
+    model_id: '',
+    judge: '',
+    members: [] as string[],
+    participants: [] as string[],
+    response_mode: 'joined',
+    final_participant: '',
+    workflow_id: '',
+    input_key: 'prompt',
+    output_path: '',
+    include_messages: false,
+    allow_mutating_tools: false,
+    allow_host_generated_code: false,
+    budget_model: '',
+    use_docs: false,
+    doc_tags: '',
+    use_memory: false,
+    memory_scope: 'app',
+    memory_project_path: '',
+    memory_tags: '',
+    memory_mode: 'auto',
+    memory_turns: '',
+    use_web: false,
+    fetch_urls: '',
+  })
+  const [gatewayLimitForm, setGatewayLimitForm] = useState({
+    max_request_mb: '',
+    max_prompt_tokens: '',
+    max_runtime_seconds: '',
+    max_calls_per_window: '',
+    window_seconds: '60',
+    block_paid: true,
   })
   const [gatewayTokens, setGatewayTokens] = useState<Record<number, string>>({})
   const [gatewayTests, setGatewayTests] = useState<Record<number, { prompt: string; result?: GatewayTestResult }>>({})
@@ -173,9 +230,18 @@ export function SettingsPage({ onSaved }: Props) {
   async function loadGateway() {
     setGatewayLoading(true)
     try {
-      const [connections, events] = await Promise.all([api.gatewayConnections(), api.gatewayEvents()])
+      const [connections, events, models, workflows, tags] = await Promise.all([
+        api.gatewayConnections(),
+        api.gatewayEvents(),
+        api.models(),
+        api.workflows(),
+        api.ragTags(),
+      ])
       setGatewayConnections(connections)
       setGatewayEvents(events)
+      setGatewayModels(models.filter((model) => model.chat !== false))
+      setGatewayWorkflows(workflows)
+      setGatewayRagTags(tags)
     } catch (e) {
       toast.error('Could not load API gateway routes', { description: (e as Error).message })
     } finally {
@@ -447,22 +513,73 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
-  function parseGatewayJson(label: string, value: string) {
-    try {
-      const parsed = JSON.parse(value || '{}')
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${label} must be a JSON object.`)
-      return parsed as Record<string, unknown>
-    } catch (e) {
-      const message = e instanceof SyntaxError ? `${label} is not valid JSON.` : (e as Error).message
-      toast.error(message)
-      return null
+  function buildGatewayRouteConfig() {
+    const config: Record<string, unknown> = {}
+    if (gatewayDraft.route_type === 'chat') {
+      if (!gatewayRouteForm.model_id) return { error: 'Choose the model this token should expose.' }
+      config.model_id = gatewayRouteForm.model_id
+    } else if (gatewayDraft.route_type === 'council') {
+      if (!gatewayRouteForm.judge || gatewayRouteForm.members.length === 0) return { error: 'Choose at least one council member and one judge model.' }
+      config.members = gatewayRouteForm.members
+      config.judge = gatewayRouteForm.judge
+    } else if (gatewayDraft.route_type === 'group') {
+      if (gatewayRouteForm.participants.length === 0) return { error: 'Choose at least one group participant.' }
+      config.participants = gatewayRouteForm.participants
+      config.response_mode = gatewayRouteForm.response_mode
+      if (gatewayRouteForm.response_mode === 'participant') {
+        if (!gatewayRouteForm.final_participant) return { error: 'Choose the participant whose response should be returned.' }
+        config.final_participant = gatewayRouteForm.final_participant
+      }
+    } else if (gatewayDraft.route_type === 'workflow') {
+      if (!gatewayRouteForm.workflow_id) return { error: 'Choose the workflow this token should run.' }
+      config.workflow_id = Number(gatewayRouteForm.workflow_id)
+      config.input_key = gatewayRouteForm.input_key.trim() || 'prompt'
+      if (gatewayRouteForm.output_path.trim()) config.output_path = gatewayRouteForm.output_path.trim()
+      if (gatewayRouteForm.include_messages) config.include_messages = true
+      if (gatewayRouteForm.allow_mutating_tools) config.allow_mutating_tools = true
+      if (gatewayRouteForm.allow_host_generated_code) config.allow_host_generated_code = true
+      if (gatewayRouteForm.budget_model) config.budget_model = gatewayRouteForm.budget_model
     }
+
+    if (gatewayRouteForm.use_docs) {
+      config.use_docs = true
+      const tags = splitCsvLines(gatewayRouteForm.doc_tags)
+      if (tags.length > 0) config.doc_tags = tags
+    }
+    if (gatewayRouteForm.use_memory) {
+      config.use_memory = true
+      config.memory_scope = gatewayRouteForm.memory_scope || 'app'
+      if (gatewayRouteForm.memory_project_path.trim()) config.memory_project_path = gatewayRouteForm.memory_project_path.trim()
+      const memoryTags = splitCsvLines(gatewayRouteForm.memory_tags)
+      if (memoryTags.length > 0) config.memory_tags = memoryTags
+    }
+    if (gatewayRouteForm.memory_mode !== 'auto') config.memory_mode = gatewayRouteForm.memory_mode
+    setNumberField(config, 'memory_turns', gatewayRouteForm.memory_turns)
+    if (gatewayRouteForm.use_web) config.use_web = true
+    const fetchUrls = splitCsvLines(gatewayRouteForm.fetch_urls)
+    if (fetchUrls.length > 0) config.fetch_urls = fetchUrls
+    return { config }
+  }
+
+  function buildGatewayLimits() {
+    const limits: Record<string, unknown> = {}
+    setNumberField(limits, 'max_request_bytes', gatewayLimitForm.max_request_mb, 1024 * 1024)
+    setNumberField(limits, 'max_prompt_tokens', gatewayLimitForm.max_prompt_tokens)
+    setNumberField(limits, 'max_runtime_seconds', gatewayLimitForm.max_runtime_seconds)
+    setNumberField(limits, 'max_calls_per_window', gatewayLimitForm.max_calls_per_window)
+    if (gatewayLimitForm.max_calls_per_window.trim()) setNumberField(limits, 'window_seconds', gatewayLimitForm.window_seconds)
+    if (gatewayLimitForm.block_paid) limits.allow_paid = false
+    return limits
   }
 
   async function createGatewayRoute() {
-    const route_config = parseGatewayJson('Route config', gatewayDraft.route_config)
-    const limits = parseGatewayJson('Limits', gatewayDraft.limits)
-    if (!route_config || !limits || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()) return
+    const routeBuild = buildGatewayRouteConfig()
+    const route_config = 'config' in routeBuild ? routeBuild.config : null
+    const limits = buildGatewayLimits()
+    if (!route_config || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()) {
+      if ('error' in routeBuild) toast.error(routeBuild.error)
+      return
+    }
     setSavingGateway('create')
     try {
       const created = await api.createGatewayConnection({
@@ -746,6 +863,11 @@ export function SettingsPage({ onSaved }: Props) {
 
   const providerEntries = Object.entries(settings.providers)
   const activeProviderCount = providerEntries.filter(([, status]) => status.present).length
+  const gatewayRouteBuild = buildGatewayRouteConfig()
+  const gatewayRoutePreview = 'config' in gatewayRouteBuild ? gatewayRouteBuild.config : {}
+  const gatewayRouteError = 'error' in gatewayRouteBuild ? gatewayRouteBuild.error : ''
+  const gatewayLimitPreview = buildGatewayLimits()
+  const gatewayCanCreate = !gatewayRouteError && gatewayDraft.name.trim() && gatewayDraft.model_alias.trim()
   const sections: { id: SettingsSection; label: string; hint: string; icon: typeof Server; count?: number | string }[] = [
     { id: 'models', label: 'Models & keys', hint: `${activeProviderCount}/${providerEntries.length} cloud keys`, icon: KeyRound },
     { id: 'gateway', label: 'API gateway', hint: 'External app routes', icon: Lock, count: gatewayConnections.length },
@@ -1040,7 +1162,7 @@ export function SettingsPage({ onSaved }: Props) {
                   <select
                     className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                     value={gatewayDraft.route_type}
-                    onChange={(e) => setGatewayDraft((d) => ({ ...d, route_type: e.target.value }))}
+                    onChange={(e) => setGatewayDraft((d) => ({ ...d, route_type: e.target.value as GatewayRouteType }))}
                   >
                     <option value="chat">Chat</option>
                     <option value="council">Council</option>
@@ -1049,27 +1171,281 @@ export function SettingsPage({ onSaved }: Props) {
                   </select>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Route config JSON</Label>
-                <Textarea
-                  value={gatewayDraft.route_config}
-                  onChange={(e) => setGatewayDraft((d) => ({ ...d, route_config: e.target.value }))}
-                  rows={8}
-                  className="font-mono text-xs"
-                  placeholder='{"model_id":"ollama/qwen","use_docs":true,"doc_tags":["project-a"]}'
-                />
+              <div className="rounded-lg border border-border bg-background/50 p-3">
+                <div className="mb-3">
+                  <div className="text-sm font-medium">Route target</div>
+                  <div className="text-xs text-muted-foreground">{routeSummary(gatewayDraft.route_type)}</div>
+                </div>
+                {gatewayDraft.route_type === 'chat' && (
+                  <div className="space-y-1.5">
+                    <Label>Model</Label>
+                    <ModelSelector
+                      value={gatewayRouteForm.model_id}
+                      onChange={(model_id) => setGatewayRouteForm((form) => ({ ...form, model_id }))}
+                      models={gatewayModels}
+                      placeholder="Choose a model"
+                      className="w-full"
+                    />
+                  </div>
+                )}
+                {gatewayDraft.route_type === 'council' && (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label>Judge model</Label>
+                      <ModelSelector
+                        value={gatewayRouteForm.judge}
+                        onChange={(judge) => setGatewayRouteForm((form) => ({ ...form, judge }))}
+                        models={gatewayModels}
+                        placeholder="Choose judge"
+                        className="w-full"
+                      />
+                    </div>
+                    <details className={drawerClass}>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Council members
+                        <Badge variant="secondary" className="ml-auto">{gatewayRouteForm.members.length}</Badge>
+                      </summary>
+                      <div className="border-t border-border p-3">
+                        <ModelMultiList
+                          models={gatewayModels}
+                          selected={gatewayRouteForm.members}
+                          onToggle={(id) => setGatewayRouteForm((form) => ({
+                            ...form,
+                            members: form.members.includes(id) ? form.members.filter((item) => item !== id) : [...form.members, id],
+                          }))}
+                        />
+                      </div>
+                    </details>
+                  </div>
+                )}
+                {gatewayDraft.route_type === 'group' && (
+                  <div className="space-y-3">
+                    <details className={drawerClass} open>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Participants
+                        <Badge variant="secondary" className="ml-auto">{gatewayRouteForm.participants.length}</Badge>
+                      </summary>
+                      <div className="border-t border-border p-3">
+                        <ModelMultiList
+                          models={gatewayModels}
+                          selected={gatewayRouteForm.participants}
+                          onToggle={(id) => setGatewayRouteForm((form) => ({
+                            ...form,
+                            participants: form.participants.includes(id) ? form.participants.filter((item) => item !== id) : [...form.participants, id],
+                            final_participant: form.final_participant === id ? '' : form.final_participant,
+                          }))}
+                        />
+                      </div>
+                    </details>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label>Returned answer</Label>
+                        <select
+                          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          value={gatewayRouteForm.response_mode}
+                          onChange={(e) => setGatewayRouteForm((form) => ({ ...form, response_mode: e.target.value }))}
+                        >
+                          <option value="joined">All participant replies</option>
+                          <option value="participant">One participant only</option>
+                        </select>
+                      </div>
+                      {gatewayRouteForm.response_mode === 'participant' && (
+                        <div className="space-y-1.5">
+                          <Label>Final participant</Label>
+                          <select
+                            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                            value={gatewayRouteForm.final_participant}
+                            onChange={(e) => setGatewayRouteForm((form) => ({ ...form, final_participant: e.target.value }))}
+                          >
+                            <option value="">Choose participant</option>
+                            {gatewayRouteForm.participants.map((id) => (
+                              <option key={id} value={id}>{gatewayModels.find((model) => model.id === id)?.label ?? id}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {gatewayDraft.route_type === 'workflow' && (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label>Workflow</Label>
+                      <select
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={gatewayRouteForm.workflow_id}
+                        onChange={(e) => setGatewayRouteForm((form) => ({ ...form, workflow_id: e.target.value }))}
+                      >
+                        <option value="">Choose workflow</option>
+                        {gatewayWorkflows.map((workflow) => (
+                          <option key={workflow.id} value={workflow.id}>{workflow.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label>Prompt input name</Label>
+                        <Input value={gatewayRouteForm.input_key} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, input_key: e.target.value }))} placeholder="prompt" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label>Returned output path</Label>
+                        <Input value={gatewayRouteForm.output_path} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, output_path: e.target.value }))} placeholder="final.text or blank for full output" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Budget model</Label>
+                      <ModelSelector
+                        value={gatewayRouteForm.budget_model}
+                        onChange={(budget_model) => setGatewayRouteForm((form) => ({ ...form, budget_model }))}
+                        models={gatewayModels}
+                        placeholder="Optional model for context budgeting"
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="grid gap-2 text-sm sm:grid-cols-3">
+                      <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2">
+                        <Switch checked={gatewayRouteForm.include_messages} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, include_messages: checked }))} />
+                        Include full messages
+                      </label>
+                      <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2">
+                        <Switch checked={gatewayRouteForm.allow_mutating_tools} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, allow_mutating_tools: checked }))} />
+                        Allow mutating tools
+                      </label>
+                      <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2">
+                        <Switch checked={gatewayRouteForm.allow_host_generated_code} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, allow_host_generated_code: checked }))} />
+                        Allow host code
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="space-y-1.5">
-                <Label>Limits JSON</Label>
-                <Textarea
-                  value={gatewayDraft.limits}
-                  onChange={(e) => setGatewayDraft((d) => ({ ...d, limits: e.target.value }))}
-                  rows={3}
-                  className="font-mono text-xs"
-                  placeholder='{"max_runtime_seconds":120}'
-                />
+              <div className="rounded-lg border border-border bg-background/50 p-3">
+                <div className="mb-3 text-sm font-medium">Context added to this route</div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayRouteForm.use_docs} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, use_docs: checked }))} />
+                    Documents
+                  </label>
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayRouteForm.use_memory} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, use_memory: checked }))} />
+                    Memory
+                  </label>
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayRouteForm.use_web} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, use_web: checked }))} />
+                    Web search
+                  </label>
+                </div>
+                {gatewayRouteForm.use_docs && (
+                  <div className="mt-3 space-y-1.5">
+                    <Label>Document tags</Label>
+                    <Input
+                      value={gatewayRouteForm.doc_tags}
+                      onChange={(e) => setGatewayRouteForm((form) => ({ ...form, doc_tags: e.target.value }))}
+                      placeholder={gatewayRagTags.length ? gatewayRagTags.slice(0, 4).map((tag) => tag.name).join(', ') : 'project-a, support'}
+                    />
+                  </div>
+                )}
+                {gatewayRouteForm.use_memory && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Memory scope</Label>
+                      <select
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={gatewayRouteForm.memory_scope}
+                        onChange={(e) => setGatewayRouteForm((form) => ({ ...form, memory_scope: e.target.value }))}
+                      >
+                        <option value="app">App memory</option>
+                        <option value="project">Project memory</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Memory tags</Label>
+                      <Input value={gatewayRouteForm.memory_tags} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, memory_tags: e.target.value }))} placeholder="customer-a, release" />
+                    </div>
+                    {gatewayRouteForm.memory_scope === 'project' && (
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label>Project path</Label>
+                        <Input value={gatewayRouteForm.memory_project_path} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, memory_project_path: e.target.value }))} placeholder="/path/to/project" />
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Chat memory sent to model</Label>
+                    <select
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={gatewayRouteForm.memory_mode}
+                      onChange={(e) => setGatewayRouteForm((form) => ({ ...form, memory_mode: e.target.value }))}
+                    >
+                      <option value="auto">Automatic</option>
+                      <option value="full">Full transcript</option>
+                      <option value="last_n">Last N messages</option>
+                      <option value="summary">Summary-first</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Memory turns</Label>
+                    <Input type="number" min="1" value={gatewayRouteForm.memory_turns} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, memory_turns: e.target.value }))} placeholder="Optional" />
+                  </div>
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  <Label>Fixed URLs to fetch</Label>
+                  <Input value={gatewayRouteForm.fetch_urls} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, fetch_urls: e.target.value }))} placeholder="https://example.com/docs, one per line or comma separated" />
+                </div>
               </div>
-              <Button onClick={() => void createGatewayRoute()} disabled={savingGateway === 'create' || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()} className="gap-1.5">
+              <div className="rounded-lg border border-border bg-background/50 p-3">
+                <div className="mb-3">
+                  <div className="text-sm font-medium">Safety and limits</div>
+                  <div className="text-xs text-muted-foreground">Optional guardrails for apps using this token. Empty fields mean no limit.</div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Max request size (MB)</Label>
+                    <Input type="number" min="1" value={gatewayLimitForm.max_request_mb} onChange={(e) => setGatewayLimitForm((form) => ({ ...form, max_request_mb: e.target.value }))} placeholder="Example: 1" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Max prompt tokens</Label>
+                    <Input type="number" min="1" value={gatewayLimitForm.max_prompt_tokens} onChange={(e) => setGatewayLimitForm((form) => ({ ...form, max_prompt_tokens: e.target.value }))} placeholder="Example: 8000" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Max runtime seconds</Label>
+                    <Input type="number" min="1" value={gatewayLimitForm.max_runtime_seconds} onChange={(e) => setGatewayLimitForm((form) => ({ ...form, max_runtime_seconds: e.target.value }))} placeholder="Example: 120" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Calls per window</Label>
+                    <Input type="number" min="1" value={gatewayLimitForm.max_calls_per_window} onChange={(e) => setGatewayLimitForm((form) => ({ ...form, max_calls_per_window: e.target.value }))} placeholder="Example: 60" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Window seconds</Label>
+                    <Input type="number" min="1" value={gatewayLimitForm.window_seconds} onChange={(e) => setGatewayLimitForm((form) => ({ ...form, window_seconds: e.target.value }))} placeholder="60" />
+                  </div>
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayLimitForm.block_paid} onCheckedChange={(checked) => setGatewayLimitForm((form) => ({ ...form, block_paid: checked }))} />
+                    Block paid models
+                  </label>
+                </div>
+              </div>
+              <details className={drawerClass}>
+                <summary className={drawerSummaryClass}>
+                  <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                  Generated config preview
+                </summary>
+                <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 text-xs font-medium text-muted-foreground">route_config</div>
+                    <pre className="max-h-52 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(gatewayRoutePreview, null, 2)}</pre>
+                  </div>
+                  <div>
+                    <div className="mb-1 text-xs font-medium text-muted-foreground">limits</div>
+                    <pre className="max-h-52 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(gatewayLimitPreview, null, 2)}</pre>
+                  </div>
+                </div>
+              </details>
+              {gatewayRouteError && <div className="text-xs text-amber-300">{gatewayRouteError}</div>}
+              <Button onClick={() => void createGatewayRoute()} disabled={savingGateway === 'create' || !gatewayCanCreate} className="gap-1.5">
                 {savingGateway === 'create' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
                 Create route
               </Button>
