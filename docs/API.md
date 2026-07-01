@@ -45,7 +45,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | DELETE | `/api/embed/chats/{chat_id}` | delete an embedded website chat |
 | POST | `/api/embed/chat` | public widget chat endpoint: `{key, messages:[{role,content}], parent_origin?}` authenticates the `embed_...` key, checks the widget origin allowlist, enforces widget limits, prepends server-stored `widget_config.directive` when present, runs only the bound Connection Control route, and returns `{response, usage, sources, event}`. Browser callers cannot choose another model/route, alter route grounding flags, or set the directive |
 | GET | `/embed/widget.js` | embeddable customer-site loader script. Reads `data-aidir-key`, optional `data-title`, `data-welcome`, and `data-position`, then opens an isolated iframe chat |
-| GET | `/embed/frame` | isolated iframe chat UI used by `widget.js`; posts to `/api/embed/chat` and renders returned source chips |
+| GET | `/embed/frame` | isolated iframe chat UI used by `widget.js`; posts to `/api/embed/chat` and renders returned sources as a deduplicated, collapsed "Sources used" disclosure |
 | GET | `/api/patterns` | registered interaction patterns |
 | POST | `/api/context/preflight` | prompt-budget preview for CLI/UI controls: `{messages, model_id, compact_now?, compact_model?, allow_paid_compaction?, memory_turns?}` → `{report}` with model window, input estimate, trim/compact flags, and warnings; does not call the answer model |
 | POST | `/api/context/compact` | stateless manual compaction for CLI/UI controls: same body as preflight → `{messages, report}` where older turns may be summarized into a system message before the newest turns |

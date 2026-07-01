@@ -142,3 +142,5 @@ def test_embed_widget_assets_are_served(tmp_path, monkeypatch):
     assert "data-aidir-key" in script.text
     assert frame.status_code == 200
     assert "Demo" in frame.text
+    assert "Sources used" in frame.text
+    assert "'] ' +" not in frame.text

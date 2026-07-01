@@ -1947,6 +1947,10 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
     .assistant {{ align-self: flex-start; background: #151c29; }}
     .meta {{ margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }}
     .chip {{ border: 1px solid #334155; border-radius: 999px; padding: 2px 7px; color: #aeb8c8; font-size: 11px; }}
+    .sources {{ margin-top: 8px; border-top: 1px solid #273244; padding-top: 6px; color: #aeb8c8; font-size: 11px; }}
+    .sources summary {{ cursor: pointer; color: #cbd5e1; }}
+    .sources ul {{ margin: 6px 0 0; padding-left: 18px; }}
+    .sources li {{ margin: 3px 0; overflow-wrap: anywhere; }}
     .composer {{ display: flex; gap: 8px; padding: 12px; border-top: 1px solid #202938; background: #0f1520; }}
     textarea {{ flex: 1; min-height: 44px; max-height: 120px; resize: vertical; border: 1px solid #263244; border-radius: 12px; padding: 10px; background: #080c13; color: #eef2ff; font: inherit; }}
     button {{ width: 48px; border: 0; border-radius: 12px; background: #6d5df6; color: white; font-weight: 700; cursor: pointer; }}
@@ -1976,21 +1980,42 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
     function parentOrigin() {{
       try {{ return new URL(document.referrer).origin; }} catch (_) {{ return null; }}
     }}
+    function sourceLabel(source) {{
+      return String(source.title || source.source || source.url || source.kind || 'source');
+    }}
+    function sourceKey(source) {{
+      return [source.kind || '', sourceLabel(source), source.url || ''].join('|').toLowerCase();
+    }}
+    function renderSources(container, sources) {{
+      if (!sources || !sources.length) return;
+      const seen = new Set();
+      const unique = [];
+      sources.forEach(function (source) {{
+        const key = sourceKey(source);
+        if (seen.has(key)) return;
+        seen.add(key);
+        unique.push(source);
+      }});
+      if (!unique.length) return;
+      const details = document.createElement('details');
+      details.className = 'sources';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Sources used (' + unique.length + ')';
+      details.appendChild(summary);
+      const listEl = document.createElement('ul');
+      unique.slice(0, 6).forEach(function (source) {{
+        const item = document.createElement('li');
+        item.textContent = sourceLabel(source);
+        listEl.appendChild(item);
+      }});
+      details.appendChild(listEl);
+      container.appendChild(details);
+    }}
     function add(role, text, sources) {{
       const bubble = document.createElement('div');
       bubble.className = 'bubble ' + (role === 'user' ? 'user' : 'assistant');
       bubble.textContent = text;
-      if (sources && sources.length) {{
-        const meta = document.createElement('div');
-        meta.className = 'meta';
-        sources.slice(0, 4).forEach((source, index) => {{
-          const chip = document.createElement('span');
-          chip.className = 'chip';
-          chip.textContent = '[' + (index + 1) + '] ' + (source.title || source.source || source.url || 'source');
-          meta.appendChild(chip);
-        }});
-        bubble.appendChild(meta);
-      }}
+      renderSources(bubble, sources);
       list.appendChild(bubble);
       list.scrollTop = list.scrollHeight;
       return bubble;
@@ -2013,17 +2038,7 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
         const payload = await response.json();
         if (!response.ok) throw new Error((payload.detail && payload.detail.message) || payload.detail || 'Chat request failed');
         pending.textContent = payload.response || '';
-        if (payload.sources && payload.sources.length) {{
-          const meta = document.createElement('div');
-          meta.className = 'meta';
-          payload.sources.slice(0, 4).forEach((source, index) => {{
-            const chip = document.createElement('span');
-            chip.className = 'chip';
-            chip.textContent = '[' + (index + 1) + '] ' + (source.title || source.source || source.url || 'source');
-            meta.appendChild(chip);
-          }});
-          pending.appendChild(meta);
-        }}
+        renderSources(pending, payload.sources);
         messages.push({{ role: 'assistant', content: payload.response || '' }});
       }} catch (error) {{
         pending.classList.add('error');

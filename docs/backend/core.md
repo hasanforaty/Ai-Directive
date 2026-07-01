@@ -173,7 +173,9 @@ one-time plaintext `embed_...` keys, stores only PBKDF2-SHA256 public-key hashes
 in `embed_chats`, normalizes http(s) origin allowlists, rotates keys, and
 authenticates public widget calls. `main.py` exposes Settings admin endpoints
 under `/api/embed/chats`, plus `/embed/widget.js`, `/embed/frame`, and
-`POST /api/embed/chat`. The public chat endpoint never accepts a model id or
+`POST /api/embed/chat`; the iframe renders returned citations as a deduplicated,
+collapsed "Sources used" disclosure instead of repeating raw source chips. The
+public chat endpoint never accepts a model id or
 route config from the browser: it authenticates the embed key, checks the
 configured origin allowlist, enforces widget-level message/request caps, loads
 the bound gateway route, prepends server-stored `widget_config.directive` when
