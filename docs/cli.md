@@ -115,6 +115,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   gateway route. The token can also come from `AIDIR_GATEWAY_TOKEN`; the helper
   sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
   `ANTHROPIC_MODEL`, and `ANTHROPIC_SMALL_FAST_MODEL`.
+- **`aidir claude-code [--route <id>] [--token <token>] [--command "npx free-claude-code"]`** —
+  friendly Claude Code / Free Claude Code launcher. It lists enabled
+  Anthropic-compatible gateway routes when `--route` is omitted, asks for a
+  gateway token when one is not provided, can rotate a fresh token with
+  `--rotate-token`, then launches the command with the selected route alias.
 - **`aidir gateway rotate <id>`** — rotate a route token and print the new
   one-time token.
 - **`aidir gateway delete <id> [--yes]`** — delete/revoke a route.
