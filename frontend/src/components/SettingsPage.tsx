@@ -1588,8 +1588,9 @@ export function SettingsPage({ onSaved }: Props) {
                 const base = window.location.origin
                 const curl = `curl ${base}/v1/chat/completions -H "Authorization: Bearer ${oneTimeToken || '<token>'}" -H "Content-Type: application/json" -d '{"model":"${connection.model_alias}","messages":[{"role":"user","content":"Hello"}]}'`
                 return (
-                  <div key={connection.id} className="rounded-lg border border-border bg-secondary/15 p-3">
-                    <div className="mb-3 flex flex-wrap items-start gap-2">
+                  <details key={connection.id} className="group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden">
+                    <summary className="flex cursor-pointer list-none flex-wrap items-start gap-2 p-3 hover:bg-secondary/30">
+                      <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-medium">{connection.name}</h3>
@@ -1605,12 +1606,14 @@ export function SettingsPage({ onSaved }: Props) {
                       <Switch
                         checked={connection.enabled}
                         disabled={savingGateway === `toggle-${connection.id}`}
+                        onClick={(event) => event.stopPropagation()}
                         onCheckedChange={(checked) => void toggleGatewayRoute(connection, checked)}
                       />
-                    </div>
+                    </summary>
 
+                    <div className="space-y-3 border-t border-border p-3">
                     {oneTimeToken && (
-                      <div className="mb-3 rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
+                      <div className="rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
                         <div className="mb-2 font-medium">One-time token</div>
                         <div className="flex gap-2">
                           <Input value={oneTimeToken} readOnly className="h-8 font-mono text-xs" />
@@ -1673,7 +1676,8 @@ export function SettingsPage({ onSaved }: Props) {
                         Delete
                       </Button>
                     </div>
-                  </div>
+                    </div>
+                  </details>
                 )
               })
             )}
@@ -1807,8 +1811,9 @@ export function SettingsPage({ onSaved }: Props) {
               const oneTimeKey = embedKeys[chat.id]
               const snippet = embedSnippet(chat, oneTimeKey)
               return (
-                <div key={chat.id} className="rounded-lg border border-border bg-secondary/15 p-3">
-                  <div className="mb-3 flex flex-wrap items-start gap-2">
+                <details key={chat.id} className="group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none flex-wrap items-start gap-2 p-3 hover:bg-secondary/30">
+                    <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-medium">{chat.name}</h3>
@@ -1823,12 +1828,14 @@ export function SettingsPage({ onSaved }: Props) {
                     <Switch
                       checked={chat.enabled}
                       disabled={savingEmbed === `toggle-${chat.id}`}
+                      onClick={(event) => event.stopPropagation()}
                       onCheckedChange={(checked) => void toggleEmbedChat(chat, checked)}
                     />
-                  </div>
+                  </summary>
 
+                  <div className="space-y-3 border-t border-border p-3">
                   {oneTimeKey && (
-                    <div className="mb-3 rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
+                    <div className="rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
                       <div className="mb-2 font-medium">One-time embed key</div>
                       <div className="flex gap-2">
                         <Input value={oneTimeKey} readOnly className="h-8 font-mono text-xs" />
@@ -1882,7 +1889,8 @@ export function SettingsPage({ onSaved }: Props) {
                       Delete
                     </Button>
                   </div>
-                </div>
+                  </div>
+                </details>
               )
             })}
           </div>
