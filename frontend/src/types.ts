@@ -234,10 +234,19 @@ export interface GatewayEvent {
   created_at: number
 }
 
+export interface GroundingVerifierSummary {
+  support_level?: 'direct' | 'partial' | 'unsupported' | string
+  direct_answer_supported?: boolean
+  related_info_supported?: boolean
+  unsupported_claims?: string[]
+  reason?: string
+}
+
 export interface GatewayTestResult {
   response: string
   usage: Record<string, unknown>
   sources: Record<string, unknown>[]
+  grounding_verifier?: GroundingVerifierSummary | null
   event: GatewayEvent
 }
 

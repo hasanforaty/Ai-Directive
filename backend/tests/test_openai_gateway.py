@@ -263,7 +263,19 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
             yield _TokenEv()
             yield _DoneEv()
 
+    async def fake_verify(model_id, question, draft_answer, sources):
+        captured["verifier"] = {"model_id": model_id, "question": question, "draft_answer": draft_answer}
+        return {
+            "support_level": "direct",
+            "direct_answer_supported": True,
+            "related_info_supported": False,
+            "unsupported_claims": [],
+            "safe_final_answer": "verified secret answer",
+            "reason": "The document directly supports the answer.",
+        }
+
     monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main.grounding, "verify_answer", fake_verify)
     monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
     monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
 
@@ -275,12 +287,18 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
         )
 
     assert resp.status_code == 200
+    assert resp.json()["choices"][0]["message"]["content"] == "verified secret answer"
     assert captured["grounding"] == {
         "query": "What is the secret?",
         "use_web": False,
         "use_docs": True,
         "doc_tags": ["project-x"],
         "fetch_urls": [],
+    }
+    assert captured["verifier"] == {
+        "model_id": "ollama/qwen",
+        "question": "What is the secret?",
+        "draft_answer": "hello",
     }
     assert "From your documents" in captured["messages"][-1]["content"]
     assert "Question: What is the secret?" in captured["messages"][-1]["content"]
@@ -289,7 +307,56 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
     assert event["usage"]["sources"] == [
         {"kind": "doc", "n": 1, "title": "Project note", "source": "text", "tags": ["project-x"]}
     ]
+    assert event["usage"]["grounding_verifier"]["support_level"] == "direct"
     assert "secret detail" not in str(event["usage"]["sources"])
+
+
+def test_openai_gateway_strict_grounding_rewrites_partial_answer(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]})
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        return (
+            "Use retrieved context.\n\nFrom your documents tagged hotel-demo:\n[1] Hotel: Rollaway beds are available only in King Harbor View rooms for $25/night.",
+            [{"kind": "doc", "n": 1, "title": "Hotel", "source": "guide", "text": "Rollaway beds are available only in King Harbor View rooms for $25/night.", "tags": doc_tags}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _Ev("token", "ollama/qwen", "Yes, reserve a King Harbor room.")
+            yield _DoneEv()
+
+    async def fake_verify(model_id, question, draft_answer, sources):
+        return {
+            "support_level": "partial",
+            "direct_answer_supported": False,
+            "related_info_supported": True,
+            "unsupported_claims": ["The guide does not state whether two-bed rooms can be reserved."],
+            "safe_final_answer": (
+                "I do not have direct information about reserving a two-bed room. "
+                "Related: rollaway beds are available only in King Harbor View rooms for $25/night. [1]"
+            ),
+            "reason": "The source has related rollaway policy only.",
+        }
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main.grounding, "verify_answer", fake_verify)
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "Can I reserve a two-bed room?"}]},
+        )
+
+    assert resp.status_code == 200
+    text = resp.json()["choices"][0]["message"]["content"]
+    assert text.startswith("I do not have direct information")
+    assert "Related: rollaway beds" in text
+    event = db.list_api_connection_events()[0]
+    assert event["usage"]["grounding_verifier"]["support_level"] == "partial"
+    assert event["usage"]["grounding_verifier"]["direct_answer_supported"] is False
 
 
 def test_openai_gateway_chat_applies_memory_route_config(tmp_path, monkeypatch):
