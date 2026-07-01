@@ -368,6 +368,19 @@ To launch directly, use either the CLI:
 AIDIR_GATEWAY_TOKEN=aidir_... uv run aidir gateway claude-code 1 --run
 ```
 
+For a simpler launcher that selects from your Anthropic-enabled gateway routes:
+
+```bash
+cd cli
+uv run aidir claude-code
+# or:
+AIDIR_GATEWAY_TOKEN=aidir_... uv run aidir claude-code --route 1 --command "npx free-claude-code"
+```
+
+Because gateway tokens are stored write-only, pass the one-time token with
+`--token` / `AIDIR_GATEWAY_TOKEN`, paste it when prompted, or use
+`--rotate-token` to generate a fresh route token before launch.
+
 or the repo script:
 
 ```bash

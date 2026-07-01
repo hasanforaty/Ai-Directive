@@ -290,6 +290,108 @@ def test_gateway_claude_code_prints_env(monkeypatch):
     assert "claude --model project-coder" in result.output
 
 
+def test_claude_code_wrapper_selects_route_and_launches(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [
+        {
+            "id": 7,
+            "name": "OpenAI Route",
+            "enabled": True,
+            "api_style": "openai",
+            "model_alias": "openai-only",
+            "route_type": "chat",
+        },
+        {
+            "id": 8,
+            "name": "Claude Route",
+            "enabled": True,
+            "api_style": "both",
+            "model_alias": "project-coder",
+            "route_type": "chat",
+        },
+    ])
+    seen = {}
+
+    def fake_run(args, env):
+        seen["args"] = args
+        seen["env"] = env
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+
+    result = CliRunner().invoke(app, [
+        "claude-code",
+        "--route", "8",
+        "--token", "aidir_test_token",
+        "--command", "npx free-claude-code",
+    ])
+
+    assert result.exit_code == 0
+    assert seen["args"] == ["npx", "free-claude-code", "--model", "project-coder"]
+    assert seen["env"]["ANTHROPIC_BASE_URL"].endswith(":8000")
+    assert seen["env"]["ANTHROPIC_API_KEY"] == "aidir_test_token"
+    assert seen["env"]["ANTHROPIC_MODEL"] == "project-coder"
+
+
+def test_claude_code_wrapper_prints_after_interactive_selection(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [
+        {
+            "id": 1,
+            "name": "Docs",
+            "enabled": True,
+            "api_style": "anthropic",
+            "model_alias": "docs-route",
+            "route_type": "chat",
+        },
+        {
+            "id": 2,
+            "name": "Coder",
+            "enabled": True,
+            "api_style": "both",
+            "model_alias": "coder-route",
+            "route_type": "workflow",
+        },
+    ])
+
+    result = CliRunner().invoke(app, ["claude-code", "--print"], input="2\n")
+
+    assert result.exit_code == 0
+    assert "Select Claude Code route" in result.output
+    assert "ANTHROPIC_MODEL=coder-route" in result.output
+    assert "claude --model coder-route" in result.output
+
+
+def test_claude_code_wrapper_can_rotate_token(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [{
+        "id": 7,
+        "name": "Claude Route",
+        "enabled": True,
+        "api_style": "both",
+        "model_alias": "project-coder",
+        "route_type": "chat",
+    }])
+    monkeypatch.setattr(backend, "rotate_gateway_connection_token", lambda _id: {"token": "aidir_rotated"})
+    seen = {}
+
+    def fake_run(args, env):
+        seen["args"] = args
+        seen["env"] = env
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+
+    result = CliRunner().invoke(app, ["claude-code", "--rotate-token"])
+
+    assert result.exit_code == 0
+    assert seen["args"] == ["claude", "--model", "project-coder"]
+    assert seen["env"]["ANTHROPIC_AUTH_TOKEN"] == "aidir_rotated"
+
+
 # --- local agent session index ----------------------------------------------
 
 def test_session_index_path_env_override(monkeypatch, tmp_path: Path):

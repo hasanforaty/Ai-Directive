@@ -399,6 +399,77 @@ def gateway_snippet(connection_id: int | None = typer.Argument(None)) -> None:
             )
 
 
+def _claude_code_rows(connections: list[dict]) -> list[dict]:
+    return [
+        row for row in connections
+        if row.get("enabled") and row.get("api_style") in ("anthropic", "both")
+    ]
+
+
+def _select_claude_code_row(rows: list[dict], route_id: int | None) -> dict:
+    if route_id is not None:
+        row = next((r for r in rows if r.get("id") == route_id), None)
+        if row is None:
+            console.print(f"[red]Anthropic-enabled gateway route {route_id} not found[/]")
+            raise typer.Exit(1)
+        return row
+    if not rows:
+        console.print("[red]No enabled Anthropic-compatible gateway routes found.[/]")
+        console.print("[dim]Create one in Settings → API gateway with API style Anthropic or Both.[/]")
+        raise typer.Exit(1)
+    if len(rows) == 1:
+        return rows[0]
+    console.print("[bold]Select Claude Code route[/]")
+    for index, row in enumerate(rows, 1):
+        console.print(
+            f"  {index}. [bold]{row.get('name')}[/] "
+            f"[dim]id={row.get('id')} alias={row.get('model_alias')} route={row.get('route_type')}[/]"
+        )
+    choice = typer.prompt("Route", type=int)
+    if choice < 1 or choice > len(rows):
+        console.print("[red]Invalid route selection[/]")
+        raise typer.Exit(1)
+    return rows[choice - 1]
+
+
+def _claude_code_exports(row: dict, token: str | None) -> dict[str, str]:
+    alias = str(row["model_alias"])
+    visible_token = token or "<gateway-token>"
+    return {
+        "ANTHROPIC_BASE_URL": API,
+        "ANTHROPIC_AUTH_TOKEN": visible_token,
+        "ANTHROPIC_API_KEY": visible_token,
+        "ANTHROPIC_MODEL": alias,
+        "ANTHROPIC_SMALL_FAST_MODEL": alias,
+    }
+
+
+def _print_claude_code_env(row: dict, token: str | None, command: str) -> None:
+    alias = str(row["model_alias"])
+    exports = _claude_code_exports(row, token)
+    console.print(f"[bold]{row['id']} {row['name']}[/] [dim]Claude Code / Free Claude Code[/]")
+    for key, value in exports.items():
+        console.print(f"export {key}={shlex.quote(value)}")
+    console.print(f"{command} --model {shlex.quote(alias)}")
+    console.print("[dim]The gateway token is shown once when you create or rotate a route; pass it with --token or AIDIR_GATEWAY_TOKEN.[/]")
+
+
+def _run_claude_code(row: dict, token: str, command: str) -> None:
+    alias = str(row["model_alias"])
+    env = os.environ.copy()
+    env.update(_claude_code_exports(row, token))
+    args = shlex.split(command)
+    if not args:
+        console.print("[red]--command cannot be empty.[/]")
+        raise typer.Exit(1)
+    console.print(f"[dim]Launching {command} with model {alias} via AI Directive.[/]")
+    try:
+        raise typer.Exit(subprocess.run([*args, "--model", alias], env=env).returncode)
+    except FileNotFoundError:
+        console.print(f"[red]command not found:[/] {args[0]}")
+        raise typer.Exit(1)
+
+
 @gateway_app.command("claude-code")
 def gateway_claude_code(
     connection_id: int = typer.Argument(..., help="Gateway route id to expose to Claude Code."),
@@ -417,38 +488,41 @@ def gateway_claude_code(
         raise typer.Exit(1)
     if row.get("api_style") not in ("anthropic", "both"):
         console.print("[yellow]This route is not Anthropic-enabled. Update it to api_style 'anthropic' or 'both'.[/]")
-    alias = str(row["model_alias"])
-    base_url = API
-    visible_token = token or "<gateway-token>"
-    exports = {
-        "ANTHROPIC_BASE_URL": base_url,
-        "ANTHROPIC_AUTH_TOKEN": visible_token,
-        "ANTHROPIC_API_KEY": visible_token,
-        "ANTHROPIC_MODEL": alias,
-        "ANTHROPIC_SMALL_FAST_MODEL": alias,
-    }
-    console.print(f"[bold]{row['id']} {row['name']}[/] [dim]Claude Code / Free Claude Code[/]")
-    for key, value in exports.items():
-        console.print(f"export {key}={shlex.quote(value)}")
-    console.print(f"{command} --model {shlex.quote(alias)}")
-    console.print("[dim]The gateway token is shown once when you create or rotate a route; pass it with --token or AIDIR_GATEWAY_TOKEN.[/]")
+    _print_claude_code_env(row, token, command)
 
     if not run:
         return
     if not token:
         console.print("[red]--run needs --token or AIDIR_GATEWAY_TOKEN.[/]")
         raise typer.Exit(1)
-    env = os.environ.copy()
-    env.update(exports)
-    args = shlex.split(command)
-    if not args:
-        console.print("[red]--command cannot be empty.[/]")
-        raise typer.Exit(1)
+    _run_claude_code(row, token, command)
+
+
+@app.command("claude-code")
+def claude_code(
+    route_id: int | None = typer.Option(None, "--route", "-r", help="Gateway route id. Omit to select interactively."),
+    token: str | None = typer.Option(None, "--token", envvar="AIDIR_GATEWAY_TOKEN", help="Gateway token. Can also be set as AIDIR_GATEWAY_TOKEN."),
+    rotate_token: bool = typer.Option(False, "--rotate-token", help="Rotate the selected route token before launching."),
+    command: str = typer.Option("claude", "--command", help="Command to launch, e.g. 'claude' or 'npx free-claude-code'."),
+    print_only: bool = typer.Option(False, "--print", help="Print environment exports instead of launching."),
+) -> None:
+    """Select an AI Directive route and launch Claude Code / Free Claude Code."""
     try:
-        raise typer.Exit(subprocess.run([*args, "--model", alias], env=env).returncode)
-    except FileNotFoundError:
-        console.print(f"[red]command not found:[/] {args[0]}")
-        raise typer.Exit(1)
+        connections = backend.list_gateway_connections()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    row = _select_claude_code_row(_claude_code_rows(connections), route_id)
+    if rotate_token:
+        try:
+            token = backend.rotate_gateway_connection_token(int(row["id"]))["token"]
+        except backend.BackendError as exc:
+            _exit_on_error(exc)
+    if print_only:
+        _print_claude_code_env(row, token, command)
+        return
+    if not token:
+        token = typer.prompt("Gateway token", hide_input=True)
+    _run_claude_code(row, token, command)
 
 
 @gateway_app.command("rotate")
