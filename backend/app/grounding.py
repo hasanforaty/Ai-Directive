@@ -107,3 +107,138 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
         + "\n\n".join(blocks)
     )
     return context, sources
+
+
+SUPPORT_LEVELS = {"direct", "partial", "unsupported"}
+
+ANSWER_VERIFIER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "support_level",
+        "direct_answer_supported",
+        "related_info_supported",
+        "unsupported_claims",
+        "safe_final_answer",
+        "reason",
+    ],
+    "properties": {
+        "support_level": {"type": "string", "enum": ["direct", "partial", "unsupported"]},
+        "direct_answer_supported": {"type": "boolean"},
+        "related_info_supported": {"type": "boolean"},
+        "unsupported_claims": {"type": "array", "items": {"type": "string"}},
+        "safe_final_answer": {"type": "string", "minLength": 1},
+        "reason": {"type": "string"},
+    },
+}
+
+
+def _source_excerpt(source: dict, max_chars: int = 1200) -> dict:
+    text = str(source.get("text") or source.get("snippet") or "").strip()
+    return {
+        "n": source.get("n"),
+        "kind": source.get("kind"),
+        "title": source.get("title") or source.get("source_label") or source.get("source"),
+        "text": text[:max_chars],
+    }
+
+
+def verifier_input(question: str, draft_answer: str, sources: list[dict]) -> dict:
+    """Build a compact, non-secret verifier payload from retrieved sources."""
+    usable = [
+        _source_excerpt(source)
+        for source in sources
+        if source.get("kind") in {"doc", "web"} and str(source.get("text") or source.get("snippet") or "").strip()
+    ]
+    return {
+        "question": question,
+        "draft_answer": draft_answer,
+        "sources": usable[:8],
+    }
+
+
+def normalize_verifier_result(value: dict | None, *, fallback_answer: str) -> dict:
+    data = dict(value or {})
+    support_level = str(data.get("support_level") or "").strip().lower()
+    if support_level not in SUPPORT_LEVELS:
+        support_level = "unsupported"
+    safe_final = str(data.get("safe_final_answer") or "").strip()
+    if not safe_final:
+        safe_final = fallback_answer.strip() or "I do not have enough source support to answer that."
+    unsupported = data.get("unsupported_claims")
+    if not isinstance(unsupported, list):
+        unsupported = []
+    return {
+        "support_level": support_level,
+        "direct_answer_supported": bool(data.get("direct_answer_supported")),
+        "related_info_supported": bool(data.get("related_info_supported")),
+        "unsupported_claims": [str(item)[:240] for item in unsupported[:8]],
+        "safe_final_answer": safe_final,
+        "reason": str(data.get("reason") or "").strip()[:500],
+    }
+
+
+def verifier_summary(result: dict | None) -> dict | None:
+    """Return bounded verifier metadata suitable for audit usage payloads."""
+    if not result:
+        return None
+    out = {
+        "support_level": result.get("support_level"),
+        "direct_answer_supported": bool(result.get("direct_answer_supported")),
+        "related_info_supported": bool(result.get("related_info_supported")),
+    }
+    unsupported = result.get("unsupported_claims")
+    if isinstance(unsupported, list) and unsupported:
+        out["unsupported_claims"] = [str(item)[:160] for item in unsupported[:5]]
+    reason = str(result.get("reason") or "").strip()
+    if reason:
+        out["reason"] = reason[:240]
+    return out
+
+
+async def verify_answer(model_id: str, question: str, draft_answer: str, sources: list[dict]) -> dict:
+    """Classify whether a RAG answer is direct, partial, or unsupported.
+
+    The verifier is deliberately generic. It may preserve related source-backed
+    facts, but if the retrieved sources do not directly answer the exact user
+    question, `safe_final_answer` must make that limitation explicit.
+    """
+    payload = verifier_input(question, draft_answer, sources)
+    if not payload["sources"]:
+        return normalize_verifier_result(
+            {
+                "support_level": "unsupported",
+                "direct_answer_supported": False,
+                "related_info_supported": False,
+                "unsupported_claims": ["No usable retrieved source text was available."],
+                "safe_final_answer": "I do not have access to that information in the available sources.",
+                "reason": "No source text was available to verify the answer.",
+            },
+            fallback_answer=draft_answer,
+        )
+
+    from . import structured
+
+    instruction = (
+        "You are verifying a retrieval-grounded assistant answer.\n"
+        "Classify source support for the exact user question:\n"
+        "- direct: the retrieved sources directly answer the exact question.\n"
+        "- partial: the sources do not directly answer it, but contain related useful facts.\n"
+        "- unsupported: the sources do not contain enough useful information.\n\n"
+        "Rules:\n"
+        "- Use only the supplied sources, not outside knowledge.\n"
+        "- Do not infer unstated policies, availability, capabilities, prices, dates, or guarantees.\n"
+        "- If the draft answers a different nearby question, rewrite it.\n"
+        "- For partial support, start the final answer by saying the direct information is not available, then label related facts as related.\n"
+        "- For unsupported support, the final answer must say the information is not available in the sources.\n"
+        "- Keep source citation markers such as [1] only when they support the specific sentence.\n\n"
+        "Return JSON only."
+    )
+    result = await structured.complete_json(
+        model_id,
+        instruction,
+        payload,
+        ANSWER_VERIFIER_SCHEMA,
+        max_retries=1,
+    )
+    return normalize_verifier_result(result, fallback_answer=draft_answer)

@@ -1259,8 +1259,14 @@ def _openai_sse(data: dict | str) -> str:
     return f"data: {payload}\n\n"
 
 
-def _gateway_event_usage(usage_obj: dict, sources: list[dict]) -> dict:
-    return {**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj
+def _gateway_event_usage(usage_obj: dict, sources: list[dict], verifier: dict | None = None) -> dict:
+    out = dict(usage_obj)
+    if sources:
+        out["sources"] = _gateway_route_sources_summary(sources)
+    summary = grounding.verifier_summary(verifier)
+    if summary:
+        out["grounding_verifier"] = summary
+    return out
 
 
 def _anthropic_request_token(request: Request) -> str | None:
@@ -1385,7 +1391,7 @@ async def _enforce_gateway_limits(connection: dict, body: OpenAIChatCompletionBo
 
 
 async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
-                                     messages: list[dict]) -> tuple[list[dict], list[dict]]:
+                                     messages: list[dict]) -> tuple[list[dict], list[dict], dict]:
     memory_mode = context.normalize_memory_mode(route_config.get("memory_mode"))
     memory_turns = context.clamp_memory_turns(route_config.get("memory_turns"))
     if memory_mode != "auto":
@@ -1396,9 +1402,16 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
 
     context_blocks: list[str] = []
     sources: list[dict] = []
+    grounding_meta = {
+        "question": question,
+        "use_docs": False,
+        "use_web": False,
+        "fetch_urls": [],
+    }
     use_docs = _gateway_route_bool(route_config, "use_docs")
     use_web = _gateway_route_bool(route_config, "use_web")
     fetch_urls = _gateway_route_str_list(route_config, "fetch_urls")
+    grounding_meta.update({"use_docs": use_docs, "use_web": use_web, "fetch_urls": fetch_urls})
     if use_docs or use_web or fetch_urls:
         block, sources = grounding.gather(
             question,
@@ -1432,11 +1445,55 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
     if system_instruction:
         messages = [{"role": "system", "content": system_instruction}, *messages]
     if not model_id:
-        return _apply_response_profile(messages), sources
+        return _apply_response_profile(messages), sources, grounding_meta
     try:
-        return prompt_budget.fit_messages(model_id, _apply_response_profile(messages)).messages, sources
+        return prompt_budget.fit_messages(model_id, _apply_response_profile(messages)).messages, sources, grounding_meta
     except prompt_budget.PromptBudgetError as exc:
         raise ValueError(str(exc)) from exc
+
+
+def _gateway_strict_grounding_enabled(route_config: dict, grounding_meta: dict, sources: list[dict]) -> bool:
+    if "strict_grounding" in route_config:
+        return bool(route_config.get("strict_grounding"))
+    if not grounding_meta.get("use_docs"):
+        return False
+    return any(source.get("kind") == "doc" for source in sources)
+
+
+async def _verify_gateway_answer(route_config: dict, model_id: str | None, text: str,
+                                 sources: list[dict], grounding_meta: dict) -> tuple[str, dict | None]:
+    if not _gateway_strict_grounding_enabled(route_config, grounding_meta, sources):
+        return text, None
+    verifier_model = str(route_config.get("grounding_verifier_model") or model_id or "").strip()
+    question = str(grounding_meta.get("question") or "").strip()
+    if not verifier_model or not question:
+        result = grounding.normalize_verifier_result(
+            {
+                "support_level": "unsupported",
+                "direct_answer_supported": False,
+                "related_info_supported": False,
+                "unsupported_claims": ["No verifier model or question was available."],
+                "safe_final_answer": "I do not have enough source support to answer that.",
+                "reason": "Strict grounding was enabled, but verification could not be configured.",
+            },
+            fallback_answer=text,
+        )
+        return result["safe_final_answer"], result
+    try:
+        result = await grounding.verify_answer(verifier_model, question, text, sources)
+    except Exception as exc:
+        result = grounding.normalize_verifier_result(
+            {
+                "support_level": "unsupported",
+                "direct_answer_supported": False,
+                "related_info_supported": False,
+                "unsupported_claims": ["The answer could not be verified against retrieved sources."],
+                "safe_final_answer": "I do not have enough source support to answer that.",
+                "reason": f"Verifier failed: {exc}",
+            },
+            fallback_answer=text,
+        )
+    return result["safe_final_answer"], result
 
 
 def _gateway_transcript(messages: list[dict]) -> list[dict]:
@@ -1533,7 +1590,7 @@ async def _run_gateway_workflow(route_config: dict, messages: list[dict]) -> tup
     return _gateway_output_text(selected), usage_obj
 
 
-async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict], dict | None]:
     route_config = connection.get("route_config") or {}
     route_type = connection.get("route_type")
     messages = _openai_messages(body)
@@ -1544,7 +1601,8 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
         or next(iter(_gateway_route_str_list(route_config, "participants")), None)
         or route_config.get("budget_model")
     )
-    messages, sources = await _gateway_grounded_messages(route_config, str(budget_model).strip() if budget_model else None, messages)
+    budget_model_id = str(budget_model).strip() if budget_model else None
+    messages, sources, grounding_meta = await _gateway_grounded_messages(route_config, budget_model_id, messages)
 
     if route_type == "chat":
         model_id = str(route_config.get("model_id") or "").strip()
@@ -1552,7 +1610,8 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
             raise ValueError("gateway route is missing route_config.model_id")
         req = ChatRequest(messages=messages, model_id=model_id, options={})
         text, usage_obj = await _run_gateway_pattern("single_chat", req)
-        return text, usage_obj, sources
+        text, verifier = await _verify_gateway_answer(route_config, model_id, text, sources, grounding_meta)
+        return text, usage_obj, sources, verifier
 
     if route_type == "council":
         members = _gateway_route_str_list(route_config, "members")
@@ -1561,7 +1620,8 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
             raise ValueError("council route requires route_config.members and route_config.judge")
         req = ChatRequest(messages=messages, model_id=judge, options={"members": members, "judge": judge})
         text, usage_obj = await _run_gateway_pattern("council", req, final_source="judge")
-        return text, usage_obj, sources
+        text, verifier = await _verify_gateway_answer(route_config, judge, text, sources, grounding_meta)
+        return text, usage_obj, sources, verifier
 
     if route_type == "group":
         participants = _gateway_route_str_list(route_config, "participants")
@@ -1580,16 +1640,18 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
             final_source=final_participant if response_mode == "participant" else None,
             join_sources=response_mode != "participant",
         )
-        return text, usage_obj, sources
+        text, verifier = await _verify_gateway_answer(route_config, participants[0], text, sources, grounding_meta)
+        return text, usage_obj, sources, verifier
 
     if route_type == "workflow":
         text, usage_obj = await _run_gateway_workflow(route_config, messages)
-        return text, usage_obj, sources
+        text, verifier = await _verify_gateway_answer(route_config, budget_model_id, text, sources, grounding_meta)
+        return text, usage_obj, sources, verifier
 
     raise ValueError(f"alias '{body.model}' is configured as unsupported route type '{route_type}'")
 
 
-async def _run_gateway_connection_route(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+async def _run_gateway_connection_route(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict], dict | None]:
     await _enforce_gateway_limits(connection, body)
     timeout = _gateway_limit_float(connection, "max_runtime_seconds")
     if timeout is not None:
@@ -1600,7 +1662,7 @@ async def _run_gateway_connection_route(connection: dict, body: OpenAIChatComple
     return await _run_gateway_connection_route_unlimited(connection, body)
 
 
-async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict]]:
+async def _run_openai_chat_connection(connection: dict, body: OpenAIChatCompletionBody) -> tuple[str, dict, list[dict], dict | None]:
     if connection.get("route_type") not in {"chat", "council", "group", "workflow"}:
         raise ValueError(f"alias '{body.model}' is configured as unsupported route type '{connection.get('route_type')}'")
     return await _run_gateway_connection_route(connection, body)
@@ -1766,12 +1828,12 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
             chunk_id = f"chatcmpl-{uuid.uuid4().hex}"
             created = int(time.time())
             try:
-                text, usage_obj, sources = await _run_openai_chat_connection(connection, body)
+                text, usage_obj, sources, verifier = await _run_openai_chat_connection(connection, body)
                 gateway.record_event(
                     connection,
                     status="ok",
                     latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-                    usage=_gateway_event_usage(usage_obj, sources),
+                    usage=_gateway_event_usage(usage_obj, sources, verifier),
                 )
                 if text:
                     yield _openai_sse({
@@ -1815,7 +1877,7 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     try:
-        text, usage_obj, sources = await _run_openai_chat_connection(connection, body)
+        text, usage_obj, sources, verifier = await _run_openai_chat_connection(connection, body)
     except ValueError as exc:
         gateway.record_event(
             connection,
@@ -1838,7 +1900,7 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         connection,
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-        usage=_gateway_event_usage(usage_obj, sources),
+        usage=_gateway_event_usage(usage_obj, sources, verifier),
     )
     return _openai_completion_payload(model=body.model, text=text, usage_obj=usage_obj)
 
@@ -1908,7 +1970,7 @@ async def test_gateway_connection(connection_id: int, body: GatewayTestBody) -> 
         messages=[OpenAIChatMessage(role="user", content=body.prompt)],
     )
     try:
-        text, usage_obj, sources = await _run_gateway_connection_route(connection, request_body)
+        text, usage_obj, sources, verifier = await _run_gateway_connection_route(connection, request_body)
     except ValueError as exc:
         event = gateway.record_event(
             connection,
@@ -1931,9 +1993,15 @@ async def test_gateway_connection(connection_id: int, body: GatewayTestBody) -> 
         connection,
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-        usage={**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj,
+        usage=_gateway_event_usage(usage_obj, sources, verifier),
     )
-    return {"response": text, "usage": usage_obj, "sources": _gateway_route_sources_summary(sources), "event": event}
+    return {
+        "response": text,
+        "usage": usage_obj,
+        "sources": _gateway_route_sources_summary(sources),
+        "grounding_verifier": grounding.verifier_summary(verifier),
+        "event": event,
+    }
 
 
 @app.get("/api/embed/chats")
@@ -2020,7 +2088,7 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         messages = [OpenAIChatMessage(role="system", content=directive), *messages]
     request_body = OpenAIChatCompletionBody(model=connection["model_alias"], messages=messages)
     try:
-        text, usage_obj, sources = await _run_gateway_connection_route(connection, request_body)
+        text, usage_obj, sources, verifier = await _run_gateway_connection_route(connection, request_body)
     except ValueError as exc:
         event = gateway.record_event(
             connection,
@@ -2065,7 +2133,7 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         connection,
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-        usage={**_gateway_event_usage(usage_obj, sources), "embed_chat_id": chat.get("id"), "origin": origin},
+        usage={**_gateway_event_usage(usage_obj, sources, verifier), "embed_chat_id": chat.get("id"), "origin": origin},
     )
     _record_embed_transcript_if_enabled(
         chat=chat,
@@ -2076,9 +2144,15 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         status="ok",
         response=text,
         sources=source_summary,
-        usage={**usage_obj, "event_id": event.get("id")},
+        usage={**usage_obj, "event_id": event.get("id"), "grounding_verifier": grounding.verifier_summary(verifier)},
     )
-    return {"response": text, "usage": usage_obj, "sources": source_summary, "event": event}
+    return {
+        "response": text,
+        "usage": usage_obj,
+        "sources": source_summary,
+        "grounding_verifier": grounding.verifier_summary(verifier),
+        "event": event,
+    }
 
 
 @app.get("/embed/widget.js")
@@ -3626,12 +3700,12 @@ async def anthropic_messages(request: Request, body: AnthropicMessageBody):
                     "content_block": {"type": "text", "text": ""},
                 })
                 try:
-                    text, usage_obj, sources = await _run_gateway_connection_route(gateway_connection, request_body)
+                    text, usage_obj, sources, verifier = await _run_gateway_connection_route(gateway_connection, request_body)
                     gateway.record_event(
                         gateway_connection,
                         status="ok",
                         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-                        usage=_gateway_event_usage(usage_obj, sources),
+                        usage=_gateway_event_usage(usage_obj, sources, verifier),
                     )
                     if text:
                         yield _anthropic_sse("content_block_delta", {
@@ -3666,7 +3740,7 @@ async def anthropic_messages(request: Request, body: AnthropicMessageBody):
             )
 
         try:
-            text, usage_obj, sources = await _run_gateway_connection_route(gateway_connection, request_body)
+            text, usage_obj, sources, verifier = await _run_gateway_connection_route(gateway_connection, request_body)
         except ValueError as exc:
             gateway.record_event(
                 gateway_connection,
@@ -3689,7 +3763,7 @@ async def anthropic_messages(request: Request, body: AnthropicMessageBody):
             gateway_connection,
             status="ok",
             latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
-            usage=_gateway_event_usage(usage_obj, sources),
+            usage=_gateway_event_usage(usage_obj, sources, verifier),
         )
         return {
             "id": message_id,

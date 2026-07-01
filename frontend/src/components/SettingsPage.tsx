@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, MessageSquare, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, EmbedChat, EmbedTranscript, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, EmbedChat, EmbedTranscript, GatewayConnection, GatewayEvent, GatewayTestResult, GroundingVerifierSummary, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
 import { ModelMultiList, ModelSelector } from './ModelSelector'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -66,6 +66,30 @@ function formatLatency(value: number | null | undefined) {
 
 function formatShortTime(value: number | null | undefined) {
   return value ? new Date(value * 1000).toLocaleTimeString() : 'n/a'
+}
+
+function groundingVerifierFromUsage(usage: Record<string, unknown> | null | undefined): GroundingVerifierSummary | null {
+  const value = usage?.grounding_verifier
+  return value && typeof value === 'object' ? value as GroundingVerifierSummary : null
+}
+
+function groundingTone(level: string | undefined) {
+  if (level === 'direct') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
+  if (level === 'partial') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
+  if (level === 'unsupported') return 'border-red-900/60 bg-red-500/10 text-red-300'
+  return 'border-border bg-secondary text-muted-foreground'
+}
+
+function GroundingVerifierBadge({ verifier }: { verifier?: GroundingVerifierSummary | null }) {
+  if (!verifier?.support_level) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <Badge variant="outline" className={groundingTone(verifier.support_level)}>
+        {verifier.support_level === 'direct' ? 'Verified from docs' : verifier.support_level === 'partial' ? 'Partially supported' : 'No direct source support'}
+      </Badge>
+      {verifier.reason && <span className="text-muted-foreground">{verifier.reason}</span>}
+    </div>
+  )
 }
 
 const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden'
@@ -1726,6 +1750,7 @@ export function SettingsPage({ onSaved }: Props) {
                           <div className="rounded-md border border-border bg-background p-2 text-sm">
                             <div className="mb-1 text-xs font-medium text-muted-foreground">Response</div>
                             <div className="whitespace-pre-wrap">{testState.result.response}</div>
+                            <GroundingVerifierBadge verifier={testState.result.grounding_verifier} />
                           </div>
                         )}
                       </div>
@@ -1763,6 +1788,7 @@ export function SettingsPage({ onSaved }: Props) {
                       <span className="ml-auto text-muted-foreground">{formatShortTime(event.created_at)} · {formatLatency(event.latency_ms)}</span>
                     </div>
                     {event.error && <div className="mt-1 text-red-300">{event.error}</div>}
+                    <GroundingVerifierBadge verifier={groundingVerifierFromUsage(event.usage)} />
                   </div>
                 ))}
               </div>

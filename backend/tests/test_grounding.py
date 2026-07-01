@@ -1,6 +1,6 @@
 """Grounded-chat context assembly (mocked retrievers — no model/network)."""
 
-from app import grounding, rag, web
+from app import grounding, rag, structured, web
 
 
 def test_docs_only_builds_block_and_sources(monkeypatch):
@@ -85,3 +85,86 @@ def test_web_empty_results_gets_failure_source(monkeypatch):
 def test_nothing_requested_is_empty():
     block, sources = grounding.gather("q", use_web=False, use_docs=False)
     assert block == "" and sources == []
+
+
+def test_verifier_input_keeps_only_bounded_source_text():
+    payload = grounding.verifier_input(
+        "Can I reserve a two-bed room?",
+        "Yes, book a King Harbor room.",
+        [
+            {"kind": "doc", "n": 1, "title": "Hotel", "text": "Rollaway beds are available only in King Harbor View rooms."},
+            {"kind": "error", "title": "Web failed", "text": "timeout"},
+        ],
+    )
+
+    assert payload["question"] == "Can I reserve a two-bed room?"
+    assert payload["sources"] == [
+        {
+            "n": 1,
+            "kind": "doc",
+            "title": "Hotel",
+            "text": "Rollaway beds are available only in King Harbor View rooms.",
+        }
+    ]
+
+
+def test_verifier_summary_omits_safe_answer_body():
+    result = grounding.normalize_verifier_result(
+        {
+            "support_level": "partial",
+            "direct_answer_supported": False,
+            "related_info_supported": True,
+            "unsupported_claims": ["Two-bed room reservation is not stated."],
+            "safe_final_answer": "I do not have direct information about two-bed rooms. Related: rollaway beds are available.",
+            "reason": "The source only mentions rollaway beds.",
+        },
+        fallback_answer="draft",
+    )
+
+    summary = grounding.verifier_summary(result)
+
+    assert summary == {
+        "support_level": "partial",
+        "direct_answer_supported": False,
+        "related_info_supported": True,
+        "unsupported_claims": ["Two-bed room reservation is not stated."],
+        "reason": "The source only mentions rollaway beds.",
+    }
+    assert "safe_final_answer" not in summary
+
+
+async def test_verify_answer_accepts_partial_related_information(monkeypatch):
+    captured = {}
+
+    async def fake_complete_json(model_id, instruction, input_data=None, output_schema=None, max_retries=2, images=None):
+        captured["model_id"] = model_id
+        captured["input_data"] = input_data
+        captured["schema"] = output_schema
+        return {
+            "support_level": "partial",
+            "direct_answer_supported": False,
+            "related_info_supported": True,
+            "unsupported_claims": ["The guide does not state whether two-bed rooms can be reserved."],
+            "safe_final_answer": (
+                "I do not have direct information about reserving a two-bed room. "
+                "Related: rollaway beds are available only in King Harbor View rooms for $25/night. [1]"
+            ),
+            "reason": "The source has related rollaway-bed policy but not the exact reservation policy.",
+        }
+
+    monkeypatch.setattr(structured, "complete_json", fake_complete_json)
+
+    result = await grounding.verify_answer(
+        "ollama/qwen",
+        "Can I reserve a two-bed room?",
+        "Yes, reserve a King Harbor View room.",
+        [{"kind": "doc", "n": 1, "title": "Hotel", "text": "Rollaway beds are available only in King Harbor View rooms for $25/night."}],
+    )
+
+    assert captured["model_id"] == "ollama/qwen"
+    assert captured["schema"] == grounding.ANSWER_VERIFIER_SCHEMA
+    assert captured["input_data"]["question"] == "Can I reserve a two-bed room?"
+    assert result["support_level"] == "partial"
+    assert result["direct_answer_supported"] is False
+    assert result["related_info_supported"] is True
+    assert result["safe_final_answer"].startswith("I do not have direct information")
