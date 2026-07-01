@@ -184,7 +184,11 @@ gateway route, prepends server-stored `widget_config.directive` when present,
 then runs the same route runner used by OpenAI, Anthropic, and Settings gateway
 tests. This means embedded customer chats can use tag-scoped
 Knowledge/RAG, Memory, Web, Council, Group, or Workflow only when the owning
-gateway route already enables those capabilities.
+gateway route already enables those capabilities. If `limits.retain_transcripts`
+is enabled on a widget, successful and failed widget calls write bounded,
+redacted rows to `embed_chat_transcripts`; retention is pruned by
+`max_transcript_rows` and `max_transcript_storage_kb`, and Settings can list or
+clear those rows per widget.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

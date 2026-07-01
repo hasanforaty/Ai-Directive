@@ -166,6 +166,65 @@ def test_embed_chat_enforces_per_session_rate_limit(tmp_path, monkeypatch):
     assert "too many requests" in second.json()["detail"]
 
 
+def test_embed_chat_retains_and_prunes_transcripts_when_enabled(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = _gateway_connection()
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["http://localhost:5173"],
+        limits={"retain_transcripts": True, "max_transcript_rows": 1, "max_transcript_storage_kb": 64},
+    )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        first = client.post(
+            "/api/embed/chat",
+            json={
+                "key": created["key"],
+                "parent_origin": "http://localhost:5173",
+                "session_id": "session_transcript_1",
+                "messages": [{"role": "user", "content": "First question token=secret123456"}],
+            },
+        )
+        second = client.post(
+            "/api/embed/chat",
+            json={
+                "key": created["key"],
+                "parent_origin": "http://localhost:5173",
+                "session_id": "session_transcript_2",
+                "messages": [{"role": "user", "content": "Second question"}],
+            },
+        )
+        listed = client.get(f"/api/embed/chats/{created['chat']['id']}/transcripts")
+        cleared = client.delete(f"/api/embed/chats/{created['chat']['id']}/transcripts")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert listed.status_code == 200
+    payload = listed.json()
+    assert payload["count"] == 1
+    assert len(payload["transcripts"]) == 1
+    transcript = payload["transcripts"][0]
+    assert transcript["status"] == "ok"
+    assert transcript["user_message"] == "Second question"
+    assert transcript["assistant_response"] == "hotel answer"
+    assert transcript["origin"] == "http://localhost:5173"
+    assert transcript["usage"]["event_id"]
+    assert "secret123456" not in str(payload)
+    assert cleared.status_code == 200
+    assert cleared.json()["deleted"] == 1
+    assert db.count_embed_chat_transcripts(created["chat"]["id"]) == 0
+
+
 def test_embed_widget_assets_are_served(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
 

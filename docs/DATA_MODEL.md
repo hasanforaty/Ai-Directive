@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`5`; `init_db()` upgrades older DBs to that version and both startup and normal
+`6`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -122,6 +122,17 @@ Normal list/get helpers strip `public_key_hash` and expose
 separate auth-row helper and returns only a matched safe row. Public widget calls
 record usage/errors through the bound `api_connection_events` route row, adding
 safe metadata such as `embed_chat_id` and origin to the usage JSON.
+
+### embed_chat_transcripts
+Optional retained conversation rows for embedded website widgets. Rows are only
+written when an embed chat's `limits.retain_transcripts` is true. Columns:
+`id`, nullable `chat_id`, `chat_name`, nullable `connection_id`,
+`connection_name`, `origin`, `session_id`, `status`, bounded/redacted
+`user_message`, bounded/redacted `assistant_response`, bounded/redacted `error`,
+source summaries JSON, usage JSON, and `created_at`. The backend prunes old rows
+after each retained widget call using `limits.max_transcript_rows` and
+`limits.max_transcript_storage_kb`, keeping at least the newest row. Deleting an
+embed chat cascades its transcripts.
 
 ### remote_nodes
 Controller-side trusted AI Directive node definitions. Columns: `id`, unique

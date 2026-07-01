@@ -759,10 +759,11 @@ Scope:
   state, allowed origins, title/welcome config, widget request/message limits,
   browser-facing chat endpoint, widget loader, iframe UI, and Settings snippet
   management.
-- Implemented hardening: per-session/IP `max_calls_per_minute` limits and basic
-  theme controls (position, short button label, hex accent color).
-- Remaining hardening: optional transcript retention controls, streaming widget
-  responses, and hosted test harness pages for the `hotel-demo` fixture.
+- Implemented hardening: per-session/IP `max_calls_per_minute` limits, basic
+  theme controls (position, short button label, hex accent color), and optional
+  bounded transcript retention with row/storage pruning plus Settings list/clear.
+- Remaining hardening: streaming widget responses and hosted test harness pages
+  for the `hotel-demo` fixture.
 - Manual quality test: create a route Knowledge-scoped to
   `doc_tags=["hotel-demo"]`, bind an embed chat, ask the eval prompts, confirm
   source chips and unknown-question behavior.

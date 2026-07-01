@@ -9,6 +9,7 @@ Tables:
   api_connections(name, token_hash, model_alias, route_type, route_config, ...)
   api_connection_events(connection_id, model_alias, route_type, status, ...)
   embed_chats(name, public_key_hash, connection_id, allowed_origins, ...)
+  embed_chat_transcripts(chat_id, connection_id, status, user_message, ...)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   mcp_tool_calls(server, tool, mutates, status, input_summary, output_summary, ...)
   memory_notes(...)          -- derived index over file-backed Second Mind notes
@@ -28,7 +29,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -236,6 +237,22 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             created_at        REAL NOT NULL,
             updated_at        REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS embed_chat_transcripts (
+            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id            INTEGER REFERENCES embed_chats(id) ON DELETE CASCADE,
+            chat_name          TEXT,
+            connection_id      INTEGER REFERENCES api_connections(id) ON DELETE SET NULL,
+            connection_name    TEXT,
+            origin             TEXT,
+            session_id         TEXT,
+            status             TEXT NOT NULL,
+            user_message       TEXT,
+            assistant_response TEXT,
+            error              TEXT,
+            sources            TEXT NOT NULL DEFAULT '[]',
+            usage              TEXT NOT NULL DEFAULT '{}',
+            created_at         REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS remote_nodes (
             id               INTEGER PRIMARY KEY AUTOINCREMENT,
             slug             TEXT NOT NULL UNIQUE,
@@ -401,6 +418,8 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
         CREATE INDEX IF NOT EXISTS idx_api_connection_events_connection_id ON api_connection_events(connection_id);
         CREATE INDEX IF NOT EXISTS idx_embed_chats_connection_id ON embed_chats(connection_id);
         CREATE INDEX IF NOT EXISTS idx_embed_chats_enabled ON embed_chats(enabled);
+        CREATE INDEX IF NOT EXISTS idx_embed_chat_transcripts_chat_created ON embed_chat_transcripts(chat_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_embed_chat_transcripts_connection_created ON embed_chat_transcripts(connection_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_created_at ON mcp_tool_calls(created_at);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_server_tool ON mcp_tool_calls(server, tool);
         CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
@@ -1060,6 +1079,118 @@ def delete_embed_chat(chat_id: int) -> bool:
     with _cursor() as cur:
         cur.execute("DELETE FROM embed_chats WHERE id = ?", (chat_id,))
         return cur.rowcount > 0
+
+
+def _row_to_embed_transcript(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["sources"] = _json_or_empty_list(d.get("sources"))
+    d["usage"] = _json_or_empty_object(d.get("usage"))
+    return d
+
+
+def add_embed_chat_transcript(*, chat: dict, connection: dict | None,
+                              origin: str | None = None,
+                              session_id: str | None = None,
+                              status: str,
+                              user_message: str | None = None,
+                              assistant_response: str | None = None,
+                              error: str | None = None,
+                              sources: list[dict] | None = None,
+                              usage: dict | None = None,
+                              max_rows: int | None = None,
+                              max_storage_bytes: int | None = None) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO embed_chat_transcripts(chat_id, chat_name, connection_id, connection_name, "
+            "origin, session_id, status, user_message, assistant_response, error, sources, usage, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                chat.get("id"),
+                chat.get("name"),
+                connection.get("id") if connection else chat.get("connection_id"),
+                connection.get("name") if connection else chat.get("connection_name"),
+                _redact_event_text(origin, 300),
+                _redact_event_text(session_id, 160),
+                status,
+                _redact_event_text(user_message, 10_000),
+                _redact_event_text(assistant_response, 10_000),
+                _redact_event_text(error, 1000),
+                json.dumps(sources or []),
+                json.dumps(usage or {}),
+                time.time(),
+            ),
+        )
+        row_id = cur.lastrowid
+        _prune_embed_transcripts(cur, int(chat.get("id")), max_rows=max_rows, max_storage_bytes=max_storage_bytes)
+        row = cur.execute("SELECT * FROM embed_chat_transcripts WHERE id = ?", (row_id,)).fetchone()
+    return _row_to_embed_transcript(row) if row else {}
+
+
+def _prune_embed_transcripts(cur: sqlite3.Cursor, chat_id: int,
+                             max_rows: int | None = None,
+                             max_storage_bytes: int | None = None) -> None:
+    if max_rows is not None:
+        safe_rows = max(1, int(max_rows))
+        cur.execute(
+            """
+            DELETE FROM embed_chat_transcripts
+            WHERE chat_id = ?
+              AND id NOT IN (
+                SELECT id FROM embed_chat_transcripts
+                WHERE chat_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+              )
+            """,
+            (chat_id, chat_id, safe_rows),
+        )
+    if max_storage_bytes is not None:
+        safe_bytes = max(1024, int(max_storage_bytes))
+        rows = cur.execute(
+            """
+            SELECT id,
+                   length(coalesce(user_message, '')) +
+                   length(coalesce(assistant_response, '')) +
+                   length(coalesce(error, '')) +
+                   length(coalesce(sources, '')) +
+                   length(coalesce(usage, '')) AS approx_bytes
+            FROM embed_chat_transcripts
+            WHERE chat_id = ?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (chat_id,),
+        ).fetchall()
+        total = 0
+        delete_ids: list[int] = []
+        for index, row in enumerate(rows):
+            total += int(row["approx_bytes"] or 0)
+            if index > 0 and total > safe_bytes:
+                delete_ids.append(int(row["id"]))
+        if delete_ids:
+            placeholders = ",".join("?" for _ in delete_ids)
+            cur.execute(f"DELETE FROM embed_chat_transcripts WHERE id IN ({placeholders})", delete_ids)
+
+
+def list_embed_chat_transcripts(chat_id: int, limit: int = 25) -> list[dict]:
+    safe_limit = max(1, min(100, int(limit)))
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM embed_chat_transcripts WHERE chat_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            (chat_id, safe_limit),
+        ).fetchall()
+    return [_row_to_embed_transcript(row) for row in rows]
+
+
+def count_embed_chat_transcripts(chat_id: int) -> int:
+    with _cursor() as cur:
+        row = cur.execute("SELECT count(*) FROM embed_chat_transcripts WHERE chat_id = ?", (chat_id,)).fetchone()
+    return int(row[0]) if row else 0
+
+
+def delete_embed_chat_transcripts(chat_id: int) -> int:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM embed_chat_transcripts WHERE chat_id = ?", (chat_id,))
+        return cur.rowcount
 
 
 # --- remote AI Directive nodes ---------------------------------------------

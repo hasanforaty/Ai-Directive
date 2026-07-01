@@ -1026,7 +1026,16 @@ def _normalize_embed_widget_config(value: dict) -> dict:
 
 def _normalize_embed_limits(value: dict) -> dict:
     out = dict(value or {})
-    for key in ("max_messages", "max_request_bytes", "max_prompt_chars", "max_calls_per_minute"):
+    if "retain_transcripts" in out:
+        out["retain_transcripts"] = bool(out.get("retain_transcripts"))
+    for key in (
+        "max_messages",
+        "max_request_bytes",
+        "max_prompt_chars",
+        "max_calls_per_minute",
+        "max_transcript_rows",
+        "max_transcript_storage_kb",
+    ):
         if key not in out or out[key] in (None, ""):
             out.pop(key, None)
             continue
@@ -1130,6 +1139,62 @@ def _enforce_embed_limits(chat: dict, body: EmbedChatRequestBody, messages: list
     max_prompt_chars = _embed_limit_int(chat, "max_prompt_chars", 20_000)
     if sum(len(str(m.content or "")) for m in messages) > max_prompt_chars:
         raise ValueError("embedded chat limit exceeded: prompt is too large")
+
+
+def _embed_limit_bool(chat: dict, key: str, default: bool = False) -> bool:
+    value = (chat.get("limits") or {}).get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
+
+
+def _embed_transcript_retention(chat: dict) -> tuple[int, int]:
+    max_rows = _embed_limit_int(chat, "max_transcript_rows", 100)
+    max_storage_kb = _embed_limit_int(chat, "max_transcript_storage_kb", 512)
+    return min(max_rows, 5000), min(max_storage_kb, 1024 * 100) * 1024
+
+
+def _embed_latest_user_text(messages: list[OpenAIChatMessage]) -> str:
+    for message in reversed(messages):
+        if message.role == "user":
+            return str(message.content or "")
+    return ""
+
+
+def _record_embed_transcript_if_enabled(*, chat: dict, connection: dict | None,
+                                        origin: str | None,
+                                        body: EmbedChatRequestBody,
+                                        messages: list[OpenAIChatMessage],
+                                        status: str,
+                                        response: str | None = None,
+                                        error: str | None = None,
+                                        sources: list[dict] | None = None,
+                                        usage: dict | None = None) -> None:
+    if not _embed_limit_bool(chat, "retain_transcripts"):
+        return
+    max_rows, max_storage_bytes = _embed_transcript_retention(chat)
+    try:
+        db.add_embed_chat_transcript(
+            chat=chat,
+            connection=connection,
+            origin=origin,
+            session_id=_embed_session_id(body),
+            status=status,
+            user_message=_embed_latest_user_text(messages),
+            assistant_response=response,
+            error=error,
+            sources=sources or [],
+            usage=usage or {},
+            max_rows=max_rows,
+            max_storage_bytes=max_storage_bytes,
+        )
+    except Exception:
+        # Transcript retention must never break the public widget call.
+        return
 
 
 def _openai_text(content) -> str:
@@ -1912,6 +1977,23 @@ async def delete_embed_chat(chat_id: int) -> dict:
     return {"ok": True}
 
 
+@app.get("/api/embed/chats/{chat_id}/transcripts")
+async def embed_chat_transcripts(chat_id: int, limit: int = 25) -> dict:
+    if db.get_embed_chat(chat_id) is None:
+        raise HTTPException(404, "embedded chat not found")
+    return {
+        "transcripts": db.list_embed_chat_transcripts(chat_id, limit=limit),
+        "count": db.count_embed_chat_transcripts(chat_id),
+    }
+
+
+@app.delete("/api/embed/chats/{chat_id}/transcripts")
+async def delete_embed_chat_transcripts(chat_id: int) -> dict:
+    if db.get_embed_chat(chat_id) is None:
+        raise HTTPException(404, "embedded chat not found")
+    return {"deleted": db.delete_embed_chat_transcripts(chat_id)}
+
+
 @app.post("/api/embed/chat")
 async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
     chat = embeds.authenticate_key(body.key)
@@ -1947,6 +2029,16 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
             latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
             usage={"embed_chat_id": chat.get("id")},
         )
+        _record_embed_transcript_if_enabled(
+            chat=chat,
+            connection=connection,
+            origin=origin,
+            body=body,
+            messages=messages,
+            status="error",
+            error=str(exc),
+            usage={"event_id": event.get("id")},
+        )
         raise HTTPException(400, {"message": str(exc), "event": event}) from exc
     except Exception as exc:
         event = gateway.record_event(
@@ -1956,6 +2048,16 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
             latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
             usage={"embed_chat_id": chat.get("id")},
         )
+        _record_embed_transcript_if_enabled(
+            chat=chat,
+            connection=connection,
+            origin=origin,
+            body=body,
+            messages=messages,
+            status="error",
+            error=str(exc),
+            usage={"event_id": event.get("id")},
+        )
         raise HTTPException(502, {"message": str(exc), "event": event}) from exc
 
     source_summary = _gateway_route_sources_summary(sources)
@@ -1964,6 +2066,17 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         status="ok",
         latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
         usage={**_gateway_event_usage(usage_obj, sources), "embed_chat_id": chat.get("id"), "origin": origin},
+    )
+    _record_embed_transcript_if_enabled(
+        chat=chat,
+        connection=connection,
+        origin=origin,
+        body=body,
+        messages=messages,
+        status="ok",
+        response=text,
+        sources=source_summary,
+        usage={**usage_obj, "event_id": event.get("id")},
     )
     return {"response": text, "usage": usage_obj, "sources": source_summary, "event": event}
 

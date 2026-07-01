@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, MessageSquare, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, EmbedChat, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, EmbedChat, EmbedTranscript, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
 import { ModelMultiList, ModelSelector } from './ModelSelector'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -162,6 +162,7 @@ export function SettingsPage({ onSaved }: Props) {
   const [savingGateway, setSavingGateway] = useState<string | null>(null)
   const [embedChats, setEmbedChats] = useState<EmbedChat[]>([])
   const [embedKeys, setEmbedKeys] = useState<Record<number, string>>({})
+  const [embedTranscripts, setEmbedTranscripts] = useState<Record<number, { loading?: boolean; count?: number; rows?: EmbedTranscript[] }>>({})
   const [embedDraft, setEmbedDraft] = useState({
     name: '',
     connection_id: '',
@@ -175,6 +176,9 @@ export function SettingsPage({ onSaved }: Props) {
     max_messages: '20',
     max_request_kb: '64',
     max_calls_per_minute: '30',
+    retain_transcripts: false,
+    max_transcript_rows: '100',
+    max_transcript_storage_kb: '512',
   })
   const [embedLoading, setEmbedLoading] = useState(false)
   const [savingEmbed, setSavingEmbed] = useState<string | null>(null)
@@ -717,6 +721,11 @@ export function SettingsPage({ onSaved }: Props) {
     setNumberField(limits, 'max_messages', embedDraft.max_messages)
     setNumberField(limits, 'max_request_bytes', embedDraft.max_request_kb, 1024)
     setNumberField(limits, 'max_calls_per_minute', embedDraft.max_calls_per_minute)
+    if (embedDraft.retain_transcripts) {
+      limits.retain_transcripts = true
+      setNumberField(limits, 'max_transcript_rows', embedDraft.max_transcript_rows)
+      setNumberField(limits, 'max_transcript_storage_kb', embedDraft.max_transcript_storage_kb)
+    }
     return limits
   }
 
@@ -789,9 +798,39 @@ export function SettingsPage({ onSaved }: Props) {
         delete next[chat.id]
         return next
       })
+      setEmbedTranscripts((current) => {
+        const next = { ...current }
+        delete next[chat.id]
+        return next
+      })
       toast.success('Embedded chat deleted')
     } catch (e) {
       toast.error('Could not delete embedded chat', { description: (e as Error).message })
+    } finally {
+      setSavingEmbed(null)
+    }
+  }
+
+  async function loadEmbedTranscripts(chat: EmbedChat) {
+    setEmbedTranscripts((current) => ({ ...current, [chat.id]: { ...current[chat.id], loading: true } }))
+    try {
+      const result = await api.embedChatTranscripts(chat.id)
+      setEmbedTranscripts((current) => ({ ...current, [chat.id]: { loading: false, count: result.count, rows: result.transcripts } }))
+    } catch (e) {
+      toast.error('Could not load embedded chat transcripts', { description: (e as Error).message })
+      setEmbedTranscripts((current) => ({ ...current, [chat.id]: { ...current[chat.id], loading: false } }))
+    }
+  }
+
+  async function clearEmbedTranscripts(chat: EmbedChat) {
+    if (!confirm(`Delete retained transcripts for ${chat.name}?`)) return
+    setSavingEmbed(`clear-transcripts-${chat.id}`)
+    try {
+      const result = await api.deleteEmbedChatTranscripts(chat.id)
+      setEmbedTranscripts((current) => ({ ...current, [chat.id]: { loading: false, count: 0, rows: [] } }))
+      toast.success('Transcripts deleted', { description: `${result.deleted} row${result.deleted === 1 ? '' : 's'} removed.` })
+    } catch (e) {
+      toast.error('Could not delete transcripts', { description: (e as Error).message })
     } finally {
       setSavingEmbed(null)
     }
@@ -1855,6 +1894,27 @@ export function SettingsPage({ onSaved }: Props) {
                   <Input type="number" min="1" value={embedDraft.max_calls_per_minute} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_calls_per_minute: e.target.value }))} />
                 </div>
               </div>
+              <div className="rounded-md border border-border bg-background/50 p-3">
+                <label className="flex items-start gap-2 text-sm">
+                  <Switch checked={embedDraft.retain_transcripts} onCheckedChange={(checked) => setEmbedDraft((d) => ({ ...d, retain_transcripts: checked }))} />
+                  <span>
+                    <span className="block font-medium">Retain widget transcripts</span>
+                    <span className="text-xs text-muted-foreground">Stores bounded user/assistant text locally for audit. Leave off for no transcript storage.</span>
+                  </span>
+                </label>
+                {embedDraft.retain_transcripts && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Max retained rows</Label>
+                      <Input type="number" min="1" value={embedDraft.max_transcript_rows} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_transcript_rows: e.target.value }))} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Max storage (KB)</Label>
+                      <Input type="number" min="1" value={embedDraft.max_transcript_storage_kb} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_transcript_storage_kb: e.target.value }))} />
+                    </div>
+                  </div>
+                )}
+              </div>
               <details className={drawerClass}>
                 <summary className={drawerSummaryClass}>
                   <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
@@ -1879,6 +1939,8 @@ export function SettingsPage({ onSaved }: Props) {
             ) : embedChats.map((chat) => {
               const oneTimeKey = embedKeys[chat.id]
               const snippet = embedSnippet(chat, oneTimeKey)
+              const transcriptState = embedTranscripts[chat.id]
+              const retentionEnabled = Boolean(chat.limits?.retain_transcripts)
               return (
                 <details key={chat.id} className="group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden">
                   <summary className="flex cursor-pointer list-none flex-wrap items-start gap-2 p-3 hover:bg-secondary/30">
@@ -1946,6 +2008,44 @@ export function SettingsPage({ onSaved }: Props) {
                           <div className="mb-1 text-xs font-medium text-muted-foreground">limits</div>
                           <pre className="max-h-44 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(chat.limits, null, 2)}</pre>
                         </div>
+                      </div>
+                    </details>
+                    <details className={drawerClass}>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Retained transcripts
+                        <Badge variant="secondary" className="ml-auto">{transcriptState?.count ?? (retentionEnabled ? 'on' : 'off')}</Badge>
+                      </summary>
+                      <div className="space-y-3 border-t border-border p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button size="sm" variant="secondary" disabled={transcriptState?.loading} onClick={() => void loadEmbedTranscripts(chat)}>
+                            {transcriptState?.loading ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : null}
+                            Load recent
+                          </Button>
+                          <Button size="sm" variant="secondary" disabled={savingEmbed === `clear-transcripts-${chat.id}`} onClick={() => void clearEmbedTranscripts(chat)}>
+                            Clear retained
+                          </Button>
+                          <span className="text-xs text-muted-foreground">
+                            {retentionEnabled ? 'Retention is enabled for this widget.' : 'Retention is off; future calls will not be stored.'}
+                          </span>
+                        </div>
+                        {!transcriptState?.rows?.length ? (
+                          <div className="text-xs text-muted-foreground">No retained transcripts loaded.</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {transcriptState.rows.map((row) => (
+                              <div key={row.id} className="rounded-md border border-border bg-background p-2 text-xs">
+                                <div className="mb-1 flex flex-wrap items-center gap-2">
+                                  <Badge variant="outline" className={row.status === 'ok' ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-red-900/60 bg-red-500/10 text-red-300'}>{row.status}</Badge>
+                                  <span className="text-muted-foreground">{formatShortTime(row.created_at)} · {row.origin || 'unknown origin'}</span>
+                                </div>
+                                {row.user_message && <div><span className="text-muted-foreground">User:</span> {row.user_message}</div>}
+                                {row.assistant_response && <div className="mt-1"><span className="text-muted-foreground">Assistant:</span> {row.assistant_response}</div>}
+                                {row.error && <div className="mt-1 text-red-300">{row.error}</div>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </details>
                   </div>

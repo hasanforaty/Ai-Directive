@@ -259,6 +259,23 @@ export interface EmbedChat {
   updated_at: number
 }
 
+export interface EmbedTranscript {
+  id: number
+  chat_id: number
+  chat_name: string | null
+  connection_id: number | null
+  connection_name: string | null
+  origin: string | null
+  session_id: string | null
+  status: string
+  user_message: string | null
+  assistant_response: string | null
+  error: string | null
+  sources: Record<string, unknown>[]
+  usage: Record<string, unknown>
+  created_at: number
+}
+
 export interface NodeServingInfo {
   configured: boolean
   token_source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'none'

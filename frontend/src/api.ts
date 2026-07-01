@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, EmbedChat, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -597,6 +597,14 @@ export const api = {
 
   async deleteEmbedChat(id: number): Promise<void> {
     await json<{ ok: boolean }>(await fetch(`/api/embed/chats/${id}`, { method: 'DELETE' }))
+  },
+
+  async embedChatTranscripts(id: number, limit = 25): Promise<{ transcripts: EmbedTranscript[]; count: number }> {
+    return json<{ transcripts: EmbedTranscript[]; count: number }>(await fetch(`/api/embed/chats/${id}/transcripts?limit=${encodeURIComponent(String(limit))}`))
+  },
+
+  async deleteEmbedChatTranscripts(id: number): Promise<{ deleted: number }> {
+    return json<{ deleted: number }>(await fetch(`/api/embed/chats/${id}/transcripts`, { method: 'DELETE' }))
   },
 
   async remoteNodes(): Promise<RemoteNode[]> {
