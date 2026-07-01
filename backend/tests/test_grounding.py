@@ -168,3 +168,29 @@ async def test_verify_answer_accepts_partial_related_information(monkeypatch):
     assert result["direct_answer_supported"] is False
     assert result["related_info_supported"] is True
     assert result["safe_final_answer"].startswith("I do not have direct information")
+
+
+async def test_verify_answer_allows_non_source_dependent_turns(monkeypatch):
+    async def fake_complete_json(model_id, instruction, input_data=None, output_schema=None, max_retries=2, images=None):
+        assert "not_applicable" in output_schema["properties"]["support_level"]["enum"]
+        assert "not asking a source-dependent question" in instruction
+        return {
+            "support_level": "not_applicable",
+            "direct_answer_supported": False,
+            "related_info_supported": False,
+            "unsupported_claims": [],
+            "safe_final_answer": "Hi. How can I help?",
+            "reason": "Greeting; no source-backed factual answer is needed.",
+        }
+
+    monkeypatch.setattr(structured, "complete_json", fake_complete_json)
+
+    result = await grounding.verify_answer(
+        "ollama/qwen",
+        "Hi",
+        "Hi. How can I help?",
+        [{"kind": "doc", "n": 1, "title": "Hotel", "text": "Checkout is at 11 AM."}],
+    )
+
+    assert result["support_level"] == "not_applicable"
+    assert result["safe_final_answer"] == "Hi. How can I help?"

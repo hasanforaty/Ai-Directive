@@ -109,7 +109,7 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
     return context, sources
 
 
-SUPPORT_LEVELS = {"direct", "partial", "unsupported"}
+SUPPORT_LEVELS = {"direct", "partial", "unsupported", "not_applicable"}
 
 ANSWER_VERIFIER_SCHEMA = {
     "type": "object",
@@ -123,7 +123,7 @@ ANSWER_VERIFIER_SCHEMA = {
         "reason",
     ],
     "properties": {
-        "support_level": {"type": "string", "enum": ["direct", "partial", "unsupported"]},
+        "support_level": {"type": "string", "enum": ["direct", "partial", "unsupported", "not_applicable"]},
         "direct_answer_supported": {"type": "boolean"},
         "related_info_supported": {"type": "boolean"},
         "unsupported_claims": {"type": "array", "items": {"type": "string"}},
@@ -224,9 +224,12 @@ async def verify_answer(model_id: str, question: str, draft_answer: str, sources
         "Classify source support for the exact user question:\n"
         "- direct: the retrieved sources directly answer the exact question.\n"
         "- partial: the sources do not directly answer it, but contain related useful facts.\n"
-        "- unsupported: the sources do not contain enough useful information.\n\n"
+        "- unsupported: the sources do not contain enough useful information.\n"
+        "- not_applicable: the user is not asking a source-dependent question "
+        "(for example a greeting, thanks, small talk, or an instruction about how to respond).\n\n"
         "Rules:\n"
         "- Use only the supplied sources, not outside knowledge.\n"
+        "- If support_level is not_applicable, keep or lightly clean up the draft answer; do not say information is unavailable in sources.\n"
         "- Do not infer unstated policies, availability, capabilities, prices, dates, or guarantees.\n"
         "- If the draft answers a different nearby question, rewrite it.\n"
         "- For partial support, start the final answer by saying the direct information is not available, then label related facts as related.\n"
