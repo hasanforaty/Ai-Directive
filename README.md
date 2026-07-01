@@ -469,6 +469,7 @@ Implemented:
 - Prompt budget and context compacting
 - Anthropic-compatible local `/v1/messages`
 - Connection Control API gateway routes for OpenAI/Anthropic-compatible tokens
+- Hotel customer-service RAG fixture for future embedded-chat evaluation
 - Eval harness with negative controls and cost-per-correct reporting
 - CI/security gates and provider smoke checks
 
@@ -479,6 +480,8 @@ Active/open themes:
 - More MCP/security hardening as host-executed tools become more useful.
 - Optional model-assisted RAG reranking and Memory follow-ups driven by evals
   and real-usecase QA.
+- Browser-safe embedded customer chat backed by a single route, with public
+  embed keys, origin allowlists, and RAG-scoped test coverage.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
 - Real-client compatibility follow-up for Connection Control gateway routes as
   external apps are tested.

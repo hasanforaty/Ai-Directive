@@ -3,7 +3,7 @@ covers: docs/ROADMAP.md, README.md roadmap section, cross-session planning
 directive: Keep this roadmap current when priorities, phase boundaries, or
            cross-AI ownership rules change. Update README's public roadmap when
            user-visible milestones move.
-last-verified: 2026-06-30
+last-verified: 2026-07-01
 -->
 
 # Roadmap And Work Order
@@ -740,6 +740,35 @@ Scope:
   provider/orchestration -> final provider-compatible response.
 - Real-usecase test checklist for Cursor-like clients, simple Python OpenAI SDK,
   curl, and Anthropic SDK where supported.
+
+#### Phase 9. Public Embed Chat For Route-Bound Customer Assistants
+
+Goal: let an AI Directive user publish a browser-safe chat widget backed by one
+configured Connection Control route, without exposing the private gateway token
+or internal model/provider choices.
+
+Status: design captured. A hotel customer-service RAG fixture exists under
+`docs/fixtures/rag_hotel/` for later embed-chat quality testing. The MVP should
+bind a public `embed_...` key to a single gateway route, enforce allowed origins
+and per-session/IP limits, and render through an iframe widget with a copied
+script snippet.
+
+Scope:
+
+- Add public embed records tied to existing gateway route ids, with enabled
+  state, allowed origins, rate limits, theme/title/welcome text, and optional
+  transcript retention controls.
+- Add browser-facing endpoints that accept only the public embed key and route
+  internally through the private gateway route; external browser clients must
+  not choose arbitrary models, route configs, tools, RAG tags, or workflow
+  mutation flags.
+- Add `widget.js` plus iframe chat UI so customer-site CSS cannot break the
+  widget and the public token is isolated to the smallest possible API surface.
+- Add Settings UI to create embed chats, bind them to a route, configure allowed
+  domains, and copy the install snippet.
+- Test with the `hotel-demo` RAG fixture: the route should be Knowledge-scoped to
+  `doc_tags=["hotel-demo"]`, cite sources, answer planted policy facts, and
+  refuse/qualify unknown questions such as spa hours.
 
 ## Parallel Work Rules For Upcoming Phases
 
