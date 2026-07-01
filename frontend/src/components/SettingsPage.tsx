@@ -1788,7 +1788,7 @@ export function SettingsPage({ onSaved }: Props) {
                   Snippet preview
                 </summary>
                 <div className="border-t border-border p-3">
-                  <pre className="overflow-auto rounded-md bg-background p-2 text-xs">{embedSnippet(null)}</pre>
+                  <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-background p-2 text-xs">{embedSnippet(null)}</pre>
                 </div>
               </details>
               <Button onClick={() => void createEmbedChat()} disabled={savingEmbed === 'create' || !embedCanCreate} className="gap-1.5">
@@ -1849,7 +1849,7 @@ export function SettingsPage({ onSaved }: Props) {
                         Embed snippet
                       </summary>
                       <div className="space-y-2 border-t border-border p-3">
-                        <pre className="max-h-40 overflow-auto rounded-md bg-background p-2 text-xs">{snippet}</pre>
+                        <pre className="max-h-40 max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-2 text-xs">{snippet}</pre>
                         <Button size="sm" variant="secondary" className="gap-1.5" onClick={() => void copyText('Embed snippet', snippet)}>
                           <Copy className="size-3.5" />
                           Copy snippet
