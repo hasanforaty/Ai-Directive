@@ -1614,7 +1614,7 @@ export function SettingsPage({ onSaved }: Props) {
                         <div className="mb-2 font-medium">One-time token</div>
                         <div className="flex gap-2">
                           <Input value={oneTimeToken} readOnly className="h-8 font-mono text-xs" />
-                          <Button size="sm" variant="secondary" onClick={() => void copyText(oneTimeToken, 'Gateway token')}>Copy</Button>
+                          <Button size="sm" variant="secondary" onClick={() => void copyText('Gateway token', oneTimeToken)}>Copy</Button>
                         </div>
                       </div>
                     )}
