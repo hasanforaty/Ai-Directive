@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build            # -> /app/frontend/dist
 
 # --- stage 2: python backend + bundled frontend ----------------------------
-FROM python:3.12-slim AS app
+FROM python:3.14-slim AS app
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app/backend
