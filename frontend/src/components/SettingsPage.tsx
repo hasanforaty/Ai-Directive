@@ -99,6 +99,7 @@ const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-
 type SettingsSection = 'models' | 'gateway' | 'embeds' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
 type GatewayRouteType = 'chat' | 'council' | 'group' | 'workflow'
 type GatewayVerifierMode = 'off' | 'auto' | 'strict'
+const GATEWAY_ALIAS_RE = /^[A-Za-z0-9_.:-]{2,128}$/
 
 function splitCsvLines(value: string) {
   return value
@@ -119,6 +120,24 @@ function routeSummary(routeType: GatewayRouteType) {
   if (routeType === 'council') return 'Expose a council route; members answer and the judge response is returned.'
   if (routeType === 'group') return 'Expose a group route; participant replies are joined unless one participant is selected as final.'
   return 'Expose a workflow; the latest user prompt becomes the configured workflow input.'
+}
+
+function gatewayAliasError(alias: string) {
+  const trimmed = alias.trim()
+  if (!trimmed) return ''
+  if (!GATEWAY_ALIAS_RE.test(trimmed)) return 'Alias must be 2-128 chars and use only letters, numbers, _, ., :, or -. Use a public name, not the provider model id.'
+  return ''
+}
+
+function gatewayAliasFromModelId(modelId: string) {
+  const cleaned = modelId
+    .trim()
+    .replace(/^custom\//, '')
+    .replace(/[^A-Za-z0-9_.:-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 128)
+  if (cleaned.length >= 2) return cleaned
+  return cleaned ? `model-${cleaned}` : 'model-route'
 }
 
 function gatewayVerifierMode(config: Record<string, unknown> | null | undefined): GatewayVerifierMode {
@@ -665,8 +684,10 @@ export function SettingsPage({ onSaved }: Props) {
     const routeBuild = buildGatewayRouteConfig()
     const route_config = 'config' in routeBuild ? routeBuild.config : null
     const limits = buildGatewayLimits()
-    if (!route_config || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim()) {
+    const aliasError = gatewayAliasError(gatewayDraft.model_alias)
+    if (!route_config || !gatewayDraft.name.trim() || !gatewayDraft.model_alias.trim() || aliasError) {
       if ('error' in routeBuild) toast.error(routeBuild.error)
+      else if (aliasError) toast.error(aliasError)
       return
     }
     setSavingGateway('create')
@@ -1141,7 +1162,9 @@ export function SettingsPage({ onSaved }: Props) {
   const gatewayRoutePreview = 'config' in gatewayRouteBuild ? gatewayRouteBuild.config : {}
   const gatewayRouteError = 'error' in gatewayRouteBuild ? gatewayRouteBuild.error : ''
   const gatewayLimitPreview = buildGatewayLimits()
-  const gatewayCanCreate = !gatewayRouteError && gatewayDraft.name.trim() && gatewayDraft.model_alias.trim()
+  const gatewayAliasValidation = gatewayAliasError(gatewayDraft.model_alias)
+  const gatewayAliasSuggestion = gatewayRouteForm.model_id ? gatewayAliasFromModelId(gatewayRouteForm.model_id) : ''
+  const gatewayCanCreate = !gatewayRouteError && !gatewayAliasValidation && gatewayDraft.name.trim() && gatewayDraft.model_alias.trim()
   const embedCanCreate = Boolean(embedDraft.name.trim() && Number(embedDraft.connection_id))
   const sections: { id: SettingsSection; label: string; hint: string; icon: typeof Server; count?: number | string }[] = [
     { id: 'models', label: 'Models & keys', hint: `${activeProviderCount}/${providerEntries.length} cloud keys`, icon: KeyRound },
@@ -1418,6 +1441,19 @@ export function SettingsPage({ onSaved }: Props) {
                 <div className="space-y-1.5">
                   <Label>Alias</Label>
                   <Input value={gatewayDraft.model_alias} onChange={(e) => setGatewayDraft((d) => ({ ...d, model_alias: e.target.value }))} placeholder="project-docs" />
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>Public model name clients send. Slashes are not allowed.</span>
+                    {gatewayAliasSuggestion && gatewayDraft.model_alias.trim() !== gatewayAliasSuggestion && (
+                      <button
+                        type="button"
+                        className="font-medium text-primary hover:underline"
+                        onClick={() => setGatewayDraft((d) => ({ ...d, model_alias: gatewayAliasSuggestion }))}
+                      >
+                        Use {gatewayAliasSuggestion}
+                      </button>
+                    )}
+                  </div>
+                  {gatewayAliasValidation && <div className="text-xs text-amber-300">{gatewayAliasValidation}</div>}
                 </div>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -1457,7 +1493,12 @@ export function SettingsPage({ onSaved }: Props) {
                     <Label>Model</Label>
                     <ModelSelector
                       value={gatewayRouteForm.model_id}
-                      onChange={(model_id) => setGatewayRouteForm((form) => ({ ...form, model_id }))}
+                      onChange={(model_id) => {
+                        setGatewayRouteForm((form) => ({ ...form, model_id }))
+                        setGatewayDraft((draft) => draft.model_alias.trim()
+                          ? draft
+                          : { ...draft, model_alias: gatewayAliasFromModelId(model_id) })
+                      }}
                       models={gatewayModels}
                       placeholder="Choose a model"
                       className="w-full"
