@@ -97,12 +97,14 @@ cd frontend && npm run dev
 Multiple sessions (human or AI) may work at once. To avoid collisions, stay in
 your lane and isolate your checkout:
 
-- For every independent feature or phase that can be built/tested/used
-  independently, create a separate git worktree and branch before editing code.
-  Implement and verify inside that worktree, then merge back to `main` only
-  after it is green. Resolve conflicts during the merge, not by editing over
-  another AI's active work in the main checkout. Tiny docs-only fixes may be done
-  directly when they do not overlap another session.
+- For every independent feature, phase, bug fix, UI tweak, docs update, or
+  hardening task that can be built/tested/used independently, create a separate
+  git worktree and branch before editing code. Do not group unrelated fixes into
+  one "stabilization" branch: if a change can be reverted, postponed, or
+  rejected without breaking the others, it gets its own worktree. Implement and
+  verify inside that worktree, then merge back to `main` only after it is green.
+  Resolve conflicts during the merge, not by editing over another AI's active
+  work in the main checkout.
 - **Backend/feature lane** owns `backend/**`. It is the **sole editor of the
   API contract** — `frontend/src/api.ts` and `frontend/src/types.ts` — when a
   feature needs it.
