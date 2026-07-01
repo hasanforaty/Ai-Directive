@@ -479,7 +479,9 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 ## grounding.py — grounded chat (retrieve-then-answer)
 `gather(query, use_web, use_docs, doc_tags?, fetch_urls?) -> (context_block,
 sources)` runs `rag.retrieve`, `web.search`, and/or SSRF-safe `web.fetch` on the
-question, folds the hits into a context block the model is told to cite inline by
+question, folds the hits into a context block the model is told to answer from
+only the retrieved context, say it lacks access when the specific answer is not
+present, avoid inferring unstated policies from adjacent facts, cite inline by
 `[n]` without appending a separate References section, and returns the `sources`
 for the UI. `doc_tags` limits document grounding to the selected Knowledge tags;
 `fetch_urls` adds exact public URLs as fetched web sources without needing a

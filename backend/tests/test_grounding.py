@@ -13,6 +13,8 @@ def test_docs_only_builds_block_and_sources(monkeypatch):
     assert [s["kind"] for s in sources] == ["doc", "doc"]
     assert sources[0]["n"] == 1 and sources[1]["n"] == 2
     assert "do not append a standalone References" in block
+    assert "does not contain enough information" in block
+    assert "Do not infer unstated policies" in block
 
 
 def test_docs_grounding_passes_tag_scope(monkeypatch):

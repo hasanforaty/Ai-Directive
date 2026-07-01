@@ -93,7 +93,10 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
     if not blocks:
         return "", sources
     context = (
-        "Use the retrieved context below to answer the question. Cite source-backed "
+        "Use only the retrieved context below to answer the question. If the "
+        "retrieved context does not contain enough information to answer the "
+        "specific question, say you do not have access to that information. Do not "
+        "infer unstated policies from adjacent or related facts. Cite source-backed "
         "claims inline with their [n] number when useful, but do not append a "
         "standalone References or Bibliography section because the UI shows source "
         "chips separately. If the user asks for an exact title, name, URL, or other "
