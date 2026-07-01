@@ -1,0 +1,140 @@
+"""Embedded website chat routes."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app import db, embeds, gateway, main
+
+
+class _UsageEv:
+    type, source, text = "status", "ollama/qwen", ""
+    data = {"phase": "provider_usage", "usage": {"input_tokens": 5, "output_tokens": 4, "total_tokens": 9}}
+
+
+class _TokenEv:
+    type, source, text, data = "token", "ollama/qwen", "hotel answer", {}
+
+
+class _DoneEv:
+    type, source, text, data = "done", "ollama/qwen", "", {}
+
+
+def _fresh_db(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "embed-chat.db")
+    db.init_db()
+
+
+def _gateway_connection():
+    return gateway.create_connection(
+        name="Hotel support route",
+        api_style="openai",
+        model_alias="hotel-support",
+        route_type="chat",
+        route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]},
+    )["connection"]
+
+
+def test_embed_chat_create_returns_key_once_and_safe_rows(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = _gateway_connection()
+
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["http://localhost:5173/path", "https://example.com/"],
+        widget_config={"title": "Hotel concierge"},
+        limits={"max_messages": 8},
+    )
+
+    assert created["key"].startswith(embeds.TOKEN_PREFIX)
+    chat = created["chat"]
+    assert chat["connection_id"] == connection["id"]
+    assert chat["allowed_origins"] == ["http://localhost:5173", "https://example.com"]
+    assert chat["public_key_configured"] is True
+    assert "public_key_hash" not in chat
+
+    listed = db.list_embed_chats()
+    assert len(listed) == 1
+    assert listed[0]["connection_name"] == "Hotel support route"
+    assert "public_key_hash" not in listed[0]
+    assert embeds.authenticate_key(created["key"])["id"] == chat["id"]
+
+
+def test_embed_chat_public_endpoint_rejects_bad_key_and_origin(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = _gateway_connection()
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["https://allowed.example"],
+    )
+
+    with TestClient(main.app) as client:
+        wrong_key = client.post("/api/embed/chat", json={"key": "embed_wrong", "messages": [{"role": "user", "content": "Hi"}]})
+        wrong_origin = client.post(
+            "/api/embed/chat",
+            json={
+                "key": created["key"],
+                "parent_origin": "https://blocked.example",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+
+    assert wrong_key.status_code == 401
+    assert wrong_origin.status_code == 403
+
+
+def test_embed_chat_public_endpoint_runs_bound_gateway_route(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = _gateway_connection()
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["http://localhost:5173"],
+        limits={"max_messages": 4},
+    )
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            captured["model_id"] = req.model_id
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/api/embed/chat",
+            json={
+                "key": created["key"],
+                "parent_origin": "http://localhost:5173",
+                "messages": [{"role": "user", "content": "What time is checkout?"}],
+            },
+        )
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["response"] == "hotel answer"
+    assert payload["usage"] == {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9}
+    assert payload["event"]["status"] == "ok"
+    assert payload["event"]["usage"]["embed_chat_id"] == created["chat"]["id"]
+    assert captured["model_id"] == "ollama/qwen"
+    assert captured["messages"][0]["role"] == "user"
+
+
+def test_embed_widget_assets_are_served(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+
+    with TestClient(main.app) as client:
+        script = client.get("/embed/widget.js")
+        frame = client.get("/embed/frame?key=embed_demo&title=Demo")
+
+    assert script.status_code == 200
+    assert "data-aidir-key" in script.text
+    assert frame.status_code == 200
+    assert "Demo" in frame.text

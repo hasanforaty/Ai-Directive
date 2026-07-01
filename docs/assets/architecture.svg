@@ -91,7 +91,7 @@
     <text x="22" y="38" class="label">External access</text>
     <text x="22" y="68" class="small">OpenAI/Anthropic APIs</text>
     <text x="22" y="94" class="small">Claude Code clients</text>
-    <text x="22" y="120" class="small">Planned embed chat</text>
+    <text x="22" y="120" class="small">Embed chat widget</text>
   </g>
 
   <path d="M316 214 H370" class="arrow"/>

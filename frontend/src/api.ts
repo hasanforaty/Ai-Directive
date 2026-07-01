@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, DevStatus, Diagnostics, EmbedChat, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -564,6 +564,39 @@ export const api = {
     return json<GatewayTestResult>(await fetch(`/api/gateway/connections/${id}/test`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }),
     }))
+  },
+
+  async embedChats(): Promise<EmbedChat[]> {
+    return (await json<{ chats: EmbedChat[] }>(await fetch('/api/embed/chats'))).chats
+  },
+
+  async createEmbedChat(body: {
+    name: string
+    connection_id: number
+    allowed_origins: string[]
+    widget_config: Record<string, unknown>
+    limits: Record<string, unknown>
+    enabled?: boolean
+  }): Promise<{ chat: EmbedChat; key: string }> {
+    return json<{ chat: EmbedChat; key: string }>(await fetch('/api/embed/chats', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+
+  async updateEmbedChat(id: number, body: Partial<EmbedChat>): Promise<EmbedChat> {
+    return json<EmbedChat>(await fetch(`/api/embed/chats/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }))
+  },
+
+  async rotateEmbedChatKey(id: number): Promise<{ chat: EmbedChat; key: string }> {
+    return json<{ chat: EmbedChat; key: string }>(
+      await fetch(`/api/embed/chats/${id}/rotate-key`, { method: 'POST' }),
+    )
+  },
+
+  async deleteEmbedChat(id: number): Promise<void> {
+    await json<{ ok: boolean }>(await fetch(`/api/embed/chats/${id}`, { method: 'DELETE' }))
   },
 
   async remoteNodes(): Promise<RemoteNode[]> {

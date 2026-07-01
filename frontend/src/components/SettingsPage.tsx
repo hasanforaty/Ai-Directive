@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, FileJson, GitBranch, KeyRound, Loader2, Lock, MessageSquare, Plus, RefreshCw, ScrollText, Server, Trash2, UserRound, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../api'
-import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
+import type { AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSkillCatalogEntry, AgentSkillsResponse, EmbedChat, GatewayConnection, GatewayEvent, GatewayTestResult, McpCatalogEntry, McpServer, Model, NodeServingInfo, RagTag, RemoteNode, RemoteNodeEvent, Settings, ToolSpec, Workflow } from '../types'
 import { ModelMultiList, ModelSelector } from './ModelSelector'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -71,7 +71,7 @@ function formatShortTime(value: number | null | undefined) {
 const drawerClass = 'group rounded-lg border border-border bg-secondary/15 [&_summary::-webkit-details-marker]:hidden'
 const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium hover:bg-secondary/40'
 
-type SettingsSection = 'models' | 'gateway' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
+type SettingsSection = 'models' | 'gateway' | 'embeds' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
 type GatewayRouteType = 'chat' | 'council' | 'group' | 'workflow'
 
 function splitCsvLines(value: string) {
@@ -159,6 +159,19 @@ export function SettingsPage({ onSaved }: Props) {
   const [gatewayTests, setGatewayTests] = useState<Record<number, { prompt: string; result?: GatewayTestResult }>>({})
   const [gatewayLoading, setGatewayLoading] = useState(false)
   const [savingGateway, setSavingGateway] = useState<string | null>(null)
+  const [embedChats, setEmbedChats] = useState<EmbedChat[]>([])
+  const [embedKeys, setEmbedKeys] = useState<Record<number, string>>({})
+  const [embedDraft, setEmbedDraft] = useState({
+    name: '',
+    connection_id: '',
+    allowed_origins: 'http://localhost:5173',
+    title: '',
+    welcome: '',
+    max_messages: '20',
+    max_request_kb: '64',
+  })
+  const [embedLoading, setEmbedLoading] = useState(false)
+  const [savingEmbed, setSavingEmbed] = useState<string | null>(null)
   const [host, setHost] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const [providerProfileJson, setProviderProfileJson] = useState('')
@@ -246,6 +259,17 @@ export function SettingsPage({ onSaved }: Props) {
       toast.error('Could not load API gateway routes', { description: (e as Error).message })
     } finally {
       setGatewayLoading(false)
+    }
+  }
+
+  async function loadEmbeds() {
+    setEmbedLoading(true)
+    try {
+      setEmbedChats(await api.embedChats())
+    } catch (e) {
+      toast.error('Could not load embedded chats', { description: (e as Error).message })
+    } finally {
+      setEmbedLoading(false)
     }
   }
 
@@ -406,6 +430,7 @@ export function SettingsPage({ onSaved }: Props) {
       void loadNodeServing()
       void loadRemoteNodes()
       void loadGateway()
+      void loadEmbeds()
       void loadRoles()
       void loadSkills()
     }, 0)
@@ -660,6 +685,103 @@ export function SettingsPage({ onSaved }: Props) {
     }
   }
 
+  function embedBaseUrl() {
+    if (window.location.port === '5173') return 'http://localhost:8000'
+    return window.location.origin
+  }
+
+  function htmlAttr(value: string) {
+    return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  }
+
+  function embedSnippet(chat: EmbedChat | null, key?: string) {
+    const publicKey = key || '<embed-key>'
+    const title = String(chat?.widget_config?.title || chat?.name || embedDraft.title || 'AI Assistant')
+    const welcome = String(chat?.widget_config?.welcome || embedDraft.welcome || '')
+    const welcomeAttr = welcome ? ` data-welcome="${htmlAttr(welcome)}"` : ''
+    return `<script src="${embedBaseUrl()}/embed/widget.js" data-aidir-key="${htmlAttr(publicKey)}" data-title="${htmlAttr(title)}"${welcomeAttr} async></script>`
+  }
+
+  function buildEmbedLimits() {
+    const limits: Record<string, unknown> = {}
+    setNumberField(limits, 'max_messages', embedDraft.max_messages)
+    setNumberField(limits, 'max_request_bytes', embedDraft.max_request_kb, 1024)
+    return limits
+  }
+
+  async function createEmbedChat() {
+    const connection_id = Number(embedDraft.connection_id)
+    if (!embedDraft.name.trim() || !connection_id) return
+    setSavingEmbed('create')
+    try {
+      const created = await api.createEmbedChat({
+        name: embedDraft.name.trim(),
+        connection_id,
+        allowed_origins: splitCsvLines(embedDraft.allowed_origins),
+        widget_config: {
+          title: embedDraft.title.trim() || embedDraft.name.trim(),
+          welcome: embedDraft.welcome.trim() || undefined,
+        },
+        limits: buildEmbedLimits(),
+        enabled: true,
+      })
+      setEmbedChats((rows) => [...rows, created.chat].sort((a, b) => a.name.localeCompare(b.name)))
+      setEmbedKeys((keys) => ({ ...keys, [created.chat.id]: created.key }))
+      setEmbedDraft((draft) => ({ ...draft, name: '', title: '', welcome: '' }))
+      toast.success('Embedded chat created', { description: 'Copy the embed key or snippet now; the key is shown only once.' })
+    } catch (e) {
+      toast.error('Could not create embedded chat', { description: (e as Error).message })
+    } finally {
+      setSavingEmbed(null)
+    }
+  }
+
+  async function toggleEmbedChat(chat: EmbedChat, enabled: boolean) {
+    setSavingEmbed(`toggle-${chat.id}`)
+    try {
+      const updated = await api.updateEmbedChat(chat.id, { enabled })
+      setEmbedChats((rows) => rows.map((row) => row.id === updated.id ? updated : row))
+      toast.success(`${chat.name} ${enabled ? 'enabled' : 'disabled'}`)
+    } catch (e) {
+      toast.error('Could not update embedded chat', { description: (e as Error).message })
+    } finally {
+      setSavingEmbed(null)
+    }
+  }
+
+  async function rotateEmbedKey(chat: EmbedChat) {
+    setSavingEmbed(`rotate-${chat.id}`)
+    try {
+      const rotated = await api.rotateEmbedChatKey(chat.id)
+      setEmbedChats((rows) => rows.map((row) => row.id === rotated.chat.id ? rotated.chat : row))
+      setEmbedKeys((keys) => ({ ...keys, [chat.id]: rotated.key }))
+      toast.success('Embed key rotated', { description: 'Copy the new key or snippet now; it is shown only once.' })
+    } catch (e) {
+      toast.error('Could not rotate embed key', { description: (e as Error).message })
+    } finally {
+      setSavingEmbed(null)
+    }
+  }
+
+  async function deleteEmbedChat(chat: EmbedChat) {
+    if (!confirm(`Delete embedded chat ${chat.name}?`)) return
+    setSavingEmbed(`delete-${chat.id}`)
+    try {
+      await api.deleteEmbedChat(chat.id)
+      setEmbedChats((rows) => rows.filter((row) => row.id !== chat.id))
+      setEmbedKeys((keys) => {
+        const next = { ...keys }
+        delete next[chat.id]
+        return next
+      })
+      toast.success('Embedded chat deleted')
+    } catch (e) {
+      toast.error('Could not delete embedded chat', { description: (e as Error).message })
+    } finally {
+      setSavingEmbed(null)
+    }
+  }
+
   async function refreshMcp() {
     setRefreshingMcp(true)
     try {
@@ -868,9 +990,11 @@ export function SettingsPage({ onSaved }: Props) {
   const gatewayRouteError = 'error' in gatewayRouteBuild ? gatewayRouteBuild.error : ''
   const gatewayLimitPreview = buildGatewayLimits()
   const gatewayCanCreate = !gatewayRouteError && gatewayDraft.name.trim() && gatewayDraft.model_alias.trim()
+  const embedCanCreate = Boolean(embedDraft.name.trim() && Number(embedDraft.connection_id))
   const sections: { id: SettingsSection; label: string; hint: string; icon: typeof Server; count?: number | string }[] = [
     { id: 'models', label: 'Models & keys', hint: `${activeProviderCount}/${providerEntries.length} cloud keys`, icon: KeyRound },
     { id: 'gateway', label: 'API gateway', hint: 'External app routes', icon: Lock, count: gatewayConnections.length },
+    { id: 'embeds', label: 'Embed chats', hint: 'Website widgets', icon: MessageSquare, count: embedChats.length },
     { id: 'remote', label: 'Remote nodes', hint: 'LAN/server model routes', icon: Server, count: remoteNodes.length },
     { id: 'imports', label: 'GitHub import', hint: 'Review roles and skills', icon: GitBranch },
     { id: 'roles', label: 'Agent roles', hint: 'Delegation personas', icon: UserRound, count: roles?.roles.length ?? 0 },
@@ -1576,6 +1700,191 @@ export function SettingsPage({ onSaved }: Props) {
                 ))}
               </div>
             </details>
+          </div>
+        </div>
+      </section>
+
+      <section className={cn('rounded-xl border border-border bg-card p-4', activeSection !== 'embeds' && 'hidden')}>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="size-4 text-primary" />
+            <h2 className="text-base font-semibold">Embedded website chats</h2>
+            <Badge variant="outline" className="border-border bg-secondary text-muted-foreground">
+              {embedChats.length} configured
+            </Badge>
+          </div>
+          <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => void loadEmbeds()} disabled={embedLoading}>
+            {embedLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+            Refresh
+          </Button>
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <div className="rounded-lg border border-border bg-secondary/15 p-4">
+            <div className="mb-3">
+              <div className="text-sm font-medium">Create website widget</div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                Bind the public widget key to one existing API gateway route. The website cannot choose a different model or route.
+              </div>
+            </div>
+            <div className="grid gap-3">
+              <div className="space-y-1.5">
+                <Label>Name</Label>
+                <Input value={embedDraft.name} onChange={(e) => setEmbedDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Hotel website concierge" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Route</Label>
+                <select
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={embedDraft.connection_id}
+                  onChange={(e) => setEmbedDraft((d) => ({ ...d, connection_id: e.target.value }))}
+                >
+                  <option value="">Choose a gateway route</option>
+                  {gatewayConnections.map((connection) => (
+                    <option key={connection.id} value={connection.id}>
+                      {connection.name} · {connection.model_alias} · {connection.route_type}
+                    </option>
+                  ))}
+                </select>
+                {gatewayConnections.length === 0 && (
+                  <p className="text-xs text-amber-300">Create an API gateway route first, then bind the widget to it.</p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label>Allowed website origins</Label>
+                <Textarea
+                  rows={3}
+                  value={embedDraft.allowed_origins}
+                  onChange={(e) => setEmbedDraft((d) => ({ ...d, allowed_origins: e.target.value }))}
+                  placeholder="https://customer.example.com&#10;http://localhost:5173"
+                />
+                <p className="text-xs text-muted-foreground">
+                  One origin per line or comma. Empty allows all origins and is only useful for local experiments.
+                </p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Widget title</Label>
+                  <Input value={embedDraft.title} onChange={(e) => setEmbedDraft((d) => ({ ...d, title: e.target.value }))} placeholder="AI Assistant" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Welcome text</Label>
+                  <Input value={embedDraft.welcome} onChange={(e) => setEmbedDraft((d) => ({ ...d, welcome: e.target.value }))} placeholder="Hi. How can I help?" />
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Max messages</Label>
+                  <Input type="number" min="1" value={embedDraft.max_messages} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_messages: e.target.value }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Max request size (KB)</Label>
+                  <Input type="number" min="1" value={embedDraft.max_request_kb} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_request_kb: e.target.value }))} />
+                </div>
+              </div>
+              <details className={drawerClass}>
+                <summary className={drawerSummaryClass}>
+                  <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                  Snippet preview
+                </summary>
+                <div className="border-t border-border p-3">
+                  <pre className="overflow-auto rounded-md bg-background p-2 text-xs">{embedSnippet(null)}</pre>
+                </div>
+              </details>
+              <Button onClick={() => void createEmbedChat()} disabled={savingEmbed === 'create' || !embedCanCreate} className="gap-1.5">
+                {savingEmbed === 'create' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Create widget
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {embedChats.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                No embedded chats yet.
+              </div>
+            ) : embedChats.map((chat) => {
+              const oneTimeKey = embedKeys[chat.id]
+              const snippet = embedSnippet(chat, oneTimeKey)
+              return (
+                <div key={chat.id} className="rounded-lg border border-border bg-secondary/15 p-3">
+                  <div className="mb-3 flex flex-wrap items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-medium">{chat.name}</h3>
+                        <Badge variant="outline" className={chat.enabled ? 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300' : 'border-border bg-secondary text-muted-foreground'}>
+                          {chat.enabled ? 'enabled' : 'disabled'}
+                        </Badge>
+                      </div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        Route {chat.connection_name || chat.connection_id} · {chat.model_alias || 'missing alias'} · key {chat.public_key_prefix || 'not set'}
+                      </div>
+                    </div>
+                    <Switch
+                      checked={chat.enabled}
+                      disabled={savingEmbed === `toggle-${chat.id}`}
+                      onCheckedChange={(checked) => void toggleEmbedChat(chat, checked)}
+                    />
+                  </div>
+
+                  {oneTimeKey && (
+                    <div className="mb-3 rounded-md border border-amber-900/60 bg-amber-500/10 p-2 text-xs text-amber-100">
+                      <div className="mb-2 font-medium">One-time embed key</div>
+                      <div className="flex gap-2">
+                        <Input value={oneTimeKey} readOnly className="h-8 font-mono text-xs" />
+                        <Button size="sm" variant="secondary" onClick={() => void copyText('Embed key', oneTimeKey)}>Copy</Button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(chat.allowed_origins.length ? chat.allowed_origins : ['all origins']).map((origin) => (
+                        <Badge key={origin} variant="secondary" className="font-mono text-[11px]">{origin}</Badge>
+                      ))}
+                    </div>
+                    <details className={drawerClass}>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Embed snippet
+                      </summary>
+                      <div className="space-y-2 border-t border-border p-3">
+                        <pre className="max-h-40 overflow-auto rounded-md bg-background p-2 text-xs">{snippet}</pre>
+                        <Button size="sm" variant="secondary" className="gap-1.5" onClick={() => void copyText('Embed snippet', snippet)}>
+                          <Copy className="size-3.5" />
+                          Copy snippet
+                        </Button>
+                      </div>
+                    </details>
+                    <details className={drawerClass}>
+                      <summary className={drawerSummaryClass}>
+                        <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+                        Widget config and limits
+                      </summary>
+                      <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2">
+                        <div>
+                          <div className="mb-1 text-xs font-medium text-muted-foreground">widget_config</div>
+                          <pre className="max-h-44 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(chat.widget_config, null, 2)}</pre>
+                        </div>
+                        <div>
+                          <div className="mb-1 text-xs font-medium text-muted-foreground">limits</div>
+                          <pre className="max-h-44 overflow-auto rounded-md bg-background p-2 text-xs">{JSON.stringify(chat.limits, null, 2)}</pre>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
+                    <Button size="sm" variant="secondary" disabled={savingEmbed === `rotate-${chat.id}`} onClick={() => void rotateEmbedKey(chat)}>
+                      Rotate key
+                    </Button>
+                    <Button size="sm" variant="destructive" disabled={savingEmbed === `delete-${chat.id}`} onClick={() => void deleteEmbedChat(chat)}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </div>
       </section>

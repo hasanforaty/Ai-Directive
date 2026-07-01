@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-06-30
+last-verified: 2026-07-01
 -->
 
 # Data model
@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`4`; `init_db()` upgrades older DBs to that version and both startup and normal
+`5`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -107,6 +107,21 @@ Safe audit rows for future provider-compatible gateway calls. Columns:
 `status`, redacted/truncated `error`, optional `latency_ms`, `usage` JSON, and
 `created_at`. Prompt bodies, response text, plaintext tokens, and token hashes
 must not be stored here.
+
+### embed_chats
+Public website widget definitions bound to exactly one Connection Control route.
+Columns: `id`, display `name`, `public_key_hash` (PBKDF2-SHA256; plaintext
+`embed_...` keys are never stored), `public_key_prefix`, `enabled`,
+`connection_id` (`api_connections.id`, cascade delete), `allowed_origins` JSON
+array, `widget_config` JSON (title/welcome/visual metadata), `limits` JSON
+(`max_messages`, `max_request_bytes`, `max_prompt_chars`), `key_rotated_at`,
+`created_at`, and `updated_at`.
+
+Normal list/get helpers strip `public_key_hash` and expose
+`public_key_configured` plus the prefix. Internal embed authentication uses a
+separate auth-row helper and returns only a matched safe row. Public widget calls
+record usage/errors through the bound `api_connection_events` route row, adding
+safe metadata such as `embed_chat_id` and origin to the usage JSON.
 
 ### remote_nodes
 Controller-side trusted AI Directive node definitions. Columns: `id`, unique

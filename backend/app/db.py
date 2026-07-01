@@ -8,6 +8,7 @@ Tables:
   provider_profiles(provider, label, profile_json, created_at, updated_at)
   api_connections(name, token_hash, model_alias, route_type, route_config, ...)
   api_connection_events(connection_id, model_alias, route_type, status, ...)
+  embed_chats(name, public_key_hash, connection_id, allowed_origins, ...)
   remote_nodes(slug, base_url, token_ciphertext, ...) -- trusted AI Directive nodes
   mcp_tool_calls(server, tool, mutates, status, input_summary, output_summary, ...)
   memory_notes(...)          -- derived index over file-backed Second Mind notes
@@ -27,7 +28,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -221,6 +222,20 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             usage          TEXT NOT NULL DEFAULT '{}',
             created_at     REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS embed_chats (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            name              TEXT NOT NULL,
+            public_key_hash   TEXT NOT NULL,
+            public_key_prefix TEXT NOT NULL,
+            enabled           INTEGER NOT NULL DEFAULT 1,
+            connection_id     INTEGER NOT NULL REFERENCES api_connections(id) ON DELETE CASCADE,
+            allowed_origins   TEXT NOT NULL DEFAULT '[]',
+            widget_config     TEXT NOT NULL DEFAULT '{}',
+            limits            TEXT NOT NULL DEFAULT '{}',
+            key_rotated_at    REAL NOT NULL,
+            created_at        REAL NOT NULL,
+            updated_at        REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS remote_nodes (
             id               INTEGER PRIMARY KEY AUTOINCREMENT,
             slug             TEXT NOT NULL UNIQUE,
@@ -384,6 +399,8 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
         CREATE INDEX IF NOT EXISTS idx_api_connections_enabled ON api_connections(enabled);
         CREATE INDEX IF NOT EXISTS idx_api_connection_events_created_at ON api_connection_events(created_at);
         CREATE INDEX IF NOT EXISTS idx_api_connection_events_connection_id ON api_connection_events(connection_id);
+        CREATE INDEX IF NOT EXISTS idx_embed_chats_connection_id ON embed_chats(connection_id);
+        CREATE INDEX IF NOT EXISTS idx_embed_chats_enabled ON embed_chats(enabled);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_created_at ON mcp_tool_calls(created_at);
         CREATE INDEX IF NOT EXISTS idx_mcp_tool_calls_server_tool ON mcp_tool_calls(server, tool);
         CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id);
@@ -916,6 +933,133 @@ def list_api_connection_events(limit: int = 50,
         d["usage"] = _json_or_empty_object(d.get("usage"))
         out.append(d)
     return out
+
+
+# --- Embedded website chats -------------------------------------------------
+
+def _json_or_empty_list(raw: str | None) -> list:
+    try:
+        value = json.loads(raw or "[]")
+    except Exception:
+        return []
+    return value if isinstance(value, list) else []
+
+
+def _row_to_embed_chat(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d.pop("public_key_hash", None)
+    d["enabled"] = bool(d.get("enabled"))
+    d["public_key_configured"] = bool(d.get("public_key_prefix"))
+    d["allowed_origins"] = _json_or_empty_list(d.get("allowed_origins"))
+    d["widget_config"] = _json_or_empty_object(d.get("widget_config"))
+    d["limits"] = _json_or_empty_object(d.get("limits"))
+    return d
+
+
+def create_embed_chat(*, name: str, public_key_hash: str, public_key_prefix: str,
+                      connection_id: int, allowed_origins: list[str] | None = None,
+                      widget_config: dict | None = None, limits: dict | None = None,
+                      enabled: bool = True) -> dict:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO embed_chats(name, public_key_hash, public_key_prefix, enabled, connection_id, "
+            "allowed_origins, widget_config, limits, key_rotated_at, created_at, updated_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                name, public_key_hash, public_key_prefix, 1 if enabled else 0, connection_id,
+                json.dumps(allowed_origins or []), json.dumps(widget_config or {}),
+                json.dumps(limits or {}), now, now, now,
+            ),
+        )
+        row = cur.execute("SELECT * FROM embed_chats WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return _row_to_embed_chat(row)
+
+
+def list_embed_chats() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute(
+            """
+            SELECT e.*, c.name AS connection_name, c.model_alias, c.route_type
+            FROM embed_chats e
+            LEFT JOIN api_connections c ON c.id = e.connection_id
+            ORDER BY e.name COLLATE NOCASE
+            """
+        ).fetchall()
+    return [_row_to_embed_chat(r) for r in rows]
+
+
+def get_embed_chat(chat_id: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute(
+            """
+            SELECT e.*, c.name AS connection_name, c.model_alias, c.route_type
+            FROM embed_chats e
+            LEFT JOIN api_connections c ON c.id = e.connection_id
+            WHERE e.id = ?
+            """,
+            (chat_id,),
+        ).fetchone()
+    return _row_to_embed_chat(row) if row else None
+
+
+def list_embed_chat_auth_rows() -> list[dict]:
+    """Internal auth helper rows. Public API responses must not use this."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT * FROM embed_chats ORDER BY id"
+        ).fetchall()
+    out = []
+    for row in rows:
+        d = dict(row)
+        d["enabled"] = bool(d.get("enabled"))
+        d["allowed_origins"] = _json_or_empty_list(d.get("allowed_origins"))
+        d["widget_config"] = _json_or_empty_object(d.get("widget_config"))
+        d["limits"] = _json_or_empty_object(d.get("limits"))
+        out.append(d)
+    return out
+
+
+def update_embed_chat(chat_id: int, **updates) -> dict | None:
+    allowed = {"name", "enabled", "connection_id", "allowed_origins", "widget_config", "limits"}
+    fields: list[str] = []
+    values: list[object] = []
+    for key, value in updates.items():
+        if key not in allowed or value is None:
+            continue
+        fields.append(f"{key} = ?")
+        if key == "enabled":
+            values.append(1 if value else 0)
+        elif key in {"allowed_origins"}:
+            values.append(json.dumps(value or []))
+        elif key in {"widget_config", "limits"}:
+            values.append(json.dumps(value or {}))
+        else:
+            values.append(value)
+    if fields:
+        fields.append("updated_at = ?")
+        values.extend([time.time(), chat_id])
+        with _cursor() as cur:
+            cur.execute(f"UPDATE embed_chats SET {', '.join(fields)} WHERE id = ?", values)
+    return get_embed_chat(chat_id)
+
+
+def rotate_embed_chat_key(chat_id: int, *, public_key_hash: str,
+                          public_key_prefix: str) -> dict | None:
+    now = time.time()
+    with _cursor() as cur:
+        cur.execute(
+            "UPDATE embed_chats SET public_key_hash = ?, public_key_prefix = ?, "
+            "key_rotated_at = ?, updated_at = ? WHERE id = ?",
+            (public_key_hash, public_key_prefix, now, now, chat_id),
+        )
+    return get_embed_chat(chat_id)
+
+
+def delete_embed_chat(chat_id: int) -> bool:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM embed_chats WHERE id = ?", (chat_id,))
+        return cur.rowcount > 0
 
 
 # --- remote AI Directive nodes ---------------------------------------------

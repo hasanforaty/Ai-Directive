@@ -15,6 +15,7 @@ Endpoints:
 """
 
 import asyncio
+import html
 import ipaddress
 import json
 import mimetypes
@@ -34,11 +35,11 @@ import httpx
 import psutil
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -480,6 +481,39 @@ class GatewayConnectionPatch(BaseModel):
 
 class GatewayTestBody(BaseModel):
     prompt: str
+
+
+class EmbedChatBody(BaseModel):
+    name: str
+    connection_id: int
+    allowed_origins: list[str] = []
+    widget_config: dict = {}
+    limits: dict = {}
+    enabled: bool = True
+
+
+class EmbedChatPatch(BaseModel):
+    name: str | None = None
+    connection_id: int | None = None
+    allowed_origins: list[str] | None = None
+    widget_config: dict | None = None
+    limits: dict | None = None
+    enabled: bool | None = None
+
+
+class EmbedChatMessage(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    role: str
+    content: str
+
+
+class EmbedChatRequestBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    key: str
+    messages: list[EmbedChatMessage]
+    parent_origin: str | None = None
 
 
 class AgentRunBody(BaseModel):
@@ -942,6 +976,79 @@ def _gateway_safe_update_payload(body: GatewayConnectionPatch) -> dict:
     if "limits" in updates and not isinstance(updates["limits"], dict):
         raise ValueError("limits must be an object")
     return updates
+
+
+def _embed_safe_payload(body: EmbedChatBody | EmbedChatPatch) -> dict:
+    updates = body.model_dump(exclude_unset=True)
+    if "name" in updates:
+        updates["name"] = str(updates["name"] or "").strip() or "Embedded chat"
+    if "connection_id" in updates and not db.get_api_connection(int(updates["connection_id"])):
+        raise ValueError("gateway connection not found")
+    if "allowed_origins" in updates:
+        updates["allowed_origins"] = embeds.validate_origins(updates["allowed_origins"] or [])
+    if "widget_config" in updates and not isinstance(updates["widget_config"], dict):
+        raise ValueError("widget_config must be an object")
+    if "limits" in updates and not isinstance(updates["limits"], dict):
+        raise ValueError("limits must be an object")
+    return updates
+
+
+def _embed_request_origin(request: Request, body: EmbedChatRequestBody) -> str | None:
+    supplied = (body.parent_origin or request.headers.get("origin") or "").strip().rstrip("/")
+    if supplied:
+        parsed = urlparse(supplied)
+        if parsed.scheme in {"http", "https"} and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}"
+    referer = request.headers.get("referer") or ""
+    parsed = urlparse(referer)
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return None
+
+
+def _enforce_embed_origin(chat: dict, origin: str | None) -> None:
+    allowed = [str(item).rstrip("/") for item in chat.get("allowed_origins") or []]
+    if not allowed:
+        return
+    if origin not in allowed:
+        raise PermissionError("embedded chat origin is not allowed")
+
+
+def _embed_limit_int(chat: dict, key: str, default: int) -> int:
+    value = (chat.get("limits") or {}).get(key)
+    if value in (None, ""):
+        return default
+    try:
+        parsed = int(value)
+    except Exception as exc:
+        raise ValueError(f"embed limit {key} must be an integer") from exc
+    return max(1, parsed)
+
+
+def _embed_messages(body: EmbedChatRequestBody) -> list[OpenAIChatMessage]:
+    out: list[OpenAIChatMessage] = []
+    for message in body.messages:
+        role = str(message.role or "").strip()
+        if role not in {"user", "assistant", "system"}:
+            raise ValueError("messages role must be 'system', 'user', or 'assistant'")
+        content = str(message.content or "").strip()
+        if content:
+            out.append(OpenAIChatMessage(role=role, content=content))
+    if not any(m.role == "user" for m in out):
+        raise ValueError("at least one user message is required")
+    return out
+
+
+def _enforce_embed_limits(chat: dict, body: EmbedChatRequestBody, messages: list[OpenAIChatMessage]) -> None:
+    max_messages = _embed_limit_int(chat, "max_messages", 20)
+    if len(messages) > max_messages:
+        raise ValueError("embedded chat limit exceeded: too many messages")
+    max_request_bytes = _embed_limit_int(chat, "max_request_bytes", 64 * 1024)
+    if len(body.model_dump_json().encode("utf-8")) > max_request_bytes:
+        raise ValueError("embedded chat limit exceeded: request body is too large")
+    max_prompt_chars = _embed_limit_int(chat, "max_prompt_chars", 20_000)
+    if sum(len(str(m.content or "")) for m in messages) > max_prompt_chars:
+        raise ValueError("embedded chat limit exceeded: prompt is too large")
 
 
 def _openai_text(content) -> str:
@@ -1673,6 +1780,251 @@ async def test_gateway_connection(connection_id: int, body: GatewayTestBody) -> 
         usage={**usage_obj, "sources": _gateway_route_sources_summary(sources)} if sources else usage_obj,
     )
     return {"response": text, "usage": usage_obj, "sources": _gateway_route_sources_summary(sources), "event": event}
+
+
+@app.get("/api/embed/chats")
+async def embed_chats() -> dict:
+    return {"chats": db.list_embed_chats()}
+
+
+@app.post("/api/embed/chats")
+async def create_embed_chat(body: EmbedChatBody) -> dict:
+    try:
+        payload = _embed_safe_payload(body)
+        return embeds.create_chat(**payload)
+    except (ValueError, embeds.EmbedConfigError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.put("/api/embed/chats/{chat_id}")
+async def update_embed_chat(chat_id: int, body: EmbedChatPatch) -> dict:
+    try:
+        updates = _embed_safe_payload(body)
+    except (ValueError, embeds.EmbedConfigError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    updated = db.update_embed_chat(chat_id, **updates)
+    if updated is None:
+        raise HTTPException(404, "embedded chat not found")
+    return updated
+
+
+@app.post("/api/embed/chats/{chat_id}/rotate-key")
+async def rotate_embed_chat_key(chat_id: int) -> dict:
+    try:
+        return embeds.rotate_chat_key(chat_id)
+    except embeds.EmbedConfigError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/api/embed/chats/{chat_id}")
+async def delete_embed_chat(chat_id: int) -> dict:
+    if not db.delete_embed_chat(chat_id):
+        raise HTTPException(404, "embedded chat not found")
+    return {"ok": True}
+
+
+@app.post("/api/embed/chat")
+async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
+    chat = embeds.authenticate_key(body.key)
+    if chat is None:
+        raise HTTPException(401, "invalid embedded chat key")
+    origin = _embed_request_origin(request, body)
+    try:
+        _enforce_embed_origin(chat, origin)
+        messages = _embed_messages(body)
+        _enforce_embed_limits(chat, body, messages)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    connection = db.get_api_connection(int(chat["connection_id"]))
+    if connection is None or not connection.get("enabled"):
+        raise HTTPException(404, "embedded chat route is not available")
+
+    started_at = time.perf_counter()
+    request_body = OpenAIChatCompletionBody(model=connection["model_alias"], messages=messages)
+    try:
+        text, usage_obj, sources = await _run_gateway_connection_route(connection, request_body)
+    except ValueError as exc:
+        event = gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={"embed_chat_id": chat.get("id")},
+        )
+        raise HTTPException(400, {"message": str(exc), "event": event}) from exc
+    except Exception as exc:
+        event = gateway.record_event(
+            connection,
+            status="error",
+            error=str(exc),
+            latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+            usage={"embed_chat_id": chat.get("id")},
+        )
+        raise HTTPException(502, {"message": str(exc), "event": event}) from exc
+
+    source_summary = _gateway_route_sources_summary(sources)
+    event = gateway.record_event(
+        connection,
+        status="ok",
+        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+        usage={**_gateway_event_usage(usage_obj, sources), "embed_chat_id": chat.get("id"), "origin": origin},
+    )
+    return {"response": text, "usage": usage_obj, "sources": source_summary, "event": event}
+
+
+@app.get("/embed/widget.js")
+async def embed_widget_js() -> Response:
+    script = r"""
+(function () {
+  var script = document.currentScript;
+  if (!script) return;
+  var key = script.getAttribute('data-aidir-key') || '';
+  if (!key) return;
+  var base = new URL(script.src).origin;
+  var title = script.getAttribute('data-title') || 'AI Assistant';
+  var welcome = script.getAttribute('data-welcome') || '';
+  var position = script.getAttribute('data-position') || 'right';
+  var button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Open AI chat');
+  button.textContent = script.getAttribute('data-button-label') || 'AI';
+  button.style.cssText = 'position:fixed;z-index:2147483646;bottom:22px;' + (position === 'left' ? 'left:22px;' : 'right:22px;') + 'width:54px;height:54px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:#6d5df6;color:white;font:700 15px system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 18px 45px rgba(0,0,0,.28);cursor:pointer;';
+  var frame = document.createElement('iframe');
+  frame.title = title;
+  frame.src = base + '/embed/frame?key=' + encodeURIComponent(key) + '&title=' + encodeURIComponent(title) + '&welcome=' + encodeURIComponent(welcome);
+  frame.style.cssText = 'position:fixed;z-index:2147483645;bottom:88px;' + (position === 'left' ? 'left:22px;' : 'right:22px;') + 'width:min(380px,calc(100vw - 28px));height:min(620px,calc(100vh - 116px));border:1px solid rgba(148,163,184,.24);border-radius:16px;box-shadow:0 22px 60px rgba(0,0,0,.35);background:#0b0f17;display:none;';
+  frame.setAttribute('allow', 'clipboard-write');
+  button.addEventListener('click', function () {
+    frame.style.display = frame.style.display === 'none' ? 'block' : 'none';
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') frame.style.display = 'none';
+  });
+  document.body.appendChild(frame);
+  document.body.appendChild(button);
+})();
+"""
+    return Response(script.strip() + "\n", media_type="application/javascript")
+
+
+@app.get("/embed/frame")
+async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str = "") -> HTMLResponse:
+    safe_title = html.escape(title[:80] or "AI Assistant")
+    safe_welcome = html.escape(welcome[:240] or "Hi. How can I help?")
+    key_json = json.dumps(key)
+    title_json = json.dumps(title[:80] or "AI Assistant")
+    page = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{safe_title}</title>
+  <style>
+    :root {{ color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
+    * {{ box-sizing: border-box; }}
+    body {{ margin: 0; background: #0b0f17; color: #e5e7eb; }}
+    .shell {{ display: grid; grid-template-rows: auto 1fr auto; height: 100vh; min-height: 0; }}
+    header {{ display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #202938; background: #111827; }}
+    .dot {{ width: 10px; height: 10px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.12); }}
+    h1 {{ margin: 0; font-size: 15px; line-height: 1.2; }}
+    .messages {{ overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }}
+    .bubble {{ max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #273244; padding: 10px 12px; border-radius: 14px; font-size: 14px; line-height: 1.45; }}
+    .user {{ align-self: flex-end; background: #2d3f5f; border-color: #334968; }}
+    .assistant {{ align-self: flex-start; background: #151c29; }}
+    .meta {{ margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }}
+    .chip {{ border: 1px solid #334155; border-radius: 999px; padding: 2px 7px; color: #aeb8c8; font-size: 11px; }}
+    .composer {{ display: flex; gap: 8px; padding: 12px; border-top: 1px solid #202938; background: #0f1520; }}
+    textarea {{ flex: 1; min-height: 44px; max-height: 120px; resize: vertical; border: 1px solid #263244; border-radius: 12px; padding: 10px; background: #080c13; color: #eef2ff; font: inherit; }}
+    button {{ width: 48px; border: 0; border-radius: 12px; background: #6d5df6; color: white; font-weight: 700; cursor: pointer; }}
+    button:disabled {{ opacity: .55; cursor: not-allowed; }}
+    .error {{ color: #fca5a5; }}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header><span class="dot"></span><h1>{safe_title}</h1></header>
+    <main class="messages" id="messages">
+      <div class="bubble assistant">{safe_welcome}</div>
+    </main>
+    <form class="composer" id="form">
+      <textarea id="input" placeholder="Message..." rows="1"></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </div>
+  <script>
+    const EMBED_KEY = {key_json};
+    const TITLE = {title_json};
+    const messages = [];
+    const list = document.getElementById('messages');
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const send = document.getElementById('send');
+    function parentOrigin() {{
+      try {{ return new URL(document.referrer).origin; }} catch (_) {{ return null; }}
+    }}
+    function add(role, text, sources) {{
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble ' + (role === 'user' ? 'user' : 'assistant');
+      bubble.textContent = text;
+      if (sources && sources.length) {{
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        sources.slice(0, 4).forEach((source, index) => {{
+          const chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.textContent = '[' + (index + 1) + '] ' + (source.title || source.source || source.url || 'source');
+          meta.appendChild(chip);
+        }});
+        bubble.appendChild(meta);
+      }}
+      list.appendChild(bubble);
+      list.scrollTop = list.scrollHeight;
+      return bubble;
+    }}
+    form.addEventListener('submit', async function (event) {{
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text || send.disabled) return;
+      input.value = '';
+      messages.push({{ role: 'user', content: text }});
+      add('user', text);
+      const pending = add('assistant', 'Thinking...');
+      send.disabled = true;
+      try {{
+        const response = await fetch('/api/embed/chat', {{
+          method: 'POST',
+          headers: {{ 'content-type': 'application/json' }},
+          body: JSON.stringify({{ key: EMBED_KEY, messages, parent_origin: parentOrigin() }})
+        }});
+        const payload = await response.json();
+        if (!response.ok) throw new Error((payload.detail && payload.detail.message) || payload.detail || 'Chat request failed');
+        pending.textContent = payload.response || '';
+        if (payload.sources && payload.sources.length) {{
+          const meta = document.createElement('div');
+          meta.className = 'meta';
+          payload.sources.slice(0, 4).forEach((source, index) => {{
+            const chip = document.createElement('span');
+            chip.className = 'chip';
+            chip.textContent = '[' + (index + 1) + '] ' + (source.title || source.source || source.url || 'source');
+            meta.appendChild(chip);
+          }});
+          pending.appendChild(meta);
+        }}
+        messages.push({{ role: 'assistant', content: payload.response || '' }});
+      }} catch (error) {{
+        pending.classList.add('error');
+        pending.textContent = error.message || String(error);
+      }} finally {{
+        send.disabled = false;
+        input.focus();
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(page)
 
 
 @app.get("/api/models/cloud")

@@ -310,6 +310,36 @@ curl http://localhost:8000/v1/chat/completions \
 Anthropic-compatible clients use base URL `http://localhost:8000` and
 `/v1/messages` with `x-api-key: <gateway-token>`.
 
+### Embedded customer chat
+
+AI Directive can publish a browser-safe chat widget for a website. The widget
+uses a public `embed_...` key that is bound to one Connection Control route, so
+the website cannot choose another model, provider, workflow, or RAG scope.
+
+Create it from **Settings -> Embed chats**:
+
+1. Create or choose a route in **Settings -> API gateway**. For a RAG assistant,
+   enable **Documents** and set the Knowledge tags the route may use.
+2. Open **Settings -> Embed chats**.
+3. Choose the route, add allowed origins such as
+   `https://customer.example.com` or `http://localhost:5173`, and set widget
+   title/welcome text.
+4. Create the widget and copy the one-time snippet:
+
+```html
+<script src="http://localhost:8000/embed/widget.js"
+        data-aidir-key="embed_..."
+        data-title="Hotel concierge"
+        async></script>
+```
+
+For the included hotel RAG demo, ingest
+`docs/fixtures/rag_hotel/aurora_hotel_guest_guide.md` with tags
+`hotel-demo`, `aurora-harbor`, and `customer-support`. Create a gateway route
+with Documents enabled and `doc_tags=["hotel-demo"]`, then bind an embed chat to
+that route. Use `docs/fixtures/rag_hotel/aurora_hotel_eval.jsonl` as the test
+question set and confirm the widget shows the hotel guide source chip.
+
 ### Claude Code / Free Claude Code
 
 AI Directive can expose any Connection Control route as an Anthropic-compatible
@@ -469,7 +499,9 @@ Implemented:
 - Prompt budget and context compacting
 - Anthropic-compatible local `/v1/messages`
 - Connection Control API gateway routes for OpenAI/Anthropic-compatible tokens
-- Hotel customer-service RAG fixture for future embedded-chat evaluation
+- Browser-safe embedded customer chat widgets backed by route-bound public keys
+  and origin allowlists
+- Hotel customer-service RAG fixture for embedded-chat evaluation
 - Eval harness with negative controls and cost-per-correct reporting
 - CI/security gates and provider smoke checks
 
@@ -480,8 +512,6 @@ Active/open themes:
 - More MCP/security hardening as host-executed tools become more useful.
 - Optional model-assisted RAG reranking and Memory follow-ups driven by evals
   and real-usecase QA.
-- Browser-safe embedded customer chat backed by a single route, with public
-  embed keys, origin allowlists, and RAG-scoped test coverage.
 - Evidence-based promotion of research modes such as Self-MoA into the main UI.
 - Real-client compatibility follow-up for Connection Control gateway routes as
   external apps are tested.

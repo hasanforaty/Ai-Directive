@@ -241,6 +241,24 @@ export interface GatewayTestResult {
   event: GatewayEvent
 }
 
+export interface EmbedChat {
+  id: number
+  name: string
+  public_key_prefix: string | null
+  public_key_configured: boolean
+  enabled: boolean
+  connection_id: number
+  connection_name?: string | null
+  model_alias?: string | null
+  route_type?: string | null
+  allowed_origins: string[]
+  widget_config: Record<string, unknown>
+  limits: Record<string, unknown>
+  key_rotated_at: number
+  created_at: number
+  updated_at: number
+}
+
 export interface NodeServingInfo {
   configured: boolean
   token_source: 'env' | 'encrypted' | 'locked' | 'invalid' | 'none'

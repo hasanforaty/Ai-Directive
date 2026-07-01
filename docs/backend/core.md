@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, gateway.py, web.py, embeddings.py, rag.py, grounding.py, memory.py, usage.py
+covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_nodes.py, structured.py, context.py, catalog.py, observability.py, secret_store.py, security.py, diagnostics.py, provider_smoke.py, provider_profiles.py, gateway.py, embeds.py, web.py, embeddings.py, rag.py, grounding.py, memory.py, usage.py
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
@@ -166,6 +166,19 @@ same gateway-token-first resolution so Claude Code / Free Claude Code clients ca
 probe token counts against the exposed alias. If no gateway token matches, the
 previous static `AIDIR_ANTHROPIC_COMPAT_TOKEN` local-model path is used
 unchanged.
+
+`embeds.py` is the browser-facing companion to Connection Control. It generates
+one-time plaintext `embed_...` keys, stores only PBKDF2-SHA256 public-key hashes
+in `embed_chats`, normalizes http(s) origin allowlists, rotates keys, and
+authenticates public widget calls. `main.py` exposes Settings admin endpoints
+under `/api/embed/chats`, plus `/embed/widget.js`, `/embed/frame`, and
+`POST /api/embed/chat`. The public chat endpoint never accepts a model id or
+route config from the browser: it authenticates the embed key, checks the
+configured origin allowlist, enforces widget-level message/request caps, loads
+the bound gateway route, then runs the same route runner used by OpenAI,
+Anthropic, and Settings gateway tests. This means embedded customer chats can
+use tag-scoped Knowledge/RAG, Memory, Web, Council, Group, or Workflow only when
+the owning gateway route already enables those capabilities.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

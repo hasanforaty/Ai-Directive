@@ -1,7 +1,7 @@
 # Hotel RAG Fixture
 
 This fixture is a fictional customer-service corpus for testing AI Directive
-Knowledge/RAG and the planned embeddable customer chat widget.
+Knowledge/RAG and the embeddable customer chat widget.
 
 ## Files
 
@@ -19,9 +19,25 @@ In the app:
 3. Add tags: `hotel-demo`, `aurora-harbor`, `customer-support`.
 4. Use the retrieval test box with tag filter `hotel-demo`.
 
-For the future embed-chat test, create a Connection Control route with Knowledge
-enabled and `doc_tags=["hotel-demo"]`, then bind the public embed key to that
-route.
+## Embedded Chat Test
+
+1. Open **Settings -> API gateway**.
+2. Create a Chat route that uses a free/local test model.
+3. Enable **Documents** and set document tags to `hotel-demo`.
+4. Open **Settings -> Embed chats**.
+5. Create a widget bound to that route.
+6. Add allowed origin `http://localhost:5173` for local app testing, or the
+   origin of the page where you will paste the snippet.
+7. Copy the generated snippet into a simple HTML page and open it in a browser.
+8. Ask questions from `aurora_hotel_eval.jsonl`.
+
+Expected behavior:
+
+- Answers should cite the hotel guide source chip.
+- The negative-control prompt should say the information is not in the provided
+  documents instead of inventing a policy.
+- Settings -> API gateway should show a recent event for the widget call with
+  safe usage/source metadata and no prompt body.
 
 ## What This Tests
 
@@ -39,7 +55,7 @@ route.
 - For `negative-control`, the answer clearly says the information is not in the
   provided documents.
 - The UI shows the hotel guide as a cited source.
-- The same result works through normal Chat and the planned embedded widget.
+- The same result works through normal Chat and the embedded widget.
 
 ## Source Inspiration
 
