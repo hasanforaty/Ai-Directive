@@ -15,6 +15,8 @@ def test_docs_only_builds_block_and_sources(monkeypatch):
     assert "do not append a standalone References" in block
     assert "does not contain enough information" in block
     assert "Do not infer unstated policies" in block
+    assert "Answer the exact question first" in block
+    assert "not a direct answer" in block
 
 
 def test_docs_grounding_passes_tag_scope(monkeypatch):
