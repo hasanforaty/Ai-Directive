@@ -169,8 +169,12 @@ export function SettingsPage({ onSaved }: Props) {
     title: '',
     welcome: '',
     directive: '',
+    button_label: 'AI',
+    position: 'right',
+    accent_color: '#6d5df6',
     max_messages: '20',
     max_request_kb: '64',
+    max_calls_per_minute: '30',
   })
   const [embedLoading, setEmbedLoading] = useState(false)
   const [savingEmbed, setSavingEmbed] = useState<string | null>(null)
@@ -701,14 +705,18 @@ export function SettingsPage({ onSaved }: Props) {
     const publicKey = key || '<embed-key>'
     const title = String(chat?.widget_config?.title || chat?.name || embedDraft.title || 'AI Assistant')
     const welcome = String(chat?.widget_config?.welcome || embedDraft.welcome || '')
+    const buttonLabel = String(chat?.widget_config?.button_label || embedDraft.button_label || 'AI')
+    const position = String(chat?.widget_config?.position || embedDraft.position || 'right')
+    const accentColor = String(chat?.widget_config?.accent_color || embedDraft.accent_color || '#6d5df6')
     const welcomeAttr = welcome ? ` data-welcome="${htmlAttr(welcome)}"` : ''
-    return `<script src="${embedBaseUrl()}/embed/widget.js" data-aidir-key="${htmlAttr(publicKey)}" data-title="${htmlAttr(title)}"${welcomeAttr} async></script>`
+    return `<script src="${embedBaseUrl()}/embed/widget.js" data-aidir-key="${htmlAttr(publicKey)}" data-title="${htmlAttr(title)}"${welcomeAttr} data-button-label="${htmlAttr(buttonLabel)}" data-position="${htmlAttr(position)}" data-accent-color="${htmlAttr(accentColor)}" async></script>`
   }
 
   function buildEmbedLimits() {
     const limits: Record<string, unknown> = {}
     setNumberField(limits, 'max_messages', embedDraft.max_messages)
     setNumberField(limits, 'max_request_bytes', embedDraft.max_request_kb, 1024)
+    setNumberField(limits, 'max_calls_per_minute', embedDraft.max_calls_per_minute)
     return limits
   }
 
@@ -725,13 +733,16 @@ export function SettingsPage({ onSaved }: Props) {
           title: embedDraft.title.trim() || embedDraft.name.trim(),
           welcome: embedDraft.welcome.trim() || undefined,
           directive: embedDraft.directive.trim() || undefined,
+          button_label: embedDraft.button_label.trim() || undefined,
+          position: embedDraft.position,
+          accent_color: embedDraft.accent_color,
         },
         limits: buildEmbedLimits(),
         enabled: true,
       })
       setEmbedChats((rows) => [...rows, created.chat].sort((a, b) => a.name.localeCompare(b.name)))
       setEmbedKeys((keys) => ({ ...keys, [created.chat.id]: created.key }))
-      setEmbedDraft((draft) => ({ ...draft, name: '', title: '', welcome: '', directive: '' }))
+      setEmbedDraft((draft) => ({ ...draft, name: '', title: '', welcome: '', directive: '', button_label: 'AI', position: 'right', accent_color: '#6d5df6' }))
       toast.success('Embedded chat created', { description: 'Copy the embed key or snippet now; the key is shown only once.' })
     } catch (e) {
       toast.error('Could not create embedded chat', { description: (e as Error).message })
@@ -1809,6 +1820,27 @@ export function SettingsPage({ onSaved }: Props) {
                   rows={3}
                 />
               </div>
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_7rem]">
+                <div className="space-y-1.5">
+                  <Label>Button label</Label>
+                  <Input maxLength={16} value={embedDraft.button_label} onChange={(e) => setEmbedDraft((d) => ({ ...d, button_label: e.target.value }))} placeholder="AI" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Position</Label>
+                  <select
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={embedDraft.position}
+                    onChange={(e) => setEmbedDraft((d) => ({ ...d, position: e.target.value }))}
+                  >
+                    <option value="right">Right</option>
+                    <option value="left">Left</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Accent</Label>
+                  <Input type="color" value={embedDraft.accent_color} onChange={(e) => setEmbedDraft((d) => ({ ...d, accent_color: e.target.value }))} />
+                </div>
+              </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>Max messages</Label>
@@ -1817,6 +1849,10 @@ export function SettingsPage({ onSaved }: Props) {
                 <div className="space-y-1.5">
                   <Label>Max request size (KB)</Label>
                   <Input type="number" min="1" value={embedDraft.max_request_kb} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_request_kb: e.target.value }))} />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label>Max calls per minute</Label>
+                  <Input type="number" min="1" value={embedDraft.max_calls_per_minute} onChange={(e) => setEmbedDraft((d) => ({ ...d, max_calls_per_minute: e.target.value }))} />
                 </div>
               </div>
               <details className={drawerClass}>

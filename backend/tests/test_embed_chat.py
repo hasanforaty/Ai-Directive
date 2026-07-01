@@ -22,6 +22,7 @@ class _DoneEv:
 
 def _fresh_db(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "embed-chat.db")
+    main.EMBED_RATE_WINDOWS.clear()
     db.init_db()
 
 
@@ -131,6 +132,40 @@ def test_embed_chat_public_endpoint_runs_bound_gateway_route(tmp_path, monkeypat
     ]
 
 
+def test_embed_chat_enforces_per_session_rate_limit(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = _gateway_connection()
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["http://localhost:5173"],
+        limits={"max_calls_per_minute": 1},
+    )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    body = {
+        "key": created["key"],
+        "parent_origin": "http://localhost:5173",
+        "session_id": "session_rate_limit_1",
+        "messages": [{"role": "user", "content": "What time is checkout?"}],
+    }
+    with TestClient(main.app) as client:
+        first = client.post("/api/embed/chat", json=body)
+        second = client.post("/api/embed/chat", json=body)
+
+    assert first.status_code == 200
+    assert second.status_code == 400
+    assert "too many requests" in second.json()["detail"]
+
+
 def test_embed_widget_assets_are_served(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
 
@@ -140,7 +175,11 @@ def test_embed_widget_assets_are_served(tmp_path, monkeypatch):
 
     assert script.status_code == 200
     assert "data-aidir-key" in script.text
+    assert "data-accent-color" in script.text
+    assert "data-button-label" in script.text
     assert frame.status_code == 200
     assert "Demo" in frame.text
     assert "Sources used" in frame.text
+    assert "--accent" in frame.text
+    assert "session_id: sessionId()" in frame.text
     assert "'] ' +" not in frame.text

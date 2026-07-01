@@ -27,6 +27,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import AsyncIterator
 from urllib.parse import urlparse
@@ -71,6 +72,7 @@ AGENTIC_CHAT_BUILTIN_TOOLS = {
 }
 CHAT_RUN_TASKS: set[asyncio.Task] = set()
 CHAT_STREAM_DONE = object()
+EMBED_RATE_WINDOWS: dict[str, deque[float]] = {}
 NODE_SERVING_TOKEN_KEY = "node_serving_token_ciphertext"
 CONCISE_SYSTEM_MESSAGE = (
     "Answer in a concise technical style. Remove filler, hedging, and pleasantries. "
@@ -514,6 +516,7 @@ class EmbedChatRequestBody(BaseModel):
     key: str
     messages: list[EmbedChatMessage]
     parent_origin: str | None = None
+    session_id: str | None = None
 
 
 class AgentRunBody(BaseModel):
@@ -990,7 +993,49 @@ def _embed_safe_payload(body: EmbedChatBody | EmbedChatPatch) -> dict:
         raise ValueError("widget_config must be an object")
     if "limits" in updates and not isinstance(updates["limits"], dict):
         raise ValueError("limits must be an object")
+    if "widget_config" in updates:
+        updates["widget_config"] = _normalize_embed_widget_config(updates["widget_config"])
+    if "limits" in updates:
+        updates["limits"] = _normalize_embed_limits(updates["limits"])
     return updates
+
+
+def _normalize_embed_widget_config(value: dict) -> dict:
+    out = dict(value or {})
+    if "accent_color" in out:
+        color = str(out.get("accent_color") or "").strip()
+        if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("widget accent_color must be a hex color like #6d5df6")
+        if color:
+            out["accent_color"] = color
+        else:
+            out.pop("accent_color", None)
+    if "button_label" in out:
+        label = str(out.get("button_label") or "").strip()[:16]
+        if label:
+            out["button_label"] = label
+        else:
+            out.pop("button_label", None)
+    if "position" in out:
+        position = str(out.get("position") or "right").strip()
+        if position not in {"left", "right"}:
+            raise ValueError("widget position must be left or right")
+        out["position"] = position
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _normalize_embed_limits(value: dict) -> dict:
+    out = dict(value or {})
+    for key in ("max_messages", "max_request_bytes", "max_prompt_chars", "max_calls_per_minute"):
+        if key not in out or out[key] in (None, ""):
+            out.pop(key, None)
+            continue
+        try:
+            parsed = int(out[key])
+        except Exception as exc:
+            raise ValueError(f"embed limit {key} must be an integer") from exc
+        out[key] = max(1, parsed)
+    return out
 
 
 def _embed_request_origin(request: Request, body: EmbedChatRequestBody) -> str | None:
@@ -1023,6 +1068,42 @@ def _embed_limit_int(chat: dict, key: str, default: int) -> int:
     except Exception as exc:
         raise ValueError(f"embed limit {key} must be an integer") from exc
     return max(1, parsed)
+
+
+def _embed_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
+def _embed_session_id(body: EmbedChatRequestBody) -> str:
+    session = str(body.session_id or "").strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{8,96}", session):
+        return session
+    return "no-session"
+
+
+def _enforce_embed_rate_limit(chat: dict, request: Request, body: EmbedChatRequestBody) -> None:
+    max_calls = _embed_limit_int(chat, "max_calls_per_minute", 30)
+    now = time.time()
+    window_start = now - 60
+    base = f"embed:{chat.get('id')}:{_embed_client_ip(request)}:{_embed_session_id(body)}"
+    bucket = EMBED_RATE_WINDOWS.setdefault(base, deque())
+    while bucket and bucket[0] < window_start:
+        bucket.popleft()
+    if len(bucket) >= max_calls:
+        raise ValueError("embedded chat limit exceeded: too many requests")
+    bucket.append(now)
+
+    # Opportunistically prune stale buckets so long-running dev servers do not
+    # keep abandoned browser sessions forever.
+    if len(EMBED_RATE_WINDOWS) > 2000:
+        stale = [key for key, values in EMBED_RATE_WINDOWS.items() if not values or values[-1] < window_start]
+        for key in stale[:500]:
+            EMBED_RATE_WINDOWS.pop(key, None)
 
 
 def _embed_messages(body: EmbedChatRequestBody) -> list[OpenAIChatMessage]:
@@ -1841,6 +1922,7 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         _enforce_embed_origin(chat, origin)
         messages = _embed_messages(body)
         _enforce_embed_limits(chat, body, messages)
+        _enforce_embed_rate_limit(chat, request, body)
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
@@ -1898,14 +1980,19 @@ async def embed_widget_js() -> Response:
   var title = script.getAttribute('data-title') || 'AI Assistant';
   var welcome = script.getAttribute('data-welcome') || '';
   var position = script.getAttribute('data-position') || 'right';
+  var accent = script.getAttribute('data-accent-color') || '#6d5df6';
+  var buttonLabel = script.getAttribute('data-button-label') || 'AI';
+  if (!/^#[0-9a-fA-F]{6}$/.test(accent)) accent = '#6d5df6';
+  if (position !== 'left') position = 'right';
+  buttonLabel = buttonLabel.slice(0, 16) || 'AI';
   var button = document.createElement('button');
   button.type = 'button';
   button.setAttribute('aria-label', 'Open AI chat');
-  button.textContent = script.getAttribute('data-button-label') || 'AI';
-  button.style.cssText = 'position:fixed;z-index:2147483646;bottom:22px;' + (position === 'left' ? 'left:22px;' : 'right:22px;') + 'width:54px;height:54px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:#6d5df6;color:white;font:700 15px system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 18px 45px rgba(0,0,0,.28);cursor:pointer;';
+  button.textContent = buttonLabel;
+  button.style.cssText = 'position:fixed;z-index:2147483646;bottom:22px;' + (position === 'left' ? 'left:22px;' : 'right:22px;') + 'width:54px;height:54px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:' + accent + ';color:white;font:700 15px system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 18px 45px rgba(0,0,0,.28);cursor:pointer;';
   var frame = document.createElement('iframe');
   frame.title = title;
-  frame.src = base + '/embed/frame?key=' + encodeURIComponent(key) + '&title=' + encodeURIComponent(title) + '&welcome=' + encodeURIComponent(welcome);
+  frame.src = base + '/embed/frame?key=' + encodeURIComponent(key) + '&title=' + encodeURIComponent(title) + '&welcome=' + encodeURIComponent(welcome) + '&accent=' + encodeURIComponent(accent);
   frame.style.cssText = 'position:fixed;z-index:2147483645;bottom:88px;' + (position === 'left' ? 'left:22px;' : 'right:22px;') + 'width:min(380px,calc(100vw - 28px));height:min(620px,calc(100vh - 116px));border:1px solid rgba(148,163,184,.24);border-radius:16px;box-shadow:0 22px 60px rgba(0,0,0,.35);background:#0b0f17;display:none;';
   frame.setAttribute('allow', 'clipboard-write');
   button.addEventListener('click', function () {
@@ -1922,11 +2009,13 @@ async def embed_widget_js() -> Response:
 
 
 @app.get("/embed/frame")
-async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str = "") -> HTMLResponse:
+async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str = "", accent: str = "#6d5df6") -> HTMLResponse:
     safe_title = html.escape(title[:80] or "AI Assistant")
     safe_welcome = html.escape(welcome[:240] or "Hi. How can I help?")
+    safe_accent = accent if re.fullmatch(r"#[0-9a-fA-F]{6}", accent or "") else "#6d5df6"
     key_json = json.dumps(key)
     title_json = json.dumps(title[:80] or "AI Assistant")
+    accent_json = json.dumps(safe_accent)
     page = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1939,7 +2028,7 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
     body {{ margin: 0; background: #0b0f17; color: #e5e7eb; }}
     .shell {{ display: grid; grid-template-rows: auto 1fr auto; height: 100vh; min-height: 0; }}
     header {{ display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #202938; background: #111827; }}
-    .dot {{ width: 10px; height: 10px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.12); }}
+    .dot {{ width: 10px; height: 10px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 4px rgba(109,93,246,.16); }}
     h1 {{ margin: 0; font-size: 15px; line-height: 1.2; }}
     .messages {{ overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }}
     .bubble {{ max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #273244; padding: 10px 12px; border-radius: 14px; font-size: 14px; line-height: 1.45; }}
@@ -1953,7 +2042,7 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
     .sources li {{ margin: 3px 0; overflow-wrap: anywhere; }}
     .composer {{ display: flex; gap: 8px; padding: 12px; border-top: 1px solid #202938; background: #0f1520; }}
     textarea {{ flex: 1; min-height: 44px; max-height: 120px; resize: vertical; border: 1px solid #263244; border-radius: 12px; padding: 10px; background: #080c13; color: #eef2ff; font: inherit; }}
-    button {{ width: 48px; border: 0; border-radius: 12px; background: #6d5df6; color: white; font-weight: 700; cursor: pointer; }}
+    button {{ width: 48px; border: 0; border-radius: 12px; background: var(--accent); color: white; font-weight: 700; cursor: pointer; }}
     button:disabled {{ opacity: .55; cursor: not-allowed; }}
     .error {{ color: #fca5a5; }}
   </style>
@@ -1972,6 +2061,8 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
   <script>
     const EMBED_KEY = {key_json};
     const TITLE = {title_json};
+    const ACCENT = {accent_json};
+    document.documentElement.style.setProperty('--accent', ACCENT);
     const messages = [];
     const list = document.getElementById('messages');
     const form = document.getElementById('form');
@@ -1979,6 +2070,19 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
     const send = document.getElementById('send');
     function parentOrigin() {{
       try {{ return new URL(document.referrer).origin; }} catch (_) {{ return null; }}
+    }}
+    function sessionId() {{
+      const storageKey = 'aidir_embed_session_' + EMBED_KEY.slice(0, 18);
+      try {{
+        let value = localStorage.getItem(storageKey);
+        if (!value) {{
+          value = Math.random().toString(36).slice(2) + Date.now().toString(36);
+          localStorage.setItem(storageKey, value);
+        }}
+        return value;
+      }} catch (_) {{
+        return 'no-storage';
+      }}
     }}
     function sourceLabel(source) {{
       return String(source.title || source.source || source.url || source.kind || 'source');
@@ -2033,7 +2137,7 @@ async def embed_frame(key: str = "", title: str = "AI Assistant", welcome: str =
         const response = await fetch('/api/embed/chat', {{
           method: 'POST',
           headers: {{ 'content-type': 'application/json' }},
-          body: JSON.stringify({{ key: EMBED_KEY, messages, parent_origin: parentOrigin() }})
+          body: JSON.stringify({{ key: EMBED_KEY, messages, parent_origin: parentOrigin(), session_id: sessionId() }})
         }});
         const payload = await response.json();
         if (!response.ok) throw new Error((payload.detail && payload.detail.message) || payload.detail || 'Chat request failed');
