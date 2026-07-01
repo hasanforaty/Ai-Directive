@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Directive Embed Test</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #0b0f15;
+        color: #e5e7eb;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at 20% 0%, rgba(99, 102, 241, 0.18), transparent 30rem),
+          #0b0f15;
+      }
+
+      main {
+        box-sizing: border-box;
+        display: grid;
+        gap: 1rem;
+        max-width: 960px;
+        padding: 48px 24px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(2rem, 5vw, 3.5rem);
+        line-height: 1;
+      }
+
+      p {
+        max-width: 720px;
+        color: #9ca3af;
+        line-height: 1.6;
+      }
+
+      label {
+        display: grid;
+        gap: 0.45rem;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #cbd5e1;
+      }
+
+      textarea,
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid #273142;
+        border-radius: 10px;
+        background: #111827;
+        color: #f9fafb;
+        font: inherit;
+        padding: 0.85rem;
+      }
+
+      textarea {
+        min-height: 150px;
+        resize: vertical;
+      }
+
+      .panel {
+        display: grid;
+        gap: 1rem;
+        max-width: 820px;
+        border: 1px solid #273142;
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.82);
+        padding: 1rem;
+        box-shadow: 0 20px 70px rgba(0, 0, 0, 0.35);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+      }
+
+      button {
+        border: 1px solid #4f46e5;
+        border-radius: 10px;
+        background: #635bff;
+        color: white;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 800;
+        padding: 0.75rem 1rem;
+      }
+
+      button.secondary {
+        border-color: #374151;
+        background: #111827;
+        color: #d1d5db;
+      }
+
+      .status {
+        min-height: 1.5rem;
+        color: #a7f3d0;
+        font-size: 0.9rem;
+      }
+
+      .hint {
+        margin: 0;
+        color: #94a3b8;
+        font-size: 0.9rem;
+      }
+
+      @media (max-width: 720px) {
+        main {
+          padding: 32px 16px;
+        }
+
+        .row {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Embedded chat local test</h1>
+      <p>
+        Paste a copied AI Directive widget snippet or only an <code>embed_...</code> key, then load the widget on this
+        local page. Add <code>http://localhost:5173</code> to the widget's allowed origins before testing.
+      </p>
+
+      <section class="panel">
+        <label>
+          Widget snippet or key
+          <textarea
+            id="snippet"
+            spellcheck="false"
+            placeholder='<script src="http://localhost:8000/embed/widget.js" data-aidir-key="embed_..." async></script>'
+          ></textarea>
+        </label>
+        <div class="row">
+          <label>
+            Fallback title
+            <input id="title" value="AI Directive" />
+          </label>
+          <label>
+            Fallback welcome
+            <input id="welcome" value="Hi. How can I help?" />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="load" type="button">Load widget</button>
+          <button class="secondary" id="reset" type="button">Reset widget</button>
+        </div>
+        <p class="hint">
+          The test page runs from the frontend server, while the widget script usually comes from
+          <code>http://localhost:8000/embed/widget.js</code>.
+        </p>
+        <div class="status" id="status" role="status"></div>
+      </section>
+    </main>
+
+    <script>
+      const snippetInput = document.getElementById('snippet');
+      const titleInput = document.getElementById('title');
+      const welcomeInput = document.getElementById('welcome');
+      const statusEl = document.getElementById('status');
+      const loadButton = document.getElementById('load');
+      const resetButton = document.getElementById('reset');
+
+      function removeWidget() {
+        document.querySelectorAll('[data-aidir-local-test], .aidir-embed-button, .aidir-embed-frame').forEach((node) => node.remove());
+      }
+
+      function parseWidgetInput(raw) {
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          throw new Error('Paste a widget snippet or embed key first.');
+        }
+
+        if (trimmed.startsWith('embed_')) {
+          return {
+            key: trimmed,
+            src: 'http://localhost:8000/embed/widget.js',
+            title: titleInput.value.trim() || 'AI Directive',
+            welcome: welcomeInput.value.trim() || 'Hi. How can I help?',
+            position: 'bottom-right',
+          };
+        }
+
+        const doc = new DOMParser().parseFromString(trimmed, 'text/html');
+        const script = doc.querySelector('script[data-aidir-key]');
+        if (!script) {
+          throw new Error('Could not find a script tag with data-aidir-key.');
+        }
+
+        return {
+          key: script.getAttribute('data-aidir-key'),
+          src: script.getAttribute('src') || 'http://localhost:8000/embed/widget.js',
+          title: script.getAttribute('data-title') || titleInput.value.trim() || 'AI Directive',
+          welcome: script.getAttribute('data-welcome') || welcomeInput.value.trim() || 'Hi. How can I help?',
+          position: script.getAttribute('data-position') || 'bottom-right',
+        };
+      }
+
+      loadButton.addEventListener('click', () => {
+        try {
+          removeWidget();
+          const config = parseWidgetInput(snippetInput.value);
+          const script = document.createElement('script');
+          script.src = config.src;
+          script.async = true;
+          script.dataset.aidirKey = config.key;
+          script.dataset.title = config.title;
+          script.dataset.welcome = config.welcome;
+          script.dataset.position = config.position;
+          script.dataset.aidirLocalTest = 'true';
+          script.addEventListener('load', () => {
+            statusEl.textContent = 'Widget loaded. Open the chat button in the corner.';
+          });
+          script.addEventListener('error', () => {
+            statusEl.textContent = 'Widget script failed to load. Check that the backend is running on port 8000.';
+          });
+          document.body.appendChild(script);
+          statusEl.textContent = 'Loading widget...';
+        } catch (error) {
+          statusEl.textContent = error instanceof Error ? error.message : 'Invalid widget input.';
+        }
+      });
+
+      resetButton.addEventListener('click', () => {
+        removeWidget();
+        statusEl.textContent = 'Widget reset.';
+      });
+    </script>
+  </body>
+</html>

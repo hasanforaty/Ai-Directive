@@ -1717,10 +1717,21 @@ export function SettingsPage({ onSaved }: Props) {
               {embedChats.length} configured
             </Badge>
           </div>
-          <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => void loadEmbeds()} disabled={embedLoading}>
-            {embedLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-            Refresh
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => window.open('/embed-test.html', '_blank', 'noopener,noreferrer')}
+            >
+              <MessageSquare className="size-4" />
+              Test locally
+            </Button>
+            <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => void loadEmbeds()} disabled={embedLoading}>
+              {embedLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+              Refresh
+            </Button>
+          </div>
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
