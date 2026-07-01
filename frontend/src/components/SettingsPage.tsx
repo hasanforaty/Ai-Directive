@@ -98,6 +98,7 @@ const drawerSummaryClass = 'flex cursor-pointer list-none items-center gap-2 px-
 
 type SettingsSection = 'models' | 'gateway' | 'embeds' | 'remote' | 'imports' | 'roles' | 'skills' | 'mcp'
 type GatewayRouteType = 'chat' | 'council' | 'group' | 'workflow'
+type GatewayVerifierMode = 'off' | 'auto' | 'strict'
 
 function splitCsvLines(value: string) {
   return value
@@ -118,6 +119,18 @@ function routeSummary(routeType: GatewayRouteType) {
   if (routeType === 'council') return 'Expose a council route; members answer and the judge response is returned.'
   if (routeType === 'group') return 'Expose a group route; participant replies are joined unless one participant is selected as final.'
   return 'Expose a workflow; the latest user prompt becomes the configured workflow input.'
+}
+
+function gatewayVerifierMode(config: Record<string, unknown> | null | undefined): GatewayVerifierMode {
+  const mode = String(config?.grounding_verifier_mode || '').toLowerCase()
+  if (mode === 'auto' || mode === 'strict') return mode
+  if (mode === 'off') return 'off'
+  if ('strict_grounding' in (config || {})) return config?.strict_grounding ? 'strict' : 'off'
+  return 'off'
+}
+
+function gatewayVerifierModel(config: Record<string, unknown> | null | undefined) {
+  return String(config?.grounding_verifier_model || '')
 }
 
 export function SettingsPage({ onSaved }: Props) {
@@ -172,6 +185,8 @@ export function SettingsPage({ onSaved }: Props) {
     use_web: false,
     fetch_urls: '',
     system_instruction: '',
+    grounding_verifier_mode: 'off' as GatewayVerifierMode,
+    grounding_verifier_model: '',
   })
   const [gatewayLimitForm, setGatewayLimitForm] = useState({
     max_request_mb: '',
@@ -183,6 +198,7 @@ export function SettingsPage({ onSaved }: Props) {
   })
   const [gatewayTokens, setGatewayTokens] = useState<Record<number, string>>({})
   const [gatewayTests, setGatewayTests] = useState<Record<number, { prompt: string; result?: GatewayTestResult }>>({})
+  const [gatewayVerifierDrafts, setGatewayVerifierDrafts] = useState<Record<number, { mode: GatewayVerifierMode; model: string }>>({})
   const [gatewayLoading, setGatewayLoading] = useState(false)
   const [savingGateway, setSavingGateway] = useState<string | null>(null)
   const [embedChats, setEmbedChats] = useState<EmbedChat[]>([])
@@ -286,6 +302,13 @@ export function SettingsPage({ onSaved }: Props) {
         api.ragTags(),
       ])
       setGatewayConnections(connections)
+      setGatewayVerifierDrafts(Object.fromEntries(connections.map((connection) => [
+        connection.id,
+        {
+          mode: gatewayVerifierMode(connection.route_config),
+          model: gatewayVerifierModel(connection.route_config),
+        },
+      ])))
       setGatewayEvents(events)
       setGatewayModels(models.filter((model) => model.chat !== false))
       setGatewayWorkflows(workflows)
@@ -605,6 +628,11 @@ export function SettingsPage({ onSaved }: Props) {
       config.use_docs = true
       const tags = splitCsvLines(gatewayRouteForm.doc_tags)
       if (tags.length > 0) config.doc_tags = tags
+      if (gatewayRouteForm.grounding_verifier_mode !== 'off') {
+        if (!gatewayRouteForm.grounding_verifier_model) return { error: 'Choose a grounding verifier model or turn verification off.' }
+        config.grounding_verifier_mode = gatewayRouteForm.grounding_verifier_mode
+        config.grounding_verifier_model = gatewayRouteForm.grounding_verifier_model
+      }
     }
     if (gatewayRouteForm.use_memory) {
       config.use_memory = true
@@ -653,8 +681,16 @@ export function SettingsPage({ onSaved }: Props) {
         enabled: true,
       })
       setGatewayConnections((rows) => [...rows, created.connection])
+      setGatewayVerifierDrafts((drafts) => ({
+        ...drafts,
+        [created.connection.id]: {
+          mode: gatewayVerifierMode(created.connection.route_config),
+          model: gatewayVerifierModel(created.connection.route_config),
+        },
+      }))
       setGatewayTokens((tokens) => ({ ...tokens, [created.connection.id]: created.token }))
       setGatewayDraft((d) => ({ ...d, name: '', model_alias: '' }))
+      setGatewayRouteForm((form) => ({ ...form, grounding_verifier_mode: 'off', grounding_verifier_model: '' }))
       toast.success('Gateway route created', { description: 'Copy the token now; it is shown only once.' })
     } catch (e) {
       toast.error('Could not create gateway route', { description: (e as Error).message })
@@ -670,6 +706,43 @@ export function SettingsPage({ onSaved }: Props) {
       setGatewayConnections((rows) => rows.map((row) => row.id === updated.id ? updated : row))
     } catch (e) {
       toast.error('Could not update route', { description: (e as Error).message })
+    } finally {
+      setSavingGateway(null)
+    }
+  }
+
+  async function saveGatewayVerifier(connection: GatewayConnection) {
+    const draft = gatewayVerifierDrafts[connection.id] || {
+      mode: gatewayVerifierMode(connection.route_config),
+      model: gatewayVerifierModel(connection.route_config),
+    }
+    if (draft.mode !== 'off' && !draft.model) {
+      toast.error('Choose a verifier model or turn verification off.')
+      return
+    }
+    const route_config = { ...(connection.route_config || {}) }
+    delete route_config.strict_grounding
+    if (draft.mode === 'off') {
+      delete route_config.grounding_verifier_mode
+      delete route_config.grounding_verifier_model
+    } else {
+      route_config.grounding_verifier_mode = draft.mode
+      route_config.grounding_verifier_model = draft.model
+    }
+    setSavingGateway(`verifier-${connection.id}`)
+    try {
+      const updated = await api.updateGatewayConnection(connection.id, { route_config })
+      setGatewayConnections((rows) => rows.map((row) => row.id === updated.id ? updated : row))
+      setGatewayVerifierDrafts((drafts) => ({
+        ...drafts,
+        [updated.id]: {
+          mode: gatewayVerifierMode(updated.route_config),
+          model: gatewayVerifierModel(updated.route_config),
+        },
+      }))
+      toast.success('Verifier settings saved')
+    } catch (e) {
+      toast.error('Could not update verifier settings', { description: (e as Error).message })
     } finally {
       setSavingGateway(null)
     }
@@ -1541,13 +1614,45 @@ export function SettingsPage({ onSaved }: Props) {
                   </label>
                 </div>
                 {gatewayRouteForm.use_docs && (
-                  <div className="mt-3 space-y-1.5">
-                    <Label>Document tags</Label>
-                    <Input
-                      value={gatewayRouteForm.doc_tags}
-                      onChange={(e) => setGatewayRouteForm((form) => ({ ...form, doc_tags: e.target.value }))}
-                      placeholder={gatewayRagTags.length ? gatewayRagTags.slice(0, 4).map((tag) => tag.name).join(', ') : 'project-a, support'}
-                    />
+                  <div className="mt-3 space-y-3">
+                    <div className="space-y-1.5">
+                      <Label>Document tags</Label>
+                      <Input
+                        value={gatewayRouteForm.doc_tags}
+                        onChange={(e) => setGatewayRouteForm((form) => ({ ...form, doc_tags: e.target.value }))}
+                        placeholder={gatewayRagTags.length ? gatewayRagTags.slice(0, 4).map((tag) => tag.name).join(', ') : 'project-a, support'}
+                      />
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label>Answer verification</Label>
+                        <select
+                          className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          value={gatewayRouteForm.grounding_verifier_mode}
+                          onChange={(e) => setGatewayRouteForm((form) => ({
+                            ...form,
+                            grounding_verifier_mode: e.target.value as GatewayVerifierMode,
+                            grounding_verifier_model: e.target.value === 'off' ? '' : form.grounding_verifier_model,
+                          }))}
+                        >
+                          <option value="off">Off - one model call</option>
+                          <option value="auto">Auto - verify factual turns</option>
+                          <option value="strict">Strict - verify every document answer</option>
+                        </select>
+                      </div>
+                      {gatewayRouteForm.grounding_verifier_mode !== 'off' && (
+                        <div className="space-y-1.5">
+                          <Label>Verifier model</Label>
+                          <ModelSelector
+                            value={gatewayRouteForm.grounding_verifier_model}
+                            onChange={(grounding_verifier_model) => setGatewayRouteForm((form) => ({ ...form, grounding_verifier_model }))}
+                            models={gatewayModels}
+                            placeholder="Choose a small, fast model"
+                            className="w-full"
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
                 {gatewayRouteForm.use_memory && (
@@ -1673,6 +1778,10 @@ export function SettingsPage({ onSaved }: Props) {
               gatewayConnections.map((connection) => {
                 const oneTimeToken = gatewayTokens[connection.id]
                 const testState = gatewayTests[connection.id] ?? { prompt: '' }
+                const verifierDraft = gatewayVerifierDrafts[connection.id] || {
+                  mode: gatewayVerifierMode(connection.route_config),
+                  model: gatewayVerifierModel(connection.route_config),
+                }
                 const base = window.location.origin
                 const curl = `curl ${base}/v1/chat/completions -H "Authorization: Bearer ${oneTimeToken || '<token>'}" -H "Content-Type: application/json" -d '{"model":"${connection.model_alias}","messages":[{"role":"user","content":"Hello"}]}'`
                 return (
@@ -1733,6 +1842,50 @@ export function SettingsPage({ onSaved }: Props) {
                             <Button size="sm" variant="secondary" onClick={() => void copyText(curl, 'curl command')}>Copy</Button>
                           </div>
                         </div>
+                        {Boolean(connection.route_config?.use_docs) && (
+                          <div className="rounded-md border border-border bg-background/70 p-3">
+                            <div className="mb-2 text-xs font-medium text-muted-foreground">Answer verification</div>
+                            <div className="grid gap-2 xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]">
+                              <select
+                                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                value={verifierDraft.mode}
+                                onChange={(e) => setGatewayVerifierDrafts((drafts) => ({
+                                  ...drafts,
+                                  [connection.id]: {
+                                    mode: e.target.value as GatewayVerifierMode,
+                                    model: e.target.value === 'off' ? '' : verifierDraft.model,
+                                  },
+                                }))}
+                              >
+                                <option value="off">Off - one model call</option>
+                                <option value="auto">Auto - verify factual turns</option>
+                                <option value="strict">Strict - verify every document answer</option>
+                              </select>
+                              {verifierDraft.mode !== 'off' ? (
+                                <ModelSelector
+                                  value={verifierDraft.model}
+                                  onChange={(model) => setGatewayVerifierDrafts((drafts) => ({
+                                    ...drafts,
+                                    [connection.id]: { ...verifierDraft, model },
+                                  }))}
+                                  models={gatewayModels}
+                                  placeholder="Choose a small, fast verifier model"
+                                  className="w-full"
+                                />
+                              ) : (
+                                <div className="flex min-h-10 items-center text-xs text-muted-foreground">No second model call will run.</div>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={savingGateway === `verifier-${connection.id}`}
+                                onClick={() => void saveGatewayVerifier(connection)}
+                              >
+                                {savingGateway === `verifier-${connection.id}` ? 'Saving…' : 'Save'}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                           <Input
                             value={testState.prompt}

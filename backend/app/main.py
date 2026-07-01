@@ -1453,32 +1453,62 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
 
 
 def _gateway_strict_grounding_enabled(route_config: dict, grounding_meta: dict, sources: list[dict]) -> bool:
+    return _gateway_verifier_mode(route_config, grounding_meta, sources) != "off"
+
+
+def _gateway_verifier_mode(route_config: dict, grounding_meta: dict, sources: list[dict]) -> str:
+    """Return off/auto/strict for route answer verification.
+
+    Missing verifier config defaults to off so a RAG route stays a single model
+    call unless the owner explicitly enables a verifier model. Legacy
+    `strict_grounding` remains supported for routes created before verifier
+    modes existed.
+    """
+    if not grounding_meta.get("use_docs") or not any(source.get("kind") == "doc" for source in sources):
+        return "off"
+    raw_mode = str(route_config.get("grounding_verifier_mode") or "").strip().lower()
+    if raw_mode in {"off", "auto", "strict"}:
+        return raw_mode
     if "strict_grounding" in route_config:
-        return bool(route_config.get("strict_grounding"))
-    if not grounding_meta.get("use_docs"):
+        return "strict" if bool(route_config.get("strict_grounding")) else "off"
+    return "off"
+
+
+def _question_likely_needs_source_verification(question: str) -> bool:
+    text = " ".join(question.lower().strip().split())
+    if not text:
         return False
-    return any(source.get("kind") == "doc" for source in sources)
+    casual = {
+        "hi", "hello", "hey", "thanks", "thank you", "ok", "okay", "yes", "no",
+        "good morning", "good afternoon", "good evening",
+    }
+    if text in casual:
+        return False
+    if len(text) <= 24 and not any(mark in text for mark in ("?", "what", "when", "where", "who", "how", "can ", "do ", "does ", "is ", "are ")):
+        return False
+    return True
 
 
 async def _verify_gateway_answer(route_config: dict, model_id: str | None, text: str,
                                  sources: list[dict], grounding_meta: dict) -> tuple[str, dict | None]:
-    if not _gateway_strict_grounding_enabled(route_config, grounding_meta, sources):
+    mode = _gateway_verifier_mode(route_config, grounding_meta, sources)
+    if mode == "off":
         return text, None
-    verifier_model = str(route_config.get("grounding_verifier_model") or model_id or "").strip()
     question = str(grounding_meta.get("question") or "").strip()
+    if mode == "auto" and not _question_likely_needs_source_verification(question):
+        return text, {
+            "support_level": "not_applicable",
+            "direct_answer_supported": False,
+            "related_info_supported": False,
+            "unsupported_claims": [],
+            "safe_final_answer": text,
+            "reason": "The turn does not look source-dependent, so verifier auto mode skipped the second model call.",
+        }
+    verifier_model = str(route_config.get("grounding_verifier_model") or "").strip()
     if not verifier_model or not question:
-        result = grounding.normalize_verifier_result(
-            {
-                "support_level": "unsupported",
-                "direct_answer_supported": False,
-                "related_info_supported": False,
-                "unsupported_claims": ["No verifier model or question was available."],
-                "safe_final_answer": "I do not have enough source support to answer that.",
-                "reason": "Strict grounding was enabled, but verification could not be configured.",
-            },
-            fallback_answer=text,
-        )
-        return result["safe_final_answer"], result
+        if mode == "strict":
+            raise ValueError("strict grounding verification requires route_config.grounding_verifier_model")
+        return text, None
     try:
         result = await grounding.verify_answer(verifier_model, question, text, sources)
     except Exception as exc:

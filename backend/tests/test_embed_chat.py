@@ -139,7 +139,13 @@ def test_embed_chat_returns_strict_grounding_metadata(tmp_path, monkeypatch):
         api_style="openai",
         model_alias="hotel-support",
         route_type="chat",
-        route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]},
+        route_config={
+            "model_id": "ollama/qwen",
+            "use_docs": True,
+            "doc_tags": ["hotel-demo"],
+            "grounding_verifier_mode": "strict",
+            "grounding_verifier_model": "ollama/verifier",
+        },
     )["connection"]
     created = embeds.create_chat(
         name="Website chat",
@@ -204,7 +210,13 @@ def test_embed_chat_does_not_force_sources_for_greeting(tmp_path, monkeypatch):
         api_style="openai",
         model_alias="hotel-support",
         route_type="chat",
-        route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]},
+        route_config={
+            "model_id": "ollama/qwen",
+            "use_docs": True,
+            "doc_tags": ["hotel-demo"],
+            "grounding_verifier_mode": "auto",
+            "grounding_verifier_model": "ollama/verifier",
+        },
     )["connection"]
     created = embeds.create_chat(
         name="Website chat",
@@ -221,18 +233,11 @@ def test_embed_chat_does_not_force_sources_for_greeting(tmp_path, monkeypatch):
     class _FakePattern:
         async def stream(self, req):
             yield _UsageEv()
-            yield _TokenEv()
+            yield type("GreetingEv", (), {"type": "token", "source": "ollama/qwen", "text": "Hi. How can I help?", "data": {}})()
             yield _DoneEv()
 
     async def fake_verify(model_id, question, draft_answer, sources):
-        return {
-            "support_level": "not_applicable",
-            "direct_answer_supported": False,
-            "related_info_supported": False,
-            "unsupported_claims": [],
-            "safe_final_answer": "Hi. How can I help?",
-            "reason": "Greeting; no document answer is needed.",
-        }
+        raise AssertionError("auto verifier should skip the second model call for greetings")
 
     monkeypatch.setattr(main.grounding, "gather", fake_gather)
     monkeypatch.setattr(main.grounding, "verify_answer", fake_verify)
