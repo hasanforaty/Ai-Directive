@@ -142,10 +142,11 @@ participant replies by default; Workflow routes run an existing workflow
 synchronously with the latest prompt mapped to `input_key` (default `prompt`)
 and can select a final `output_path`/`output_field`. Gateway routes can opt into
 the same grounding machinery as Chat and `/api/complete`: `route_config` may
-enable tag-scoped Knowledge retrieval, explicit Second Mind memory recall, web
-search, or fixed web fetch URLs. The connection owner controls those flags;
-external OpenAI-compatible clients cannot broaden RAG/Web access through request
-fields. Gateway audit events store only bounded source summaries (`kind`,
+prepend an owner-controlled `system_instruction`/`directive`, enable tag-scoped
+Knowledge retrieval, explicit Second Mind memory recall, web search, or fixed
+web fetch URLs. The connection owner controls those flags; external
+OpenAI-compatible clients cannot broaden RAG/Web access through request fields.
+Gateway audit events store only bounded source summaries (`kind`,
 title/url/source/tags) and omit retrieved chunk or memory text.
 Settings management routes under `/api/gateway/*` list/create/update/delete
 safe connection rows, rotate tokens, return plaintext tokens only on
@@ -175,10 +176,11 @@ under `/api/embed/chats`, plus `/embed/widget.js`, `/embed/frame`, and
 `POST /api/embed/chat`. The public chat endpoint never accepts a model id or
 route config from the browser: it authenticates the embed key, checks the
 configured origin allowlist, enforces widget-level message/request caps, loads
-the bound gateway route, then runs the same route runner used by OpenAI,
-Anthropic, and Settings gateway tests. This means embedded customer chats can
-use tag-scoped Knowledge/RAG, Memory, Web, Council, Group, or Workflow only when
-the owning gateway route already enables those capabilities.
+the bound gateway route, prepends server-stored `widget_config.directive` when
+present, then runs the same route runner used by OpenAI, Anthropic, and Settings
+gateway tests. This means embedded customer chats can use tag-scoped
+Knowledge/RAG, Memory, Web, Council, Group, or Workflow only when the owning
+gateway route already enables those capabilities.
 
 > It's a single large file. If it keeps growing, the planned refactor is to
 > split into routers (chat / models / workflows / agent). Until then, group new

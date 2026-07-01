@@ -146,6 +146,7 @@ export function SettingsPage({ onSaved }: Props) {
     memory_turns: '',
     use_web: false,
     fetch_urls: '',
+    system_instruction: '',
   })
   const [gatewayLimitForm, setGatewayLimitForm] = useState({
     max_request_mb: '',
@@ -167,6 +168,7 @@ export function SettingsPage({ onSaved }: Props) {
     allowed_origins: 'http://localhost:5173',
     title: '',
     welcome: '',
+    directive: '',
     max_messages: '20',
     max_request_kb: '64',
   })
@@ -583,6 +585,7 @@ export function SettingsPage({ onSaved }: Props) {
     if (gatewayRouteForm.use_web) config.use_web = true
     const fetchUrls = splitCsvLines(gatewayRouteForm.fetch_urls)
     if (fetchUrls.length > 0) config.fetch_urls = fetchUrls
+    if (gatewayRouteForm.system_instruction.trim()) config.system_instruction = gatewayRouteForm.system_instruction.trim()
     return { config }
   }
 
@@ -721,13 +724,14 @@ export function SettingsPage({ onSaved }: Props) {
         widget_config: {
           title: embedDraft.title.trim() || embedDraft.name.trim(),
           welcome: embedDraft.welcome.trim() || undefined,
+          directive: embedDraft.directive.trim() || undefined,
         },
         limits: buildEmbedLimits(),
         enabled: true,
       })
       setEmbedChats((rows) => [...rows, created.chat].sort((a, b) => a.name.localeCompare(b.name)))
       setEmbedKeys((keys) => ({ ...keys, [created.chat.id]: created.key }))
-      setEmbedDraft((draft) => ({ ...draft, name: '', title: '', welcome: '' }))
+      setEmbedDraft((draft) => ({ ...draft, name: '', title: '', welcome: '', directive: '' }))
       toast.success('Embedded chat created', { description: 'Copy the embed key or snippet now; the key is shown only once.' })
     } catch (e) {
       toast.error('Could not create embedded chat', { description: (e as Error).message })
@@ -1519,6 +1523,15 @@ export function SettingsPage({ onSaved }: Props) {
                   <Label>Fixed URLs to fetch</Label>
                   <Input value={gatewayRouteForm.fetch_urls} onChange={(e) => setGatewayRouteForm((form) => ({ ...form, fetch_urls: e.target.value }))} placeholder="https://example.com/docs, one per line or comma separated" />
                 </div>
+                <div className="mt-3 space-y-1.5">
+                  <Label>Route directive</Label>
+                  <Textarea
+                    value={gatewayRouteForm.system_instruction}
+                    onChange={(e) => setGatewayRouteForm((form) => ({ ...form, system_instruction: e.target.value }))}
+                    placeholder="Answer only from the configured route context. If the answer is not available, say you do not know."
+                    rows={3}
+                  />
+                </div>
               </div>
               <div className="rounded-lg border border-border bg-background/50 p-3">
                 <div className="mb-3">
@@ -1786,6 +1799,15 @@ export function SettingsPage({ onSaved }: Props) {
                   <Label>Welcome text</Label>
                   <Input value={embedDraft.welcome} onChange={(e) => setEmbedDraft((d) => ({ ...d, welcome: e.target.value }))} placeholder="Hi. How can I help?" />
                 </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Widget directive</Label>
+                <Textarea
+                  value={embedDraft.directive}
+                  onChange={(e) => setEmbedDraft((d) => ({ ...d, directive: e.target.value }))}
+                  placeholder="Keep replies brief and do not answer outside the website's configured knowledge."
+                  rows={3}
+                />
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="space-y-1.5">

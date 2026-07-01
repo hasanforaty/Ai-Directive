@@ -1154,6 +1154,11 @@ def _gateway_route_str_list(route_config: dict, key: str) -> list[str]:
     return [str(item).strip() for item in value if str(item).strip()]
 
 
+def _gateway_system_instruction(route_config: dict) -> str:
+    value = route_config.get("system_instruction") or route_config.get("directive") or ""
+    return str(value).strip()
+
+
 def _gateway_route_sources_summary(sources: list[dict]) -> list[dict]:
     summary: list[dict] = []
     for source in sources[:10]:
@@ -1277,6 +1282,9 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
 
     if context_blocks:
         messages = _with_grounded_latest_user(messages, "\n\n".join(context_blocks))
+    system_instruction = _gateway_system_instruction(route_config)
+    if system_instruction:
+        messages = [{"role": "system", "content": system_instruction}, *messages]
     if not model_id:
         return _apply_response_profile(messages), sources
     try:
@@ -1842,6 +1850,10 @@ async def run_embed_chat(request: Request, body: EmbedChatRequestBody) -> dict:
         raise HTTPException(404, "embedded chat route is not available")
 
     started_at = time.perf_counter()
+    widget_config = chat.get("widget_config") or {}
+    directive = str(widget_config.get("directive") or "").strip()
+    if directive:
+        messages = [OpenAIChatMessage(role="system", content=directive), *messages]
     request_body = OpenAIChatCompletionBody(model=connection["model_alias"], messages=messages)
     try:
         text, usage_obj, sources = await _run_gateway_connection_route(connection, request_body)

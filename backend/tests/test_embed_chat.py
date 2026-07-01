@@ -92,6 +92,7 @@ def test_embed_chat_public_endpoint_runs_bound_gateway_route(tmp_path, monkeypat
         name="Website chat",
         connection_id=connection["id"],
         allowed_origins=["http://localhost:5173"],
+        widget_config={"directive": "Answer only from hotel policy."},
         limits={"max_messages": 4},
     )
     captured: dict = {}
@@ -124,7 +125,10 @@ def test_embed_chat_public_endpoint_runs_bound_gateway_route(tmp_path, monkeypat
     assert payload["event"]["status"] == "ok"
     assert payload["event"]["usage"]["embed_chat_id"] == created["chat"]["id"]
     assert captured["model_id"] == "ollama/qwen"
-    assert captured["messages"][0]["role"] == "user"
+    assert captured["messages"][:2] == [
+        {"role": "system", "content": "Answer only from hotel policy."},
+        {"role": "user", "content": "What time is checkout?"},
+    ]
 
 
 def test_embed_widget_assets_are_served(tmp_path, monkeypatch):

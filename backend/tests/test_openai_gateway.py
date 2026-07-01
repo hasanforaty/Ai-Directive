@@ -126,6 +126,34 @@ def test_openai_chat_completion_runs_single_chat_and_records_event(tmp_path, mon
     assert "Hi" not in str(events[0])
 
 
+def test_openai_gateway_route_directive_is_prepended_as_system_message(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "system_instruction": "Only answer from hotel policy."})
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "What is checkout?"}]},
+        )
+
+    assert resp.status_code == 200
+    assert captured["messages"][:2] == [
+        {"role": "system", "content": "Only answer from hotel policy."},
+        {"role": "user", "content": "What is checkout?"},
+    ]
+
+
 def test_openai_chat_completion_rejects_alias_mismatch(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
     created = _connection()
