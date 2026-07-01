@@ -146,13 +146,16 @@ prepend an owner-controlled `system_instruction`/`directive`, enable tag-scoped
 Knowledge retrieval, explicit Second Mind memory recall, web search, or fixed
 web fetch URLs. The connection owner controls those flags; external
 OpenAI-compatible clients cannot broaden RAG/Web access through request fields.
-Document-grounded gateway routes run strict answer verification by default
-(`strict_grounding:false` opts out, `grounding_verifier_model` selects a
-separate verifier model). The verifier classifies the draft as `direct`,
-`partial`, `unsupported`, or `not_applicable` for greetings/small talk/procedural
-turns that do not need source support, may replace the returned answer with a
-safer final answer, and stores only bounded `grounding_verifier` metadata in
-audit usage.
+Document-grounded gateway routes stay a single model call by default. Route
+owners can opt into a second verifier call with
+`grounding_verifier_mode:"auto"|"strict"` plus `grounding_verifier_model`.
+`auto` skips obvious non-source-dependent turns before the second call, while
+`strict` requires the verifier model and checks every document answer. Legacy
+`strict_grounding` is still understood for older routes. The verifier classifies
+the draft as `direct`, `partial`, `unsupported`, or `not_applicable` for
+greetings/small talk/procedural turns that do not need source support, may
+replace the returned answer with a safer final answer, and stores only bounded
+`grounding_verifier` metadata in audit usage.
 Gateway audit events store only bounded source summaries (`kind`,
 title/url/source/tags) and omit retrieved chunk or memory text.
 Settings management routes under `/api/gateway/*` list/create/update/delete

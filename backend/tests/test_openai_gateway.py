@@ -241,7 +241,13 @@ def test_openai_chat_completion_records_redacted_route_errors(tmp_path, monkeypa
 
 def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
-    created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["project-x"]})
+    created = _connection(route_config={
+        "model_id": "ollama/qwen",
+        "use_docs": True,
+        "doc_tags": ["project-x"],
+        "grounding_verifier_mode": "strict",
+        "grounding_verifier_model": "ollama/verifier",
+    })
     captured: dict = {}
 
     def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
@@ -296,7 +302,7 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
         "fetch_urls": [],
     }
     assert captured["verifier"] == {
-        "model_id": "ollama/qwen",
+        "model_id": "ollama/verifier",
         "question": "What is the secret?",
         "draft_answer": "hello",
     }
@@ -311,9 +317,53 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
     assert "secret detail" not in str(event["usage"]["sources"])
 
 
+def test_openai_gateway_docs_route_does_not_verify_by_default(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["project-x"]})
+    captured: dict = {"verified": False}
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        return (
+            "Use retrieved context.\n\nFrom your documents tagged project-x:\n[1] Project note: secret detail",
+            [{"kind": "doc", "n": 1, "title": "Project note", "source": "text", "text": "secret detail", "tags": doc_tags}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _DoneEv()
+
+    async def fake_verify(*_args, **_kwargs):
+        captured["verified"] = True
+        raise AssertionError("verifier should not run unless the route enables it")
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main.grounding, "verify_answer", fake_verify)
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "What is the secret?"}]},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["choices"][0]["message"]["content"] == "hello"
+    assert captured["verified"] is False
+    event = db.list_api_connection_events()[0]
+    assert "grounding_verifier" not in event["usage"]
+
+
 def test_openai_gateway_strict_grounding_rewrites_partial_answer(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
-    created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]})
+    created = _connection(route_config={
+        "model_id": "ollama/qwen",
+        "use_docs": True,
+        "doc_tags": ["hotel-demo"],
+        "grounding_verifier_mode": "strict",
+        "grounding_verifier_model": "ollama/verifier",
+    })
 
     def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
@@ -357,6 +407,39 @@ def test_openai_gateway_strict_grounding_rewrites_partial_answer(tmp_path, monke
     event = db.list_api_connection_events()[0]
     assert event["usage"]["grounding_verifier"]["support_level"] == "partial"
     assert event["usage"]["grounding_verifier"]["direct_answer_supported"] is False
+
+
+def test_openai_gateway_strict_grounding_requires_verifier_model(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={
+        "model_id": "ollama/qwen",
+        "use_docs": True,
+        "grounding_verifier_mode": "strict",
+    })
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        return (
+            "Use retrieved context.\n\nFrom your documents:\n[1] Note: answer",
+            [{"kind": "doc", "n": 1, "title": "Note", "source": "text", "text": "answer"}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            headers=_headers(created["token"]),
+            json={"model": "aidir-chat", "messages": [{"role": "user", "content": "What is the answer?"}]},
+        )
+
+    assert resp.status_code == 400
+    assert "verifier_model" in resp.json()["error"]["message"]
 
 
 def test_openai_gateway_chat_applies_memory_route_config(tmp_path, monkeypatch):
