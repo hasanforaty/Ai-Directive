@@ -149,8 +149,10 @@ OpenAI-compatible clients cannot broaden RAG/Web access through request fields.
 Document-grounded gateway routes run strict answer verification by default
 (`strict_grounding:false` opts out, `grounding_verifier_model` selects a
 separate verifier model). The verifier classifies the draft as `direct`,
-`partial`, or `unsupported`, may replace the returned answer with a safer final
-answer, and stores only bounded `grounding_verifier` metadata in audit usage.
+`partial`, `unsupported`, or `not_applicable` for greetings/small talk/procedural
+turns that do not need source support, may replace the returned answer with a
+safer final answer, and stores only bounded `grounding_verifier` metadata in
+audit usage.
 Gateway audit events store only bounded source summaries (`kind`,
 title/url/source/tags) and omit retrieved chunk or memory text.
 Settings management routes under `/api/gateway/*` list/create/update/delete
@@ -509,7 +511,8 @@ generic RAG quality gate used by customer-facing gateway/embed routes: it asks a
 model for schema-constrained JSON with `support_level`, source-support booleans,
 unsupported claims, and `safe_final_answer`. `partial` answers are allowed to
 preserve related source-backed facts, but must explicitly say the direct answer
-is not available before listing related facts.
+is not available before listing related facts; `not_applicable` preserves normal
+chat behavior for non-source-dependent turns like greetings.
 
 ## context.py — per-model history budgeting
 `build(conversation_id, model_id, window=None, memory_mode="auto",

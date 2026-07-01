@@ -76,6 +76,7 @@ function groundingVerifierFromUsage(usage: Record<string, unknown> | null | unde
 function groundingTone(level: string | undefined) {
   if (level === 'direct') return 'border-emerald-900/50 bg-emerald-500/10 text-emerald-300'
   if (level === 'partial') return 'border-amber-900/60 bg-amber-500/10 text-amber-300'
+  if (level === 'not_applicable') return 'border-border bg-secondary text-muted-foreground'
   if (level === 'unsupported') return 'border-red-900/60 bg-red-500/10 text-red-300'
   return 'border-border bg-secondary text-muted-foreground'
 }
@@ -85,7 +86,7 @@ function GroundingVerifierBadge({ verifier }: { verifier?: GroundingVerifierSumm
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
       <Badge variant="outline" className={groundingTone(verifier.support_level)}>
-        {verifier.support_level === 'direct' ? 'Verified from docs' : verifier.support_level === 'partial' ? 'Partially supported' : 'No direct source support'}
+        {verifier.support_level === 'direct' ? 'Verified from docs' : verifier.support_level === 'partial' ? 'Partially supported' : verifier.support_level === 'not_applicable' ? 'No source needed' : 'No direct source support'}
       </Badge>
       {verifier.reason && <span className="text-muted-foreground">{verifier.reason}</span>}
     </div>

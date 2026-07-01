@@ -197,6 +197,65 @@ def test_embed_chat_returns_strict_grounding_metadata(tmp_path, monkeypatch):
     assert transcript["usage"]["grounding_verifier"]["support_level"] == "partial"
 
 
+def test_embed_chat_does_not_force_sources_for_greeting(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    connection = gateway.create_connection(
+        name="Hotel support route",
+        api_style="openai",
+        model_alias="hotel-support",
+        route_type="chat",
+        route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["hotel-demo"]},
+    )["connection"]
+    created = embeds.create_chat(
+        name="Website chat",
+        connection_id=connection["id"],
+        allowed_origins=["http://localhost:5173"],
+    )
+
+    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+        return (
+            "Use retrieved context.\n\nFrom your documents tagged hotel-demo:\n[1] Hotel: Checkout is at 11 AM.",
+            [{"kind": "doc", "n": 1, "title": "Hotel", "source": "guide", "text": "Checkout is at 11 AM.", "tags": doc_tags}],
+        )
+
+    class _FakePattern:
+        async def stream(self, req):
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    async def fake_verify(model_id, question, draft_answer, sources):
+        return {
+            "support_level": "not_applicable",
+            "direct_answer_supported": False,
+            "related_info_supported": False,
+            "unsupported_claims": [],
+            "safe_final_answer": "Hi. How can I help?",
+            "reason": "Greeting; no document answer is needed.",
+        }
+
+    monkeypatch.setattr(main.grounding, "gather", fake_gather)
+    monkeypatch.setattr(main.grounding, "verify_answer", fake_verify)
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/api/embed/chat",
+            json={
+                "key": created["key"],
+                "parent_origin": "http://localhost:5173",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["response"] == "Hi. How can I help?"
+    assert "not available in the sources" not in payload["response"]
+    assert payload["grounding_verifier"]["support_level"] == "not_applicable"
+
+
 def test_embed_chat_enforces_per_session_rate_limit(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
     connection = _gateway_connection()
