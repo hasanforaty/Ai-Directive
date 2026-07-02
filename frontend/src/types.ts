@@ -26,6 +26,7 @@ export type SourceStatus = 'streaming' | 'done' | 'error'
 export interface SourceState {
   text: string
   status: SourceStatus
+  role?: string   // persona name for council member seats
 }
 
 export interface CouncilState {

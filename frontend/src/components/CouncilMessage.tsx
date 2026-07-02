@@ -20,6 +20,11 @@ function MemberPanel({ id, m, compact = false }: { id: string; m: SourceState; c
     <div className={cn('rounded-lg border bg-card p-3', m.status === 'error' ? 'border-red-900/60' : 'border-border')}>
       <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
         <StatusIcon status={m.status} /> {id}
+        {m.role && (
+          <span className="rounded-full border border-primary/40 bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
+            {m.role}
+          </span>
+        )}
       </div>
       <div className="text-sm leading-relaxed">
         {m.text

@@ -230,7 +230,8 @@ def test_chat_forwards_debate_members_and_judge(monkeypatch):
         })
 
     assert response.status_code == 200
-    assert capture.req.options == {"members": ["member-a", "member-b"], "judge": "judge-model"}
+    assert capture.req.options == {"members": ["member-a", "member-b"], "judge": "judge-model",
+                                   "member_systems": {}}
 
 
 @pytest.mark.asyncio

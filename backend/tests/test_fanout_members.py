@@ -193,3 +193,38 @@ async def test_group_duplicate_participants_stream_as_separate_seats(monkeypatch
     )
     events = [ev async for ev in GroupChatPattern().stream(req)]
     assert {ev.source for ev in events if ev.type == "done"} == {"ollama/a", "ollama/a #2"}
+
+
+async def test_council_member_personas_apply_per_seat(monkeypatch):
+    seen: dict[str, list[dict]] = {}
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        # Keyed by first-token answer text below; capture per call order.
+        seen.setdefault(model_id, []).append(messages)
+
+        async def chunks():
+            yield _chunk(f"answer {len(seen[model_id])}")
+
+        return chunks()
+
+    monkeypatch.setattr("app.patterns.council.model_runtime.acompletion", fake_acompletion)
+
+    req = ChatRequest(
+        messages=[{"role": "user", "content": "should we ship?"}],
+        model_id="ollama/a",
+        options={
+            "members": ["ollama/a", "ollama/a"],
+            "judge": "ollama/judge",
+            "member_systems": {"0": "You are the optimist.", "1": "You are the skeptic."},
+        },
+    )
+    [ev async for ev in CouncilPattern().stream(req)]
+
+    member_calls = seen["ollama/a"]
+    systems = [m[0]["content"] for m in member_calls if m[0]["role"] == "system"]
+    assert sorted(systems) == ["You are the optimist.", "You are the skeptic."]
+    # The shared history is intact after each persona prompt.
+    assert all(m[-1] == {"role": "user", "content": "should we ship?"} for m in member_calls)
+    # The judge got no persona system prompt of its own beyond JUDGE_SYSTEM.
+    judge_call = seen["ollama/judge"][0]
+    assert "optimist" not in judge_call[0]["content"]

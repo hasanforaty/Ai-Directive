@@ -373,6 +373,10 @@ class ChatBody(BaseModel):
     # council-only: the panel + the judge. Ignored by single_chat.
     members: list[str] | None = None
     judge: str | None = None
+    # council/debate: optional persona per member seat — {"0": "skeptic", ...}
+    # (seat index → installed agent-role name). Viewpoint diversity, not an
+    # accuracy claim: each member gets the role's system prompt.
+    member_roles: dict[str, str] | None = None
     # group-chat only: the AIs in the room.
     participants: list[str] | None = None
     # grounding: retrieve from your docs / the web before answering (single+council+group).
@@ -408,6 +412,7 @@ class CompleteBody(BaseModel):
     pattern_id: str = "single_chat"
     members: list[str] | None = None      # council panel
     judge: str | None = None              # council judge
+    member_roles: dict[str, str] | None = None  # seat index -> role name
     participants: list[str] | None = None  # group_chat speakers
     use_web: bool = False
     use_docs: bool = False
@@ -2464,6 +2469,30 @@ async def co_storm_scaffold_endpoint(body: CoStormScaffoldBody) -> dict:
     return {"result": result}
 
 
+def _member_role_systems(member_roles: dict[str, str] | None,
+                         member_count: int) -> dict[str, str]:
+    """Resolve seat-index → role-name into seat-index → system prompt.
+
+    Personas are viewpoint diversity for council/debate seats. Unknown role
+    names and out-of-range seats are a 400 — silent fallbacks would misreport
+    which persona answered."""
+    if not member_roles:
+        return {}
+    out: dict[str, str] = {}
+    for seat, role_name in member_roles.items():
+        try:
+            index = int(seat)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"member_roles keys are seat indexes; got {seat!r}")
+        if not (0 <= index < member_count):
+            raise HTTPException(400, f"member_roles seat {seat} is out of range")
+        role = agent_roles.ROLES.get(role_name)
+        if role is None:
+            raise HTTPException(400, f"unknown persona role '{role_name}' — see /api/agent/roles")
+        out[str(index)] = role.system
+    return out
+
+
 def _role_rows() -> list[dict]:
     return [
         {
@@ -3703,7 +3732,8 @@ async def complete(body: CompleteBody, request: Request) -> StreamingResponse:
         messages=budgeted.messages,
         model_id=body.model_id,
         options={"members": body.members, "judge": body.judge,
-                 "participants": body.participants},
+                 "participants": body.participants,
+                 "member_systems": _member_role_systems(body.member_roles, len(body.members or []))},
     )
 
     async def event_stream() -> AsyncIterator[str]:
@@ -4883,7 +4913,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         history = budgeted.messages
         budget_report = budgeted.report
         req = ChatRequest(messages=history, model_id=body.model_id,
-                          options={"members": body.members, "judge": body.judge})
+                          options={"members": body.members, "judge": body.judge,
+                                   "member_systems": _member_role_systems(body.member_roles, len(body.members))})
     else:
         history = await context.build(
             body.conversation_id,
@@ -5080,6 +5111,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                     "memberOrder": body.members,
                     "judgeId": body.judge,
                     "members": {m: by_source.get(m, "") for m in body.members},
+                    **({"memberRoles": body.member_roles} if body.member_roles else {}),
                 }
             if ground_sources:
                 meta_obj["sources"] = ground_sources

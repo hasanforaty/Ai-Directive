@@ -77,7 +77,11 @@ SelfRefinePattern(), DebatePattern(), SelfMoAPattern()]}`. `get_pattern(id)` /
 - **council.py** — N members answer in parallel (streamed through an
   `asyncio.Queue`, tagged by **seat** via `seat_labels`, each guarded by
   `guard_member`), then a judge model synthesizes the best answer from the
-  answers received. Anti-hallucination via agreement. `options={members, judge}`.
+  answers received. Anti-hallucination via agreement. `options={members, judge,
+  member_systems}` — `member_systems` maps seat index → persona system prompt
+  (resolved from installed agent roles by `main._member_role_systems`), giving
+  seats **viewpoint diversity**; it never touches the shared history or the
+  judge, and research says to frame it as perspective, not accuracy.
 - **group_chat.py** — selected AIs answer each user turn in parallel from the
   same room transcript snapshot (seat-tagged and member-guarded like council).
   Same-round replies are not visible to other participants until the round is

@@ -1,13 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { useDownloads } from './downloadStore'
-import type { ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
+import type { AgentRole, ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
 import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
 import { ParticipantPicker } from './components/ParticipantPicker'
-import { BookOpen, Brain, ChevronLeft, ChevronRight, Cpu, Database, Globe, Lightbulb, Link2, Plus, SlidersHorizontal, Sparkles, Wrench, X } from 'lucide-react'
+import { BookOpen, Brain, ChevronLeft, ChevronRight, Cpu, Database, Globe, Lightbulb, Link2, Plus, SlidersHorizontal, Sparkles, Users, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -56,6 +56,55 @@ function normalizeUrls(value: string): string[] {
     return true
   })
 }
+
+function CouncilPersonasPopover({ members, roles, memberRoles, setMemberRoles }: {
+  members: string[]
+  roles: AgentRole[]
+  memberRoles: Record<string, string>
+  setMemberRoles: (next: Record<string, string>) => void
+}) {
+  const activeCount = members.filter((m) => memberRoles[m]).length
+  if (!members.length || !roles.length) return null
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="lg" variant={activeCount ? 'default' : 'outline'} className="gap-1.5" title="Give each council seat a persona (viewpoint diversity)">
+          <Users className="size-3.5" />
+          Personas
+          {activeCount > 0 && (
+            <span className="rounded-full bg-background/20 px-1.5 py-0 text-[10px] leading-4">{activeCount}</span>
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 space-y-2 p-3">
+        <div className="text-sm font-medium">Member personas</div>
+        <p className="text-xs text-muted-foreground">
+          Each seat answers with its persona's system prompt — diverse viewpoints
+          for the judge to weigh, not an accuracy guarantee.
+        </p>
+        {members.map((m) => (
+          <label key={m} className="block text-xs text-muted-foreground">
+            <span className="block truncate" title={m}>{m}</span>
+            <select
+              className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+              value={memberRoles[m] ?? ''}
+              onChange={(e) => {
+                const next = { ...memberRoles }
+                if (e.target.value) next[m] = e.target.value
+                else delete next[m]
+                setMemberRoles(next)
+              }}
+            >
+              <option value="">No persona</option>
+              {roles.map((r) => <option key={r.name} value={r.name} title={r.description}>{r.name}</option>)}
+            </select>
+          </label>
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 
 function PersonaPopover({ conversation, onSaved }: {
   conversation: Conversation | null
@@ -609,6 +658,8 @@ export default function App() {
   const [active, setActive] = useState<Conversation | null>(null)
   const [modelId, setModelId] = useState<string>(() => localStorage.getItem(LAST_MODEL_KEY) ?? '')
   const [members, setMembers] = useState<string[]>([])
+  const [memberRoles, setMemberRoles] = useState<Record<string, string>>({})
+  const [personaRoles, setPersonaRoles] = useState<AgentRole[]>([])
   const [judge, setJudge] = useState<string>('')
   const [participants, setParticipants] = useState<string[]>([])
   const [streaming, setStreaming] = useState(false)
@@ -784,6 +835,11 @@ export default function App() {
     return { schedule, flush }
   }
 
+  useEffect(() => {
+    if (view !== 'council' || personaRoles.length) return
+    void api.agentRoles().then((r) => setPersonaRoles(r.roles)).catch(() => {})
+  }, [view])
+
   function toggleMember(id: string) {
     setMembers((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]))
   }
@@ -918,7 +974,7 @@ export default function App() {
       }
     } else {
       const assistant: Message = { role: 'assistant', content: '', model_id: primaryModel }
-      if (panelPattern) assistant.council = blankCouncil(members, judge)
+      if (panelPattern) assistant.council = blankCouncil(members, judge, memberRoles)
       const render = () => {
         const next = { ...conv, messages: [...history, userMsg, structuredClone(assistant)] }
         updateVisibleConversation(next)
@@ -943,6 +999,9 @@ export default function App() {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: pattern,
         members: panelPattern ? members : undefined,
         judge: panelPattern ? judge : undefined,
+        member_roles: panelPattern && members.some((m) => memberRoles[m])
+          ? Object.fromEntries(members.map((m, i) => [String(i), memberRoles[m]]).filter(([, r]) => r))
+          : undefined,
         use_web: useWeb || undefined,
         use_docs: useDocs || undefined,
         doc_tags: useDocs && selectedDocTags.length ? selectedDocTags : undefined,
@@ -1133,6 +1192,12 @@ export default function App() {
                     selected={members} onToggle={toggleMember}
                     judge={judge} onJudge={setJudge}
                   />
+                  <CouncilPersonasPopover
+                    members={members}
+                    roles={personaRoles}
+                    memberRoles={memberRoles}
+                    setMemberRoles={setMemberRoles}
+                  />
                 </>
               )}
             </header>
@@ -1169,12 +1234,12 @@ export default function App() {
 
 // --- council helpers --------------------------------------------------------
 
-function blankCouncil(members: string[], judge: string): CouncilState {
+function blankCouncil(members: string[], judge: string, roles: Record<string, string> = {}): CouncilState {
   return {
     phase: 'members',
     memberOrder: members,
     judgeId: judge,
-    members: Object.fromEntries(members.map((m) => [m, { text: '', status: 'streaming' as const }])),
+    members: Object.fromEntries(members.map((m) => [m, { text: '', status: 'streaming' as const, role: roles[m] || undefined }])),
     judge: { text: '', status: 'streaming' },
   }
 }

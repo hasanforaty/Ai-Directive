@@ -25,10 +25,16 @@ JUDGE_SYSTEM = (
 )
 
 
-async def _run_member(model_id: str, seat: str, messages: list[dict], queue: asyncio.Queue) -> None:
-    """Stream one member's answer into the shared queue, tagged by its seat."""
+async def _run_member(model_id: str, seat: str, messages: list[dict], queue: asyncio.Queue,
+                      system: str | None = None) -> None:
+    """Stream one member's answer into the shared queue, tagged by its seat.
+
+    `system` is an optional persona prompt for this seat (viewpoint diversity —
+    e.g. optimist vs skeptic panels); it is prepended without touching the
+    shared history the other members see."""
     try:
-        resp = await model_runtime.acompletion(model_id, messages=messages, stream=True)
+        member_messages = ([{"role": "system", "content": system}, *messages] if system else messages)
+        resp = await model_runtime.acompletion(model_id, messages=member_messages, stream=True)
         async for chunk in resp:
             usage = model_runtime.provider_usage_from_chunk(chunk)
             if usage:
@@ -82,6 +88,7 @@ class CouncilPattern(Pattern):
         # Distinct local models that can't co-reside in RAM would evict each
         # other in a swap storm, so those panels run one member at a time.
         seats = seat_labels(members)
+        member_systems: dict[str, str] = req.options.get("member_systems") or {}
         queue: asyncio.Queue = asyncio.Queue()
         answers: dict[str, str] = {seat: "" for seat in seats}
         pairs = list(zip(members, seats))
@@ -91,12 +98,16 @@ class CouncilPattern(Pattern):
                 "phase": "members_sequential",
                 "reason": "these local models do not fit in memory together — running one at a time",
             })
-        waves = [pairs] if concurrent else [[pair] for pair in pairs]
+        indexed = list(enumerate(pairs))
+        waves = [indexed] if concurrent else [[entry] for entry in indexed]
 
         for wave in waves:
             tasks = [
-                asyncio.create_task(guard_member(_run_member(m, seat, req.messages, queue), m, seat, queue))
-                for m, seat in wave
+                asyncio.create_task(guard_member(
+                    _run_member(m, seat, req.messages, queue,
+                                system=member_systems.get(str(index))),
+                    m, seat, queue))
+                for index, (m, seat) in wave
             ]
             finished = 0
             try:

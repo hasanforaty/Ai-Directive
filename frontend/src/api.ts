@@ -719,6 +719,7 @@ export const api = {
       pattern_id?: string
       members?: string[]
       judge?: string
+      member_roles?: Record<string, string>
       participants?: string[]
       attachments?: string[]
       use_web?: boolean
