@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-06-30
+last-verified: 2026-07-02
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -223,7 +223,10 @@ requires explicit trust confirmation and writes catalog servers with
 `enabled:false`, so install itself never starts `npx`/`uvx`; the user must review
 the configured command and enable the server separately. Catalog configs include
 an explicit `_aidir_catalog_review` marker that the scanner accepts only when the
-server key and reviewed command/args still match the curated entry. Microsoft
+server key and reviewed command/args still match the curated entry. The tracked
+`backend/mcp_servers.example.json` is kept in the same catalog-generated shape
+for the starter servers so a copied default config does not drift into a
+"custom/unreviewed" Git check. Microsoft
 MarkItDown is included as a document/URL-to-Markdown converter via
 `uvx markitdown-mcp`, with its `convert_to_markdown` tool treated as read-only;
 it still runs unsandboxed, so only enable it for trusted files and URLs.

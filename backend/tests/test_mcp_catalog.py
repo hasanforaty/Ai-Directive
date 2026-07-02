@@ -1,6 +1,7 @@
 """MCP catalog → config conversion + add/remove config writes (no servers run)."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from app import mcp_catalog, mcp_client
@@ -41,6 +42,21 @@ def test_npx_entry_gets_app_owned_cache(monkeypatch):
 def test_to_config_can_write_disabled_server():
     cfg = mcp_catalog.to_config(mcp_catalog.get("git"), enabled=False)
     assert cfg["enabled"] is False
+
+
+def test_example_config_uses_reviewed_catalog_entries():
+    path = Path(__file__).resolve().parents[1] / "mcp_servers.example.json"
+    data = json.loads(path.read_text())
+    servers = data["mcpServers"]
+
+    for key in ("git", "sequential-thinking", "time", "markitdown"):
+        cfg = servers[key]
+        expected = mcp_catalog.to_config(mcp_catalog.get(key), enabled=False)
+        assert cfg["command"] == expected["command"]
+        assert cfg["args"] == expected["args"]
+        assert cfg["enabled"] is False
+        assert cfg["_aidir_catalog_review"] == {"key": key, "reviewed": True}
+        assert mcp_client._is_catalog_reviewed(key, cfg) is True
 
 
 def test_markitdown_catalog_entry_is_trust_gated_and_read_only_tool():
