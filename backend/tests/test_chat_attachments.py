@@ -543,3 +543,44 @@ def test_regenerate_rejected_for_group_and_empty(tmp_path: Path, monkeypatch):
         "conversation_id": empty["id"], "model_id": "m", "content": "hello", "regenerate": True,
     })
     assert res.status_code == 400
+
+
+async def test_auto_title_renames_first_exchange(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+    from app import model_runtime
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="chat")
+    db.rename_conversation(conv["id"], "what is the plan for tom")
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content='"Tomorrow planning"\n'))])
+
+    monkeypatch.setattr(model_runtime, "acompletion", fake_acompletion)
+    await main._auto_title_conversation(conv["id"], "m", "what is the plan for tom", "here it is",
+                                        placeholder="what is the plan for tom")
+    assert db.get_conversation(conv["id"])["title"] == "Tomorrow planning"
+
+
+async def test_auto_title_never_clobbers_changed_titles_or_fails(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+    from app import model_runtime
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="chat")
+    db.rename_conversation(conv["id"], "My manual title")
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Generated"))])
+
+    monkeypatch.setattr(model_runtime, "acompletion", fake_acompletion)
+    # Placeholder no longer matches → keep the user's title.
+    await main._auto_title_conversation(conv["id"], "m", "q", "a", placeholder="old placeholder")
+    assert db.get_conversation(conv["id"])["title"] == "My manual title"
+
+    async def boom(*a, **k):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(model_runtime, "acompletion", boom)
+    # Failures are silent — the title stays.
+    await main._auto_title_conversation(conv["id"], "m", "q", "a", placeholder="My manual title")
+    assert db.get_conversation(conv["id"])["title"] == "My manual title"

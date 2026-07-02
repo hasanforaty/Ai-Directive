@@ -69,6 +69,11 @@ RAG_CONTEXT_MODEL = os.getenv("AIDIR_RAG_CONTEXT_MODEL", "")
 # hybrid top candidates are re-scored by this model before the final top-k.
 RAG_RERANK_MODEL = os.getenv("AIDIR_RAG_RERANK_MODEL", "")
 
+# Name conversations from their first exchange with one short model call
+# (fire-and-forget; the first-message prefix stays on failure). Set 0 to keep
+# raw first-message titles.
+AUTO_TITLES = os.getenv("AIDIR_AUTO_TITLES", "1").strip().lower() not in {"0", "false", "no", ""}
+
 # --- Second Mind memory -----------------------------------------------------
 # Long-lived user/project notes. Markdown files are the source of truth; SQLite
 # stores a derived index so search, recall, and review queues stay fast.

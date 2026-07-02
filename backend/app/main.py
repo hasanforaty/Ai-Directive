@@ -40,7 +40,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .providers import huggingface, ollama, ollama_library
@@ -4644,6 +4644,36 @@ def chat_attachment_content(aid: str):
     )
 
 
+async def _auto_title_conversation(cid: int, model_id: str, question: str,
+                                   answer: str, placeholder: str) -> None:
+    """Name a conversation from its first exchange (fire-and-forget).
+
+    One short temperature-0 call on the already-warm chat model. Any failure —
+    or a title changed meanwhile — quietly keeps the first-message prefix."""
+    prompt = (
+        "Write a title for this conversation: 3-6 plain words, in the user's "
+        "language, no quotes, no trailing punctuation.\n\n"
+        f"User: {question[:500]}\nAssistant: {answer[:500]}\n\nTitle:"
+    )
+    try:
+        resp = await asyncio.wait_for(
+            model_runtime.acompletion(
+                model_id, messages=[{"role": "user", "content": prompt}],
+                stream=False, temperature=0, max_tokens=24,
+            ),
+            timeout=30,
+        )
+        title = (resp.choices[0].message.content or "").strip().strip('"\'')
+        title = title.splitlines()[0].strip().rstrip(".").strip()
+        if not (0 < len(title) <= 80):
+            return
+        conv = db.get_conversation(cid)
+        if conv and conv["title"] == placeholder:
+            db.rename_conversation(cid, title)
+    except Exception:
+        pass
+
+
 @app.post("/api/chat")
 async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     conv = db.get_conversation(body.conversation_id)
@@ -4688,11 +4718,15 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 for a in attachments
             ],
         })
+    first_exchange = False
+    title_placeholder = body.content[:60]
     if not body.regenerate:
         db.add_message(body.conversation_id, "user", body.content, body.model_id, meta=user_meta)
-        # Auto-title from the first user message.
+        # Placeholder title from the first user message; replaced by a model-
+        # written title once the first answer lands (config.AUTO_TITLES).
         if not conv["messages"]:
-            db.rename_conversation(body.conversation_id, body.content[:60])
+            db.rename_conversation(body.conversation_id, title_placeholder)
+            first_exchange = True
     db.set_conversation_model(body.conversation_id, body.model_id)
 
     # Grounding (single + council + group): retrieve from docs/web on the question and
@@ -4999,6 +5033,11 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 persist_pending_error("\n".join(error_texts))
             elif pending_message:
                 persist_pending_error("No response was produced.")
+            if final and first_exchange and config.AUTO_TITLES:
+                title_task = asyncio.create_task(_auto_title_conversation(
+                    body.conversation_id, body.model_id, body.content, final, title_placeholder))
+                CHAT_RUN_TASKS.add(title_task)
+                title_task.add_done_callback(CHAT_RUN_TASKS.discard)
         except Exception as exc:
             message = str(exc) or exc.__class__.__name__
             await publish({"type": "error", "source": "chat", "text": message, "data": {}})

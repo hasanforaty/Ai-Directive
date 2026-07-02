@@ -212,7 +212,8 @@ completions so models stay warm between turns), `MODEL_CATALOG_TTL_SECONDS`
 (30 — registry cloud-catalog cache), `MEMBER_TIMEOUT_SECONDS` (`180` — per-member
 cut-off for council/group fan-out rounds; `0` disables),
 `RESPONSE_RESERVE_TOKENS`, `RAG_QUERY_REWRITE` (on — standalone-query rewrite
-before grounded retrieval), `ALLOWED_ORIGINS`,
+before grounded retrieval), `AUTO_TITLES` (on — name conversations from the
+first exchange with one short model call), `ALLOWED_ORIGINS`,
 the **Second Mind memory** knobs (`MEMORY_DIR`,
 `PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
 the **Anthropic compatibility** knobs (`ANTHROPIC_COMPAT_TOKEN`,

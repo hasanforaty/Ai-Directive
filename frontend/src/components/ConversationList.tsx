@@ -14,6 +14,17 @@ interface Props {
   onDelete: (id: number) => void
 }
 
+// Relative timestamps keep list rows scannable without eating width.
+function relativeTime(epochSeconds: number): string {
+  if (!epochSeconds) return ''
+  const delta = Date.now() / 1000 - epochSeconds
+  if (delta < 60) return 'now'
+  if (delta < 3600) return `${Math.floor(delta / 60)}m`
+  if (delta < 86400) return `${Math.floor(delta / 3600)}h`
+  if (delta < 7 * 86400) return `${Math.floor(delta / 86400)}d`
+  return new Date(epochSeconds * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
 // The per-page conversation panel (used by Chat, Council and Group pages).
 export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete }: Props) {
   const [query, setQuery] = useState('')
@@ -63,6 +74,7 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
               >
                 <MessageSquare className={cn('hidden size-4 shrink-0 max-lg:block', active && 'text-primary')} />
                 <span className="min-w-0 flex-1 truncate max-lg:hidden" title={c.title || 'Untitled'}>{c.title || 'Untitled'}</span>
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70 max-lg:hidden">{relativeTime(c.created_at)}</span>
                 <button
                   aria-label="Delete conversation"
                   className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-red-400 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-lg:hidden"
