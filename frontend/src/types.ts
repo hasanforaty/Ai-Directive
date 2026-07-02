@@ -406,6 +406,16 @@ export interface DevStatus {
   test_commands: { id: string; label: string; command: string }[]
 }
 
+export interface ConversationSearchHit {
+  conversation_id: number
+  title: string | null
+  kind: string
+  created_at: number
+  message_id: number
+  snippet: string
+  rank: number
+}
+
 export interface RagDocument {
   id: number
   title: string

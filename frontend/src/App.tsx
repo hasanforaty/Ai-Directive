@@ -987,6 +987,7 @@ export default function App() {
         <div className="flex h-full min-w-0 flex-1">
           <ConversationList
             conversations={conversations}
+            kind={convKind ?? undefined}
             activeId={active?.id ?? null}
             onSelect={openConversation}
             onNew={newChat}

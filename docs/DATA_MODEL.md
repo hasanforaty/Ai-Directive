@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`8`; `init_db()` upgrades older DBs to that version and both startup and normal
+`9`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -200,6 +200,9 @@ second datastore). Two derived SQLite indexes support candidate narrowing at sca
 `init_db`) and `rag_vec` (a `sqlite-vec` vec0 table, cosine metric, created
 lazily per embedding dimension and rebuilt on model switch; absent when the
 extension can't load — retrieval falls back to the full scan).
+`messages_fts` (FTS5 over message content, rowid = message id, backfilled at
+`init_db`, maintained by add/update/delete_message and delete_conversation)
+powers `GET /api/conversations/search`.
 `rag_tags(id, name, created_at)` stores normalized tag names,
 and `rag_document_tags(doc_id, tag_id)` is the many-to-many assignment table.
 Retrieval loads chunks and ranks by cosine in Python, optionally filtering to

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MessageSquare, Plus, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { api } from '../api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import type { Conversation } from '../types'
+import type { Conversation, ConversationSearchHit } from '../types'
 
 interface Props {
   conversations: Conversation[]
@@ -12,6 +13,8 @@ interface Props {
   onSelect: (id: number) => void
   onNew: () => void
   onDelete: (id: number) => void
+  /** Conversation kind for server-side content search (chat/council/group). */
+  kind?: string
 }
 
 // Relative timestamps keep list rows scannable without eating width.
@@ -26,13 +29,32 @@ function relativeTime(epochSeconds: number): string {
 }
 
 // The per-page conversation panel (used by Chat, Council and Group pages).
-export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete }: Props) {
+export function ConversationList({ conversations, activeId, onSelect, onNew, onDelete, kind }: Props) {
   const [query, setQuery] = useState('')
+  const [contentHits, setContentHits] = useState<ConversationSearchHit[]>([])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return conversations
     return conversations.filter((c) => (c.title || 'Untitled').toLowerCase().includes(q))
   }, [conversations, query])
+
+  // Titles filter instantly above; message content searches server-side (FTS)
+  // after a short debounce.
+  useEffect(() => {
+    const q = query.trim()
+    if (q.length < 2) {
+      setContentHits([])
+      return
+    }
+    const t = window.setTimeout(() => {
+      api.searchConversations(q, kind).then(setContentHits).catch(() => setContentHits([]))
+    }, 300)
+    return () => clearTimeout(t)
+  }, [query, kind])
+  const titleIds = new Set(filtered.map((c) => c.id))
+  const messageHits = query.trim().length >= 2
+    ? contentHits.filter((h) => !titleIds.has(h.conversation_id))
+    : []
 
   return (
     <aside className="flex w-[240px] shrink-0 flex-col gap-3 border-r border-border bg-card p-3 max-lg:w-[72px]">
@@ -57,7 +79,7 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
           {conversations.length === 0 && (
             <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No conversations yet.</p>
           )}
-          {conversations.length > 0 && filtered.length === 0 && (
+          {conversations.length > 0 && filtered.length === 0 && messageHits.length === 0 && (
             <p className="px-2 py-4 text-sm text-muted-foreground max-lg:hidden">No matches.</p>
           )}
           {filtered.map((c) => {
@@ -85,6 +107,27 @@ export function ConversationList({ conversations, activeId, onSelect, onNew, onD
               </div>
             )
           })}
+          {messageHits.length > 0 && (
+            <div className="max-lg:hidden">
+              <div className="px-2 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                In messages
+              </div>
+              {messageHits.map((h) => (
+                <div
+                  key={`hit-${h.conversation_id}`}
+                  onClick={() => onSelect(h.conversation_id)}
+                  className={cn(
+                    'group cursor-pointer rounded-md px-2.5 py-2 text-sm transition-colors',
+                    h.conversation_id === activeId ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  )}
+                  title={h.title || 'Untitled'}
+                >
+                  <div className="truncate">{h.title || 'Untitled'}</div>
+                  <div className="truncate text-xs text-muted-foreground/80">{h.snippet}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </nav>
       </ScrollArea>
     </aside>

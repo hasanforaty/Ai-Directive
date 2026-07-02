@@ -181,6 +181,7 @@ Real-usecase smoke checklist:
 |---|---|---|
 | GET | `/api/conversations` | list conversations, optionally filtered by `kind` query |
 | POST | `/api/conversations` | create a conversation |
+| GET | `/api/conversations/search` | full-text search across message content: `?q=&kind?=&limit?=` → `{results:[{conversation_id,title,kind,created_at,message_id,snippet,rank}]}` (FTS5 BM25, one row per conversation, `[match]`-marked snippet) |
 | GET | `/api/conversations/{cid}` | fetch a conversation with messages |
 | DELETE | `/api/conversations/{cid}` | delete a conversation |
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |

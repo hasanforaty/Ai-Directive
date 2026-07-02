@@ -29,7 +29,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -499,6 +499,13 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
     # FTS5 ships with SQLite; the vector twin (rag_vec) is created lazily by
     # _ensure_rag_vec because sqlite-vec needs fixed dimensions per model.
     cur.execute("CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(text, title, source)")
+    # Full-text search over chat history (rowid = message id). Maintained by
+    # add/update/delete_message and delete_conversation; backfilled here.
+    cur.execute("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content)")
+    cur.execute(
+        "INSERT INTO messages_fts(rowid, content) "
+        "SELECT id, content FROM messages WHERE id NOT IN (SELECT rowid FROM messages_fts)"
+    )
     cur.execute(
         "INSERT INTO rag_fts(rowid, text, title, source) "
         "SELECT c.id, c.text, d.title, COALESCE(d.source, '') "
@@ -1487,7 +1494,42 @@ def all_attachment_ids() -> set[str]:
 
 def delete_conversation(cid: int) -> None:
     with _cursor() as cur:
+        # Messages cascade via FK; the FTS twin needs explicit cleanup.
+        cur.execute("DELETE FROM messages_fts WHERE rowid IN "
+                    "(SELECT id FROM messages WHERE conversation_id = ?)", (cid,))
         cur.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+
+
+def search_conversations(query: str, kind: str | None = None, limit: int = 20) -> list[dict]:
+    """Full-text search across chat history, best-matching conversations first.
+
+    Returns one row per conversation with an FTS-highlighted `snippet` from its
+    best-ranked message. Empty/no-term queries return []."""
+    terms = re.findall(r"[\w-]+", query.lower())
+    if not terms:
+        return []
+    match = " OR ".join('"' + t.replace('"', "") + '"' for t in terms[:12])
+    with _cursor() as cur:
+        try:
+            # bm25() is only valid in the FTS query itself, so rank per message
+            # in a subquery, then keep each conversation's best-ranked hit
+            # (MIN + bare columns picks that row's snippet/message id).
+            rows = cur.execute(
+                "SELECT ranked.conversation_id, c.title, c.kind, c.created_at, "
+                "ranked.message_id, ranked.snippet, MIN(ranked.rank) AS rank "
+                "FROM (SELECT m.conversation_id, m.id AS message_id, "
+                "  snippet(messages_fts, 0, '[', ']', '…', 12) AS snippet, "
+                "  bm25(messages_fts) AS rank "
+                "  FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid "
+                "  WHERE messages_fts MATCH ? ORDER BY rank LIMIT 200) AS ranked "
+                "JOIN conversations c ON c.id = ranked.conversation_id "
+                + ("WHERE c.kind = ? " if kind else "") +
+                "GROUP BY ranked.conversation_id ORDER BY rank LIMIT ?",
+                (match, kind, limit) if kind else (match, limit),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+    return [dict(r) for r in rows]
 
 
 def rename_conversation(cid: int, title: str) -> None:
@@ -1511,12 +1553,14 @@ def add_message(cid: int, role: str, content: str, model_id: str | None = None,
             (cid, role, content, model_id, meta, time.time()),
         )
         mid = cur.lastrowid
+        cur.execute("INSERT INTO messages_fts(rowid, content) VALUES(?, ?)", (mid, content))
         row = cur.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     return dict(row)
 
 
 def delete_message(mid: int) -> None:
     with _cursor() as cur:
+        cur.execute("DELETE FROM messages_fts WHERE rowid = ?", (mid,))
         cur.execute("DELETE FROM messages WHERE id = ?", (mid,))
 
 
@@ -1538,6 +1582,9 @@ def update_message(mid: int, *, content: str | None = None,
     with _cursor() as cur:
         values.append(mid)
         cur.execute(f"UPDATE messages SET {', '.join(updates)} WHERE id = ?", values)
+        if content is not None:
+            cur.execute("DELETE FROM messages_fts WHERE rowid = ?", (mid,))
+            cur.execute("INSERT INTO messages_fts(rowid, content) VALUES(?, ?)", (mid, content))
         row = cur.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     return dict(row) if row is not None else None
 

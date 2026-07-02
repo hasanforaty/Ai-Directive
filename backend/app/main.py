@@ -4314,6 +4314,12 @@ def new_conversation(body: CreateConversation) -> dict:
     return db.create_conversation(body.title, body.model_id, body.kind)
 
 
+@app.get("/api/conversations/search")
+async def conversations_search(q: str, kind: str | None = None, limit: int = 20) -> dict:
+    """Full-text search across message content (FTS5), best matches first."""
+    return {"results": db.search_conversations(q, kind=kind, limit=max(1, min(limit, 50)))}
+
+
 @app.get("/api/conversations/{cid}")
 def one_conversation(cid: int) -> dict:
     conv = db.get_conversation(cid)

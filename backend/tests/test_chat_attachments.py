@@ -584,3 +584,31 @@ async def test_auto_title_never_clobbers_changed_titles_or_fails(tmp_path: Path,
     # Failures are silent — the title stays.
     await main._auto_title_conversation(conv["id"], "m", "q", "a", placeholder="My manual title")
     assert db.get_conversation(conv["id"])["title"] == "My manual title"
+
+
+def test_conversation_search_finds_content(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    a = db.create_conversation(kind="chat")
+    db.add_message(a["id"], "user", "how do I configure the zeppelin cluster?", "m")
+    db.add_message(a["id"], "assistant", "Set the zeppelin flag in config.", "m")
+    b = db.create_conversation(kind="council")
+    db.add_message(b["id"], "user", "unrelated question about cats", "m")
+
+    res = TestClient(main.app).get("/api/conversations/search", params={"q": "zeppelin"})
+    hits = res.json()["results"]
+    assert len(hits) == 1 and hits[0]["conversation_id"] == a["id"]
+    assert "zeppelin" in hits[0]["snippet"].lower()
+
+    # kind scoping + no stale hits after delete
+    assert db.search_conversations("zeppelin", kind="council") == []
+    db.delete_conversation(a["id"])
+    assert db.search_conversations("zeppelin") == []
+
+
+def test_conversation_search_reflects_updates(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="chat")
+    row = db.add_message(conv["id"], "assistant", "first draft answer", "m")
+    db.update_message(row["id"], content="final quokka answer")
+    assert db.search_conversations("quokka")[0]["conversation_id"] == conv["id"]
+    assert db.search_conversations("draft") == []
