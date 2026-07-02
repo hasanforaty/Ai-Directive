@@ -48,6 +48,9 @@ messages.
   cold-loading member is cancelled (closing its provider stream) and an `error`
   event is queued for its seat, so the round's finished-count still adds up and
   the judge proceeds with the answers received.
+Both patterns also cancel still-running member tasks in a `finally` when their
+generator is closed early (e.g. `/api/complete` closes the stream on client
+disconnect), so an abandoned round stops generating instead of orphaning tasks.
 Debate/self-MoA fan out through `research_common` and do not use these helpers
 yet.
 

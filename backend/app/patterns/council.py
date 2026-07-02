@@ -88,14 +88,21 @@ class CouncilPattern(Pattern):
         ]
 
         finished = 0
-        while finished < len(members):
-            ev = await queue.get()
-            if ev.type == "token":
-                answers[ev.source] += ev.text
-            elif ev.type in ("done", "error"):
-                finished += 1
-            yield ev
-        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            while finished < len(members):
+                ev = await queue.get()
+                if ev.type == "token":
+                    answers[ev.source] += ev.text
+                elif ev.type in ("done", "error"):
+                    finished += 1
+                yield ev
+        finally:
+            # If the consumer stops early (client disconnect closes this
+            # generator), cancel still-running members so they stop generating.
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
         # --- judge synthesizes ---
         yield StreamEvent("status", source="judge", data={"phase": "judge"})

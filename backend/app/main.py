@@ -3558,8 +3558,12 @@ async def download_model(body: DownloadBody) -> StreamingResponse:
 
 
 @app.post("/api/complete")
-async def complete(body: CompleteBody) -> StreamingResponse:
-    """Stateless streaming completion — same pattern engine, no persistence."""
+async def complete(body: CompleteBody, request: Request) -> StreamingResponse:
+    """Stateless streaming completion — same pattern engine, no persistence.
+
+    Nothing is persisted, so when the client disconnects the pattern stream is
+    closed immediately (cancelling council/group member tasks) instead of
+    generating into the void."""
     pattern = get_pattern(body.pattern_id)
     if pattern is None:
         raise HTTPException(400, f"unknown pattern '{body.pattern_id}'")
@@ -3632,14 +3636,23 @@ async def complete(body: CompleteBody) -> StreamingResponse:
             return
         by_source: dict[str, str] = {}
         provider_by_source: dict[str, dict] = {}
-        async for ev in pattern.stream(req):
-            if _consume_provider_usage(ev, provider_by_source):
-                continue
-            if ev.type == "token":
-                by_source[ev.source] = by_source.get(ev.source, "") + ev.text
-            yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
-        usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
-        yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
+        client_gone = False
+        agen = pattern.stream(req)
+        try:
+            async for ev in agen:
+                if _consume_provider_usage(ev, provider_by_source):
+                    continue
+                if ev.type == "token":
+                    by_source[ev.source] = by_source.get(ev.source, "") + ev.text
+                yield _sse({"type": ev.type, "source": ev.source, "text": ev.text, "data": ev.data})
+                if await request.is_disconnected():
+                    client_gone = True
+                    break
+        finally:
+            await agen.aclose()
+        if not client_gone:
+            usage = _usage_snapshot(req=req, output_by_source=by_source, started_at=started_at, provider_by_source=provider_by_source)
+            yield _sse({"type": "status", "source": "usage", "text": "", "data": {"phase": "usage", "usage": usage}})
 
     return StreamingResponse(
         event_stream(),

@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-07-01
+last-verified: 2026-07-02
 -->
 
 # HTTP / SSE API
@@ -182,7 +182,7 @@ Real-usecase smoke checklist:
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
 | POST | `/api/chat` | **SSE** a model reply via a pattern; writes the user message plus a pending assistant row, then updates that row with the final answer/error even if the SSE client disconnects |
-| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, use_memory?, doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?, compact_now?, compact_model?, allow_paid_compaction?}` (council/debate use members+judge; group_chat uses participants; grounding/memory flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`; every run emits `status {phase:"context_budget"}` before model tokens) |
+| POST | `/api/complete` | stateless completion for the CLI and Compare page: `{messages, model_id, pattern_id, members?, judge?, participants?, use_web?, use_docs?, use_memory?, doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?, compact_now?, compact_model?, allow_paid_compaction?}` (council/debate use members+judge; group_chat uses participants; grounding/memory flags emit the same `sources` status frame and web-failure abort behavior as `/api/chat`; every run emits `status {phase:"context_budget"}` before model tokens; on client disconnect the pattern stream is closed immediately — nothing is persisted, and council/group member tasks are cancelled) |
 
 `/api/chat` body: `{conversation_id, model_id, content, pattern_id, members?,
 judge?, participants?, attachments?, use_web?, use_docs?, use_memory?,

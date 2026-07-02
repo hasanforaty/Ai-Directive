@@ -85,6 +85,36 @@ async def test_council_member_timeout_lets_judge_proceed(monkeypatch):
     assert any(ev.type == "done" and ev.source == "judge" for ev in events)
 
 
+async def test_council_cancels_members_when_stream_closed_early(monkeypatch):
+    cancelled = asyncio.Event()
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        async def chunks():
+            try:
+                yield _chunk("first")
+                await asyncio.sleep(30)
+                yield _chunk("never")
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        return chunks()
+
+    monkeypatch.setattr("app.patterns.council.model_runtime.acompletion", fake_acompletion)
+
+    req = ChatRequest(
+        messages=[{"role": "user", "content": "hi"}],
+        model_id="ollama/slow",
+        options={"members": ["ollama/slow"], "judge": "ollama/slow"},
+    )
+    agen = CouncilPattern().stream(req)
+    async for ev in agen:
+        if ev.type == "token":
+            break  # consumer walks away mid-answer (client disconnect)
+    await agen.aclose()
+    await asyncio.wait_for(cancelled.wait(), 1)
+
+
 async def test_group_duplicate_participants_stream_as_separate_seats(monkeypatch):
     async def fake_acompletion(model_id, messages, stream=False, **kwargs):
         async def chunks():
