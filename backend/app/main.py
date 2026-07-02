@@ -270,6 +270,10 @@ class CreateConversation(BaseModel):
 class UpdateSettings(BaseModel):
     ollama_host: str | None = None
     response_profile: str | None = None
+    # RAG models, runtime-configurable ('' clears back to the env default).
+    rag_embed_model: str | None = None
+    rag_rerank_model: str | None = None
+    rag_context_model: str | None = None
 
 
 class ProviderKeyBody(BaseModel):
@@ -615,7 +619,7 @@ class RagIngestBody(BaseModel):
 def _resolve_rag_context_model(contextualize: bool, context_model: str | None) -> str | None:
     if not contextualize and not context_model:
         return None
-    model = (context_model or "").strip() or config.RAG_CONTEXT_MODEL
+    model = (context_model or "").strip() or db.get_setting("rag_context_model") or config.RAG_CONTEXT_MODEL
     if not model:
         raise HTTPException(400, "contextual ingest needs a model — pass context_model "
                                  "or set AIDIR_RAG_CONTEXT_MODEL")
@@ -626,6 +630,8 @@ class RagSearchBody(BaseModel):
     query: str
     k: int | None = None
     tags: list[str] = []
+    # Optional per-search LLM reranker override (falls back to the rag_rerank_model setting).
+    rerank_model: str | None = None
 
 
 class RagTagsBody(BaseModel):
@@ -2655,7 +2661,8 @@ async def rag_search(body: RagSearchBody) -> dict:
     """Retrieve the most relevant chunks for a query (each with its source)."""
     from . import rag, embeddings
     try:
-        return {"results": await rag.retrieve(body.query, body.k, tags=body.tags)}
+        return {"results": await rag.retrieve(body.query, body.k, tags=body.tags,
+                                               rerank=body.rerank_model)}
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -3964,6 +3971,7 @@ async def anthropic_count_tokens(request: Request, body: AnthropicCountTokensBod
 
 @app.get("/api/settings")
 async def get_settings() -> dict:
+    from . import embeddings, rag
     return {
         "ollama_host": ollama.ollama_host(),
         "ollama_reachable": await ollama.is_reachable(),
@@ -3971,6 +3979,9 @@ async def get_settings() -> dict:
         "providers": config.provider_key_status(),
         "secrets_key_configured": secret_store.key_configured(),
         "secrets_key_env": secret_store.SECRETS_KEY_ENV,
+        "rag_embed_model": embeddings.current_model(),
+        "rag_rerank_model": rag.rerank_model(),
+        "rag_context_model": db.get_setting("rag_context_model") or config.RAG_CONTEXT_MODEL,
     }
 
 
@@ -3998,6 +4009,16 @@ async def update_settings(body: UpdateSettings) -> dict:
         db.set_setting("ollama_host", _validate_ollama_host(body.ollama_host))
     if body.response_profile is not None:
         db.set_setting(RESPONSE_PROFILE_KEY, _validate_response_profile(body.response_profile))
+    for key, value in (("rag_embed_model", body.rag_embed_model),
+                       ("rag_rerank_model", body.rag_rerank_model),
+                       ("rag_context_model", body.rag_context_model)):
+        if value is None:
+            continue
+        value = value.strip()
+        if value:
+            db.set_setting(key, value)
+        else:
+            db.delete_setting(key)
     return await get_settings()
 
 

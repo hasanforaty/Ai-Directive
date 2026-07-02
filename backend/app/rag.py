@@ -22,6 +22,53 @@ import re
 
 from . import config, db, embeddings
 
+RAG_RERANK_MODEL_KEY = "rag_rerank_model"
+
+
+def rerank_model() -> str:
+    """Runtime-selected reranker model ('' = off); settings win over env."""
+    try:
+        return db.get_setting(RAG_RERANK_MODEL_KEY) or config.RAG_RERANK_MODEL
+    except Exception:
+        return config.RAG_RERANK_MODEL
+
+
+_RERANK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["scores"],
+    "properties": {"scores": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 10}}},
+}
+
+
+async def _llm_rerank(model_id: str, query: str, hits: list[dict]) -> list[dict]:
+    """Blend one LLM relevance pass into the hybrid ranking (cross-encoder
+    stand-in that needs no extra runtime). Fail-open: any error, or a score list
+    of the wrong length, keeps the hybrid order."""
+    from . import structured
+    passages = [
+        {"n": i + 1, "text": f"{hit.get('context') or ''} {hit['text']}".strip()[:800]}
+        for i, hit in enumerate(hits)
+    ]
+    instruction = (
+        "Score each numbered passage from 0 (irrelevant) to 10 (directly answers) "
+        f"for how well it answers this query:\n{query}\n"
+        f"Return exactly {len(hits)} numbers in passage order."
+    )
+    try:
+        result = await structured.complete_json(model_id, instruction, passages, _RERANK_SCHEMA, max_retries=1)
+        scores = result.get("scores") or []
+        if len(scores) != len(hits):
+            return hits
+        for hit, score in zip(hits, scores):
+            hit["llm_score"] = round(max(0.0, min(10.0, float(score))) / 10.0, 4)
+            hit["score"] = round(0.5 * hit["score"] + 0.5 * hit["llm_score"], 4)
+        hits.sort(key=lambda h: h["score"], reverse=True)
+    except Exception:
+        pass
+    return hits
+
+
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _VECTOR_WEIGHT = 0.72
 _LEXICAL_WEIGHT = 0.28
@@ -268,7 +315,8 @@ def _rerank_diverse(scored: list[dict], k: int) -> list[dict]:
     return selected
 
 
-async def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) -> list[dict]:
+async def retrieve(query: str, k: int | None = None, tags: list[str] | None = None,
+                   rerank: str | None = None) -> list[dict]:
     """Return the top-k chunks for `query`, each with citation info.
 
     Ranking is hybrid: embedding cosine similarity plus a lightweight lexical
@@ -330,7 +378,13 @@ async def retrieve(query: str, k: int | None = None, tags: list[str] | None = No
             "match_reasons": _match_reasons(query, c),
         })
     scored.sort(key=lambda x: x["score"], reverse=True)
-    out = _rerank_diverse(scored, k)
+    # With a reranker, take a wider diverse pool, let the LLM re-score it, then
+    # cut to k; without one, the diverse pool IS the result.
+    effective_rerank = (rerank or "").strip() or rerank_model()
+    pool = max(k * 3, k) if effective_rerank else k
+    out = _rerank_diverse(scored, pool)
+    if effective_rerank and len(out) > 1:
+        out = (await _llm_rerank(effective_rerank, query, out))[:k]
     for hit in out:
         hit["citation"] = _citation_label(hit)
     return out

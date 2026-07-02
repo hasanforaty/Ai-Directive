@@ -11,8 +11,20 @@ from __future__ import annotations
 
 import httpx
 
-from . import config
+from . import config, db
 from .providers import ollama
+
+# Settings key for the runtime-selected embedding model (falls back to the
+# AIDIR_RAG_EMBED_MODEL env default). Switching models marks existing docs
+# stale until /api/rag/reindex re-embeds them.
+RAG_EMBED_MODEL_KEY = "rag_embed_model"
+
+
+def current_model() -> str:
+    try:
+        return db.get_setting(RAG_EMBED_MODEL_KEY) or config.RAG_EMBED_MODEL
+    except Exception:
+        return config.RAG_EMBED_MODEL
 
 
 class EmbeddingError(Exception):
@@ -43,8 +55,9 @@ def scheme() -> str:
     Stored per document so retrieval can tell which query vector matches which
     stored vectors (and which documents need a reindex after a model switch).
     """
-    doc_prefix, _ = _prefixes(config.RAG_EMBED_MODEL)
-    return f"{config.RAG_EMBED_MODEL}|{'prefix' if doc_prefix else 'plain'}"
+    model = current_model()
+    doc_prefix, _ = _prefixes(model)
+    return f"{model}|{'prefix' if doc_prefix else 'plain'}"
 
 
 def scheme_model(value: str) -> str:
@@ -52,7 +65,7 @@ def scheme_model(value: str) -> str:
 
 
 def _prefix_for(kind: str) -> str:
-    doc_prefix, query_prefix = _prefixes(config.RAG_EMBED_MODEL)
+    doc_prefix, query_prefix = _prefixes(current_model())
     if kind == "document":
         return doc_prefix
     if kind == "query":
@@ -100,7 +113,7 @@ async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
     if not texts:
         return []
     host = ollama.ollama_host()
-    model = config.RAG_EMBED_MODEL
+    model = current_model()
     prefix = _prefix_for(kind)
     inputs = [f"{prefix}{text}" for text in texts]
     vectors: list[list[float]] = []

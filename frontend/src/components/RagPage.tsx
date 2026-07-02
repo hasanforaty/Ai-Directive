@@ -42,13 +42,57 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
   const [searchTagInput, setSearchTagInput] = useState('')
   const [hits, setHits] = useState<RagHit[] | null>(null)
   const [searching, setSearching] = useState(false)
+  const [staleDocs, setStaleDocs] = useState(0)
+  const [embedModel, setEmbedModel] = useState('')
+  const [rerankModel, setRerankModel] = useState('')
+  const [contextModel, setContextModel] = useState('')
+  const [savingModels, setSavingModels] = useState(false)
+  const [reindexing, setReindexing] = useState(false)
   const canIngest = mode === 'text' ? !!text.trim() : mode === 'url' ? !!url.trim() : !!file
   const canSearch = !!query.trim()
 
   async function refresh() {
-    try { setDocs(await api.ragDocuments()) } catch (e) { toast.error((e as Error).message) }
+    try {
+      const r = await api.ragDocuments()
+      setDocs(r.documents)
+      setStaleDocs(r.stale_documents ?? 0)
+    } catch (e) { toast.error((e as Error).message) }
   }
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    void refresh()
+    void api.settings().then((s) => {
+      setEmbedModel(s.rag_embed_model ?? '')
+      setRerankModel(s.rag_rerank_model ?? '')
+      setContextModel(s.rag_context_model ?? '')
+    }).catch(() => {})
+  }, [])
+
+  async function saveModels() {
+    setSavingModels(true)
+    try {
+      const s = await api.updateRagSettings({
+        rag_embed_model: embedModel.trim(),
+        rag_rerank_model: rerankModel.trim(),
+        rag_context_model: contextModel.trim(),
+      })
+      setEmbedModel(s.rag_embed_model ?? '')
+      setRerankModel(s.rag_rerank_model ?? '')
+      setContextModel(s.rag_context_model ?? '')
+      toast.success('Retrieval settings saved')
+      await refresh()  // embed-model change may mark documents stale
+    } catch (e) { toast.error((e as Error).message) }
+    finally { setSavingModels(false) }
+  }
+
+  async function reindex() {
+    setReindexing(true)
+    try {
+      const r = await api.ragReindex()
+      toast.success(`Re-embedded ${r.reindexed} document${r.reindexed === 1 ? '' : 's'} (${r.scheme})`)
+      await refresh()
+    } catch (e) { toast.error((e as Error).message) }
+    finally { setReindexing(false) }
+  }
 
   async function ingest() {
     if (mode === 'file' && !file) return
@@ -299,6 +343,48 @@ export function RagPage({ onChanged }: { onChanged?: () => void }) {
             ))}
           </div>
         )}
+      </section>
+
+      {/* Retrieval settings */}
+      <section className="mt-4 rounded-xl border border-border bg-card p-4">
+        <div className="mb-1 flex items-center gap-2">
+          <Search className="size-4 text-primary" />
+          <h2 className="text-base font-semibold">Retrieval settings</h2>
+          {staleDocs > 0 && (
+            <Badge variant="destructive" className="ml-1">{staleDocs} doc{staleDocs === 1 ? '' : 's'} need reindex</Badge>
+          )}
+        </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Ollama model names. Changing the embedding model marks existing documents
+          stale until you reindex; reranker and context models are optional (blank = off).
+        </p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="text-xs text-muted-foreground">
+            Embedding model
+            <Input className="mt-1" value={embedModel} placeholder="nomic-embed-text"
+                   onChange={(e) => setEmbedModel(e.target.value)} />
+          </label>
+          <label className="text-xs text-muted-foreground">
+            Reranker model (optional)
+            <Input className="mt-1" value={rerankModel} placeholder="e.g. ollama/qwen2.5-coder-7b:latest"
+                   onChange={(e) => setRerankModel(e.target.value)} />
+          </label>
+          <label className="text-xs text-muted-foreground">
+            Chunk-context model (optional)
+            <Input className="mt-1" value={contextModel} placeholder="used when an ingest opts in"
+                   onChange={(e) => setContextModel(e.target.value)} />
+          </label>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <Button onClick={() => void saveModels()} disabled={savingModels} className="gap-1.5">
+            {savingModels ? <Loader2 className="size-4 animate-spin" /> : null}
+            Save
+          </Button>
+          <Button variant="outline" onClick={() => void reindex()} disabled={reindexing} className="gap-1.5">
+            {reindexing ? <Loader2 className="size-4 animate-spin" /> : null}
+            {reindexing ? 'Re-embedding…' : `Reindex${staleDocs ? ` (${staleDocs})` : ''}`}
+          </Button>
+        </div>
       </section>
     </main>
   )

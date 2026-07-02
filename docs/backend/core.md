@@ -511,6 +511,13 @@ and filenames can win even when embeddings miss them. Retrieval also returns
 `match_reasons` (`title`, `file`, `exact text`, `title/file terms`) so the UI can
 show why an exact match was promoted. A lightweight diversity reranker penalizes
 repeated chunks from the same document so equally relevant sources stay visible.
+`retrieve(..., rerank?)` can finish with an **LLM rerank**: when a reranker
+model is set (per-call `rerank_model`, else the `rag_rerank_model` setting,
+else `AIDIR_RAG_RERANK_MODEL`), a 3× diverse candidate pool is scored 0-10 by
+one `structured.complete_json` call and blended 50/50 with the hybrid score
+(fail-open to hybrid order). The embedding model is runtime-selectable too:
+`embeddings.current_model()` reads the `rag_embed_model` setting with the env
+default as fallback — switching models marks documents stale for reindex.
 Above `RAG_SCAN_LIMIT` chunks (default 400), retrieval narrows candidates
 through the SQLite indexes — a `sqlite-vec` vec0 KNN table (cosine metric,
 rebuilt on dimension change, maintained on ingest/reindex/delete; optional —

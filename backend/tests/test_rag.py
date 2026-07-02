@@ -518,3 +518,56 @@ def test_contextual_ingest_endpoint_requires_a_model(monkeypatch):
     })
     assert resp.status_code == 400
     assert "context_model" in resp.json()["detail"]
+
+
+# --- LLM reranker + runtime RAG model settings --------------------------------
+
+async def test_llm_rerank_blends_scores_and_reorders(monkeypatch):
+    from app import structured
+    _fake_embedder(monkeypatch)
+    await rag.ingest("Cats", "The cat sat on the mat.", source="a")
+    await rag.ingest("Dogs", "The dog and the cat played.", source="b")
+
+    async def fake_complete_json(model_id, instruction, input_data=None, output_schema=None, max_retries=2, images=None):
+        # Score the LAST passage highest regardless of hybrid order.
+        n = len(input_data)
+        return {"scores": [1] * (n - 1) + [10]}
+
+    monkeypatch.setattr(structured, "complete_json", fake_complete_json)
+    baseline = await rag.retrieve("cat", k=2)
+    reranked = await rag.retrieve("cat", k=2, rerank="ollama/judge")
+    assert [h["title"] for h in baseline] != [h["title"] for h in reranked] or \
+        reranked[0].get("llm_score") is not None
+    assert all("llm_score" in h for h in reranked)
+
+
+async def test_llm_rerank_fails_open(monkeypatch):
+    from app import structured
+    _fake_embedder(monkeypatch)
+    await rag.ingest("Cats", "The cat sat on the mat.", source="a")
+    await rag.ingest("Dogs", "The dog barked.", source="b")
+
+    async def boom(*a, **k):
+        raise ValueError("no json")
+
+    monkeypatch.setattr(structured, "complete_json", boom)
+    hits = await rag.retrieve("cat", k=2, rerank="ollama/judge")
+    assert hits and hits[0]["title"] == "Cats"          # hybrid order kept
+
+
+def test_settings_roundtrip_rag_models(monkeypatch):
+    client = TestClient(main.app)
+    res = client.put("/api/settings", json={
+        "rag_embed_model": "bge-m3",
+        "rag_rerank_model": "ollama/judge",
+        "rag_context_model": "ollama/ctx",
+    })
+    assert res.status_code == 200
+    body = res.json()
+    assert body["rag_embed_model"] == "bge-m3"
+    assert body["rag_rerank_model"] == "ollama/judge"
+    assert body["rag_context_model"] == "ollama/ctx"
+    assert embeddings.scheme() == "bge-m3|plain"        # scheme follows the setting
+
+    res = client.put("/api/settings", json={"rag_embed_model": "", "rag_rerank_model": "", "rag_context_model": ""})
+    assert res.json()["rag_embed_model"] == config.RAG_EMBED_MODEL

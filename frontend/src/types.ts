@@ -203,6 +203,9 @@ export interface Settings {
   providers: Record<string, ProviderKeyStatus>
   secrets_key_configured: boolean
   secrets_key_env: string
+  rag_embed_model: string
+  rag_rerank_model: string
+  rag_context_model: string
 }
 
 export interface GatewayConnection {

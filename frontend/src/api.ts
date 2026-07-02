@@ -76,8 +76,19 @@ export const api = {
     }))
   },
 
-  async ragDocuments(): Promise<RagDocument[]> {
-    return (await json<{ documents: RagDocument[] }>(await fetch('/api/rag/documents'))).documents
+  async ragDocuments(): Promise<{ documents: RagDocument[]; stale_documents: number }> {
+    return json<{ documents: RagDocument[]; stale_documents: number }>(await fetch('/api/rag/documents'))
+  },
+
+  async ragReindex(): Promise<{ documents: number; reindexed: number; scheme: string }> {
+    return json(await fetch('/api/rag/reindex', { method: 'POST' }))
+  },
+
+  /** Update the runtime RAG model settings ('' clears back to the env default). */
+  async updateRagSettings(fields: { rag_embed_model?: string; rag_rerank_model?: string; rag_context_model?: string }): Promise<Settings> {
+    return json<Settings>(await fetch('/api/settings', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields),
+    }))
   },
 
   async ragTags(): Promise<RagTag[]> {

@@ -65,6 +65,9 @@ RAG_SCAN_LIMIT = int(os.getenv("AIDIR_RAG_SCAN_LIMIT", "400"))
 # indexed with the chunk (the original text is what users see). This is the
 # default model for that generation; requests may override per ingest.
 RAG_CONTEXT_MODEL = os.getenv("AIDIR_RAG_CONTEXT_MODEL", "")
+# Optional LLM reranker: when set (env default here, runtime setting wins), the
+# hybrid top candidates are re-scored by this model before the final top-k.
+RAG_RERANK_MODEL = os.getenv("AIDIR_RAG_RERANK_MODEL", "")
 
 # --- Second Mind memory -----------------------------------------------------
 # Long-lived user/project notes. Markdown files are the source of truth; SQLite
