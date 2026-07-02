@@ -9,7 +9,7 @@ const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'council', label: 'Council', hint: 'Many models, one judge', icon: Scale },
   { id: 'group', label: 'Group', hint: 'AIs discuss together', icon: Users },
   { id: 'compare', label: 'Compare', hint: 'Same prompt, many models', icon: Columns2 },
-  { id: 'research', label: 'Research', hint: 'Co-STORM scaffold', icon: Search },
+  { id: 'research', label: 'Research', hint: 'AI-led topic research', icon: Search },
   { id: 'agent', label: 'Agent', hint: 'Reasons & uses tools', icon: Bot },
   { id: 'workflows', label: 'Workflows', hint: 'Chain AI + code steps', icon: Workflow },
   { id: 'knowledge', label: 'Knowledge', hint: 'Documents + retrieval', icon: BookOpen },

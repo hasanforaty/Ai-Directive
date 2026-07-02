@@ -17,7 +17,14 @@ export function FirstRunBanner({ onFixed }: { onFixed?: () => void }) {
   async function refresh() {
     try { setDiag(await api.diagnostics()) } catch { /* backend down — stay quiet */ }
   }
-  useEffect(() => { void refresh() }, [])
+  // Re-check when the tab regains focus so a warning heals itself once the
+  // user has, say, started Ollama — instead of sticking until a full reload.
+  useEffect(() => {
+    void refresh()
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
 
   if (!diag || dismissed) return null
   const problems = diag.checks.filter((c) => c.level !== 'ok')
