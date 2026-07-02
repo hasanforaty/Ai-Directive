@@ -119,7 +119,8 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   friendly Claude Code / Free Claude Code launcher. It lists enabled
   Anthropic-compatible gateway routes when `--route` is omitted, asks for a
   gateway token when one is not provided, can rotate a fresh token with
-  `--rotate-token`, then launches the command with the selected route alias.
+  `--rotate-token`, warns when the selected route has web search/fetch enabled,
+  then launches the command with the selected route alias.
 - **`aidir gateway rotate <id>`** — rotate a route token and print the new
   one-time token.
 - **`aidir gateway delete <id> [--yes]`** — delete/revoke a route.
