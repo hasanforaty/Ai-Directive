@@ -1,11 +1,13 @@
 """Model-call runtime for local/cloud LiteLLM models and AI Directive nodes."""
 
+import os
 from dataclasses import dataclass
 from typing import AsyncIterator
 
 import litellm
 
 from . import registry, remote_nodes
+from .providers import ollama
 
 
 @dataclass
@@ -55,6 +57,48 @@ async def acompletion(model_id: str, *, messages: list[dict], stream: bool = Fal
     if stream and "stream_options" not in kwargs:
         kwargs["stream_options"] = {"include_usage": True}
     return await litellm.acompletion(messages=messages, stream=stream, **kwargs, **registry.resolve(model_id))
+
+
+# Loading a model costs roughly its file size plus KV-cache/runtime overhead;
+# leave the OS and the app real headroom. Deliberately rough — the goal is to
+# catch the clearly-impossible case (two 5-9 GB models on a 16 GB machine)
+# before it becomes a swap storm, not to model Ollama's scheduler precisely.
+_FANOUT_OVERHEAD = 1.25
+_FANOUT_RAM_BUDGET = 0.7
+
+
+def _host_ram_bytes() -> int:
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+async def fanout_fits_in_memory(model_ids: list[str]) -> bool:
+    """Can these models answer **concurrently** on this machine?
+
+    Only distinct local Ollama models compete for RAM (cloud/remote models cost
+    nothing locally; duplicate ids share one loaded copy). Unknown sizes or any
+    lookup failure fail open — a wrong 'sequential' would silently slow down
+    setups that are actually fine.
+    """
+    local = sorted({m[len("ollama/"):] for m in model_ids if m.startswith("ollama/")})
+    if len(local) <= 1:
+        return True
+    ram = _host_ram_bytes()
+    if ram <= 0:
+        return True
+    try:
+        sizes = await ollama.installed()
+    except Exception:
+        return True
+    total = 0
+    for name in local:
+        size = (sizes.get(name) or {}).get("size_bytes") or 0
+        if size <= 0:
+            return True
+        total += size
+    return total * _FANOUT_OVERHEAD <= ram * _FANOUT_RAM_BUDGET
 
 
 def _usage_value(usage, key: str) -> int | None:

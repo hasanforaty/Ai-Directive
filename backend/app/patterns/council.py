@@ -75,34 +75,45 @@ class CouncilPattern(Pattern):
 
         yield StreamEvent("status", data={"phase": "members", "members": members, "judge": judge})
 
-        # --- members answer concurrently ---
+        # --- members answer (concurrently when the models fit in memory) ---
         # Seats (not raw model ids) key the answers and label the events, so
         # picking the same model twice keeps two separate streams; guard_member
         # cuts off a hung/slow member so the judge isn't blocked forever.
+        # Distinct local models that can't co-reside in RAM would evict each
+        # other in a swap storm, so those panels run one member at a time.
         seats = seat_labels(members)
         queue: asyncio.Queue = asyncio.Queue()
         answers: dict[str, str] = {seat: "" for seat in seats}
-        tasks = [
-            asyncio.create_task(guard_member(_run_member(m, seat, req.messages, queue), m, seat, queue))
-            for m, seat in zip(members, seats)
-        ]
+        pairs = list(zip(members, seats))
+        concurrent = await model_runtime.fanout_fits_in_memory(members)
+        if not concurrent:
+            yield StreamEvent("status", data={
+                "phase": "members_sequential",
+                "reason": "these local models do not fit in memory together — running one at a time",
+            })
+        waves = [pairs] if concurrent else [[pair] for pair in pairs]
 
-        finished = 0
-        try:
-            while finished < len(members):
-                ev = await queue.get()
-                if ev.type == "token":
-                    answers[ev.source] += ev.text
-                elif ev.type in ("done", "error"):
-                    finished += 1
-                yield ev
-        finally:
-            # If the consumer stops early (client disconnect closes this
-            # generator), cancel still-running members so they stop generating.
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+        for wave in waves:
+            tasks = [
+                asyncio.create_task(guard_member(_run_member(m, seat, req.messages, queue), m, seat, queue))
+                for m, seat in wave
+            ]
+            finished = 0
+            try:
+                while finished < len(wave):
+                    ev = await queue.get()
+                    if ev.type == "token":
+                        answers[ev.source] += ev.text
+                    elif ev.type in ("done", "error"):
+                        finished += 1
+                    yield ev
+            finally:
+                # If the consumer stops early (client disconnect closes this
+                # generator), cancel still-running members so they stop generating.
+                for t in tasks:
+                    if not t.done():
+                        t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
         # --- judge synthesizes ---
         yield StreamEvent("status", source="judge", data={"phase": "judge"})

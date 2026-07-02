@@ -355,7 +355,11 @@ and LiteLLM. Remote ids (`remote/<node_slug>/<node_model_id>`) are routed by
 `remote_nodes.py` to the configured node's `/api/node/complete` SSE endpoint.
 The helper returns the small subset of LiteLLM's response/chunk shape that the
 patterns, structured-output layer, workflow engine, and context summarizer use.
-`provider_error_text(model_id, exc)` translates common stream failures —
+`fanout_fits_in_memory(model_ids)` estimates whether a fan-out round's distinct
+local Ollama models can be loaded concurrently (installed sizes ×1.25 overhead
+vs 70% of host RAM; fails open on unknown sizes or lookup errors) — council and
+group chat use it to fall back to sequential members on RAM-constrained
+machines. `provider_error_text(model_id, exc)` translates common stream failures —
 missing/rejected API key, rate limit/quota, model-not-found, provider/Ollama
 unreachable — into actionable user-facing messages (pointing at Settings → keys,
 the Models page, or the Ollama host) with the raw provider detail appended

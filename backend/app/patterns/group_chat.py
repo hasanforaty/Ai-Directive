@@ -79,23 +79,35 @@ class GroupChatPattern(Pattern):
             except Exception as exc:
                 await queue.put(StreamEvent("error", source=seat, text=model_runtime.provider_error_text(pid, exc)))
 
-        tasks = [
-            asyncio.create_task(guard_member(run_participant(pid, seat), pid, seat, queue))
-            for pid, seat in zip(participants, seats)
-        ]
-        finished = 0
-        try:
-            while finished < len(participants):
-                ev = await queue.get()
-                if ev.type == "token":
-                    answers[ev.source] += ev.text
-                elif ev.type in ("done", "error"):
-                    finished += 1
-                yield ev
-        finally:
-            # If the consumer stops early (client disconnect closes this
-            # generator), cancel still-running participants so they stop.
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+        # Distinct local models that can't co-reside in RAM would evict each
+        # other in a swap storm, so those rounds run one participant at a time.
+        pairs = list(zip(participants, seats))
+        concurrent = await model_runtime.fanout_fits_in_memory(participants)
+        if not concurrent:
+            yield StreamEvent("status", data={
+                "phase": "members_sequential",
+                "reason": "these local models do not fit in memory together — running one at a time",
+            })
+        waves = [pairs] if concurrent else [[pair] for pair in pairs]
+
+        for wave in waves:
+            tasks = [
+                asyncio.create_task(guard_member(run_participant(pid, seat), pid, seat, queue))
+                for pid, seat in wave
+            ]
+            finished = 0
+            try:
+                while finished < len(wave):
+                    ev = await queue.get()
+                    if ev.type == "token":
+                        answers[ev.source] += ev.text
+                    elif ev.type in ("done", "error"):
+                        finished += 1
+                    yield ev
+            finally:
+                # If the consumer stops early (client disconnect closes this
+                # generator), cancel still-running participants so they stop.
+                for t in tasks:
+                    if not t.done():
+                        t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)

@@ -51,6 +51,14 @@ messages.
 Both patterns also cancel still-running member tasks in a `finally` when their
 generator is closed early (e.g. `/api/complete` closes the stream on client
 disconnect), so an abandoned round stops generating instead of orphaning tasks.
+
+Fan-out is additionally **RAM-aware**: before starting a round, council/group
+ask `model_runtime.fanout_fits_in_memory(model_ids)` whether the panel's
+distinct local Ollama models can co-reside in host RAM (installed sizes ×1.25
+overhead vs 70% of RAM; cloud/remote/duplicate ids cost nothing; unknown sizes
+fail open to concurrent). When they don't fit, the round emits
+`status {phase:"members_sequential"}` and runs members one at a time instead
+of letting concurrent loads evict each other into a swap storm.
 Debate/self-MoA fan out through `research_common` and do not use these helpers
 yet.
 
