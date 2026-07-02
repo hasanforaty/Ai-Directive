@@ -95,12 +95,57 @@ def provider_usage_from_chunk(chunk) -> dict | None:
     }
 
 
+def _provider_label(model_id: str) -> str:
+    if model_id.startswith("ollama/"):
+        return "the local Ollama server"
+    if model_id.startswith("ollamacloud/"):
+        return "Ollama Cloud"
+    if model_id.startswith("openrouter/"):
+        return "OpenRouter"
+    if model_id.startswith("custom/"):
+        parts = model_id.split("/")
+        return parts[1] if len(parts) > 2 else "the custom provider"
+    if model_id.startswith("anthropic/"):
+        return "Anthropic"
+    if model_id.startswith("gemini/"):
+        return "Gemini"
+    if model_id.startswith(("gpt-", "o1", "o3", "o4")):
+        return "OpenAI"
+    return "the provider"
+
+
 def provider_error_text(model_id: str, exc: Exception) -> str:
     """Human-facing provider failure text for chat streams.
 
     Keep the original provider message when we do not recognize it, but translate
-    common gateway/auth failures into something actionable for the user.
+    common gateway/auth failures into something actionable for the user. The raw
+    detail is appended (truncated) so nothing is lost for debugging.
     """
-    raw = str(exc)
+    raw = str(exc) or exc.__class__.__name__
     lowered = raw.lower()
-    return raw
+    provider = _provider_label(model_id)
+    detail = raw if len(raw) <= 200 else raw[:200] + "…"
+
+    friendly = None
+    if any(marker in lowered for marker in (
+        "missing credentials", "api key", "api_key", "authenticationerror",
+        "unauthorized", "invalid_api_key", "401",
+    )):
+        friendly = (f"{provider} rejected the request: no valid API key. "
+                    "Add or update the key in Settings → Cloud API keys, then retry.")
+    elif any(marker in lowered for marker in ("rate limit", "ratelimit", "429", "quota")):
+        friendly = (f"{provider} rate limit or quota hit for '{model_id}'. "
+                    "Wait a moment and retry, or check your plan/billing.")
+    elif any(marker in lowered for marker in ("not found", "notfounderror", "does not exist", "no such model")):
+        friendly = (f"Model '{model_id}' isn't available from {provider} — it may "
+                    "not be installed/pulled, or the id is wrong. Check the Models page.")
+    elif any(marker in lowered for marker in ("connection", "connect", "timed out", "timeout", "unreachable")):
+        if model_id.startswith("ollama/"):
+            friendly = ("Can't reach the local Ollama server — is it running? "
+                        "Check the Ollama host in Settings.")
+        else:
+            friendly = f"Can't reach {provider} — network problem or the service is down. Retry in a moment."
+
+    if friendly is None:
+        return raw
+    return f"{friendly} ({detail})"

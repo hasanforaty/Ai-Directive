@@ -355,9 +355,13 @@ and LiteLLM. Remote ids (`remote/<node_slug>/<node_model_id>`) are routed by
 `remote_nodes.py` to the configured node's `/api/node/complete` SSE endpoint.
 The helper returns the small subset of LiteLLM's response/chunk shape that the
 patterns, structured-output layer, workflow engine, and context summarizer use.
-`provider_error_text(model_id, exc)` preserves provider failure text for stream
-errors; `provider_smoke.py` classifies common auth, quota, rate-limit, network,
-and client-rejected failures when the user runs an explicit live smoke check.
+`provider_error_text(model_id, exc)` translates common stream failures —
+missing/rejected API key, rate limit/quota, model-not-found, provider/Ollama
+unreachable — into actionable user-facing messages (pointing at Settings → keys,
+the Models page, or the Ollama host) with the raw provider detail appended
+truncated; unrecognized errors pass through verbatim. `provider_smoke.py`
+classifies common auth, quota, rate-limit, network, and client-rejected
+failures when the user runs an explicit live smoke check.
 
 `remote_nodes.list_models()` discovers enabled configured nodes, decrypts their
 stored token with `AI_DIRECTIVE_SECRETS_KEY`, calls `/api/node/models`, and
