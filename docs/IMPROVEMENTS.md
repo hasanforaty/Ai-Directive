@@ -58,7 +58,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## Performance — app speed
 
-- **P-A1 · `/api/models` is a 2.4–6.6 s hot path** · perf-app · Models
+- ~~**P-A1 · `/api/models` is a 2.4–6.6 s hot path**~~ **FIXED** in `65473ec` (cached + parallel; measured 40–54 ms warm) · perf-app · Models
   picker/everywhere + [registry.py:175](../backend/app/registry.py) →
   `list_models()` · **Observed:** `curl` of `/api/models` measured 2.38 s /
   6.63 s / 4.01 s on three consecutive warm calls (15.8 kB payload).
@@ -88,7 +88,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   streaming state out of the App root (context split or zustand).
   · **Effort:** S for (1)+(2), M for (3)(4) · **Impact:** smooth streaming on
   long chats; council (N simultaneous streams) benefits most.
-- **P-A3 · `/api/diagnostics` takes ~3.8 s** · perf-app · first-run banner +
+- ~~**P-A3 · `/api/diagnostics` takes ~3.8 s**~~ **FIXED** by `65473ec` (rides the catalog cache; measured ~80 ms) · perf-app · first-run banner +
   Dev page · **Observed:** 3.79 s on a healthy system (it live-checks cloud
   providers the same way as P-A1). `FirstRunBanner` awaits it on every app
   mount. **Fix:** reuse the P-A1 cache for the cloud/model checks; return
@@ -107,7 +107,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   endpoints; keep a single cached connection per thread instead of
   open/close per query. · **Effort:** M · **Impact:** insurance against
   event-loop stalls as usage grows; cheaper per-query overhead.
-- **P-A5 · Polling runs regardless of visibility / page** · perf-app ·
+- **P-A5 · Polling runs regardless of visibility / page** — *visibility gating shipped in `fd068b9`; slim run-poll payloads still open* · perf-app ·
   [MemoryPanel.tsx:58](../frontend/src/components/MemoryPanel.tsx) polls
   `/api/models/loaded` every 4 s; [WorkflowsPage.tsx:150](../frontend/src/components/WorkflowsPage.tsx)
   ticks every 1 s; agent page polls ~1.5 s · **[code-read]** Polls continue
@@ -137,7 +137,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 ## Performance — model inference speed
 
 - **P-M1 · No RAM-fit guardrail or per-member timeout for multi-model
-  fan-out** · perf-model + bug · Council/Group/Compare ·
+  fan-out** — *per-member timeout + early-close cancellation shipped in `172ca3e`/`4d7a84a`; the RAM-fit check, sequential fallback, and loading status remain open* · perf-model + bug · Council/Group/Compare ·
   [council.py:81-91](../backend/app/patterns/council.py) fires
   `asyncio.create_task` per member and waits until **all** finish — no
   timeout, no fit check · **Observed:** members `qwen2.5-coder-7b` (5.1 GB)
@@ -157,8 +157,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   RAM. · **Effort:** M · **Impact:** the moat feature (council/compare)
   becomes *usable* on the hardware the product targets; no more hangs or
   crashes.
-- **P-M2 · No `keep_alive` management on the chat path; cold reloads are
-  frequent and invisible** · perf-model · all patterns ·
+- ~~**P-M2 · No `keep_alive` management on the chat path**~~ **PARTLY FIXED** in `95f34ba` (keep_alive 30m on local completions); the "loading model…" status remains open · perf-model · all patterns ·
   [registry.py:213-221](../backend/app/registry.py) `resolve()` passes
   `num_ctx` but not `keep_alive`; warm/load exists only as the manual
   endpoint [main.py:3487](../backend/app/main.py) · **Observed:** warm first
@@ -170,7 +169,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   emit the "loading model…" status from P-M1(c). · **Effort:** S ·
   **Impact:** eliminates the most common "why is it suddenly slow" moment —
   10× first-token difference.
-- **P-M3 · `/api/complete` never cancels on client disconnect** · perf-model
+- ~~**P-M3 · `/api/complete` never cancels on client disconnect**~~ **FIXED** in `4d7a84a` (disconnect check + member-task cancellation) · perf-model
   + bug · CLI + council testing path ·
   [main.py:3560-3561](../backend/app/main.py) — handler takes no `Request`,
   so unlike `/api/chat` (which checks `is_disconnected()`), a closed
@@ -192,7 +191,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   on `structured.complete_json`/`decide` calls where outputs are small
   JSON. · **Effort:** S · **Impact:** lower memory per loaded model (helps
   P-M1 co-residency), bounded worst-case latency on agent/workflow steps.
-- **P-M5 · Structured-output retries are unpinned and can triple cost** ·
+- ~~**P-M5 · Structured-output retries are unpinned**~~ **PARTLY FIXED** in `c94feb5` (temperature=0); Ollama format:json and num_predict caps remain open ·
   perf-model · [structured.py:109-131](../backend/app/structured.py) ·
   **[code-read]** `complete_json` retries up to 2× on validation failure,
   resending the full context each time, with no `temperature` set (LiteLLM
@@ -213,7 +212,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## Feature improvements & gaps
 
-- **F-1 · No stop / regenerate / edit-message in chat** · feature · Chat
+- **F-1 · No stop / regenerate / edit-message in chat** — *Stop shipped in `cad0ba4`; regenerate/edit still open* · feature · Chat
   header + [api.ts](../frontend/src/api.ts) (`streamChat` has no
   AbortSignal; only agent/workflow have cancel endpoints) · **Observed:**
   once Send is pressed there is no way to stop a 14 s (or 10 min, see P-M1)
@@ -282,7 +281,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## UX / friction / bugs
 
-- **UX-1 · Duplicate council members silently merge** · bug ·
+- ~~**UX-1 · Duplicate council members silently merge**~~ **FIXED** in `172ca3e` (seat-keyed members; also adds the P-M1 per-member timeout, default 180 s) · bug ·
   [council.py:80](../backend/app/patterns/council.py) `answers = {m: "" for
   m in members}` keys by model id · **Observed:** council with
   `[qwen, qwen]` produced interleaved tokens under one source and the judge
@@ -290,7 +289,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   twice into one stream. Picking the same model twice (a legitimate
   self-consistency setup) is silently broken. **Fix:** key members by seat
   index (`member-0:model_id`), label sources accordingly. · **Effort:** S.
-- **UX-2 · Raw LiteLLM/provider error strings shown to users** · UX ·
+- ~~**UX-2 · Raw LiteLLM/provider error strings shown to users**~~ **FIXED** in `8589319` · UX ·
   Chat error events · **Observed:** chatting with `gpt-4o` and no key
   streams `litellm.InternalServerError: OpenAIException - Missing
   credentials… workload_identity, admin_api_key…` into the transcript. The
@@ -298,7 +297,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   add one in Settings → Providers" with a link; keep the raw text behind a
   details toggle. Same treatment for model-not-found and Ollama-down.
   · **Effort:** S · **Impact:** first-run trust; errors become actionable.
-- **UX-3 · Empty message is accepted and sent to the model** · bug ·
+- ~~**UX-3 · Empty message is accepted and sent to the model**~~ **FIXED** in `7d83852` · bug ·
   [main.py:349](../backend/app/main.py) `ChatBody.content` has no
   min-length; **Observed:** POST with `content:""` streamed a context
   budget and invoked the model. UI Send should disable on empty; backend
@@ -316,13 +315,13 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   red during loads (per stabilization report). One status event when
   first-token exceeds ~3 s ("Loading qwen2.5-coder-7b into memory…") would
   reframe the entire wait. Pairs with P-M1(c)/P-M2. · **Effort:** S.
-- **UX-6 · First-run diagnostics never refresh** · UX ·
+- ~~**UX-6 · First-run diagnostics never refresh**~~ **FIXED** in `61874a6` · UX ·
   [FirstRunBanner.tsx:17](../frontend/src/components/FirstRunBanner.tsx)
   fetches once on mount **[code-read]** — if the user starts Ollama after
   opening the app, the warning sticks until manual reload (banner has a
   re-check button, but it doesn't self-heal). Re-poll on visibility change
   or after Settings saves. · **Effort:** S.
-- **UX-7 · "Research — Co-STORM scaffold" is unexplained jargon** · UX ·
+- ~~**UX-7 · "Research — Co-STORM scaffold" is unexplained jargon**~~ **FIXED** in `61874a6` · UX ·
   NavRail · **Observed** in the nav; every other entry has a plain-language
   subtitle ("Many models, one judge"). Rename the subtitle ("AI-led
   collaborative research (experimental)") and add an in-page explainer.
