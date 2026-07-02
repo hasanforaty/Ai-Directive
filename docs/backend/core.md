@@ -207,7 +207,9 @@ clear those rows per widget.
 ## config.py — runtime configuration
 Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 `DB_PATH`, `DEFAULT_OLLAMA_HOST`, `OLLAMA_NUM_CTX` (8192 — set explicitly so
-Ollama doesn't silently truncate), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
+Ollama doesn't silently truncate), `OLLAMA_KEEP_ALIVE` (`30m` — passed on local
+completions so models stay warm between turns), `MODEL_CATALOG_TTL_SECONDS`
+(30 — registry cloud-catalog cache), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **Second Mind memory** knobs (`MEMORY_DIR`,
 `PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
 the **Anthropic compatibility** knobs (`ANTHROPIC_COMPAT_TOKEN`,
@@ -296,7 +298,9 @@ The single source of truth for "what can I chat with" and how to call it.
   immediately. Local Ollama listing is never cached (it must reflect
   pulls/removals at once).
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
-  ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx`;
+  ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx` +
+  `keep_alive` (`config.OLLAMA_KEEP_ALIVE`, default `30m`; `""` falls back to
+  the daemon default) so warm models don't idle out into 10s+ cold reloads;
   **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +
   `config.OLLAMA_CLOUD_BASE` (ollama.com `/v1`, OpenAI-compatible) + the resolved
   `ollama` key; **OpenRouter** ids (`openrouter/<name>`) → `openai/<name>` +

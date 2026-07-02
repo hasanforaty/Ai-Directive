@@ -21,6 +21,11 @@ DEFAULT_OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 # "forgetting". We set this explicitly; the context manager budgets to it.
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 
+# How long Ollama keeps a model loaded after a request. Ollama's default (~5m)
+# means the next turn after a short pause pays a 10s+ cold reload; we ask for
+# longer. Set to "" to fall back to the daemon default, "-1" for resident.
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+
 # Tokens we hold back from the window for the model's reply + prompt overhead.
 RESPONSE_RESERVE_TOKENS = int(os.getenv("RESPONSE_RESERVE_TOKENS", "1200"))
 

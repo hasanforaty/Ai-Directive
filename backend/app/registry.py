@@ -283,6 +283,8 @@ def resolve(model_id: str) -> dict:
             "api_base": ollama.ollama_host(),
             # Explicit context size so Ollama doesn't silently truncate old turns.
             "num_ctx": config.OLLAMA_NUM_CTX,
+            # Keep the model warm between turns; a cold reload costs 10s+.
+            **({"keep_alive": config.OLLAMA_KEEP_ALIVE} if config.OLLAMA_KEEP_ALIVE else {}),
         }
     if model_id.startswith("openrouter/"):
         # OpenRouter via its OpenAI-compatible endpoint + the OpenRouter API key.
