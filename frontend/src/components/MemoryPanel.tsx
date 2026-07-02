@@ -54,11 +54,19 @@ export function MemoryPanel({ installed, hostRamGb, onChanged }: Props) {
   async function refresh() {
     try { setLoaded(await api.loadedModels()) } catch { /* daemon down — keep last */ }
   }
-  // Poll while the panel is mounted (the Models page is visible).
+  // Poll while the panel is mounted (the Models page is visible), but skip
+  // ticks while the tab is hidden and catch up when it becomes visible again.
   useEffect(() => {
     void refresh()
-    const id = window.setInterval(refresh, 4000)
-    return () => clearInterval(id)
+    const id = window.setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 4000)
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const totalGb = loaded.reduce((s, m) => s + m.size_gb, 0)

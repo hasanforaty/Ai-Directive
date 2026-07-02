@@ -147,7 +147,7 @@ export function WorkflowsPage() {
   const [, setTick] = useState(0)
   useEffect(() => {
     if (busy !== 'run') return
-    const t = setInterval(() => setTick((n) => n + 1), 1000)
+    const t = setInterval(() => { if (!document.hidden) setTick((n) => n + 1) }, 1000)
     return () => clearInterval(t)
   }, [busy])
 
