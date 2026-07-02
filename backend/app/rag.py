@@ -7,9 +7,11 @@ datastore, no numpy, fine for local single-user corpora. Each retrieved chunk
 carries its document title + source so answers can **cite** where a fact came
 from.
 
-Scale path (documented, not built): swap the in-Python cosine pass for
-`sqlite-vec` KNN and/or SQLite FTS5 BM25 behind `retrieve()` — the storage /
-retrieval seam is isolated here.
+Scale path (built): above `RAG_SCAN_LIMIT` chunks, retrieval narrows
+candidates through SQLite indexes — `sqlite-vec` vec0 KNN (when the extension
+loads) plus FTS5 BM25 — then runs the same hybrid scorer on that bounded set.
+Small corpora keep the exact full scan, and every index failure falls back to
+it, so results never depend on the extension being present.
 """
 
 from __future__ import annotations
@@ -232,19 +234,35 @@ async def retrieve(query: str, k: int | None = None, tags: list[str] | None = No
     been ingested or no candidate has a positive signal.
     """
     k = k or config.RAG_TOP_K
-    chunks = db.all_rag_chunks(tags=tags)
+    # At scale, narrow candidates through the SQLite indexes (vec0 KNN + FTS5
+    # BM25) instead of loading and scoring every chunk in Python. Small corpora
+    # keep the exact full scan — identical results, no index dependency. Chunks
+    # awaiting reindex after a model switch aren't in the vec index but stay
+    # reachable through the FTS side.
+    current = embeddings.scheme()
+    current_model = embeddings.scheme_model(current)
+    qvec_current: list[float] | None = None
+    chunks: list[dict] = []
+    if db.rag_chunk_count() > config.RAG_SCAN_LIMIT:
+        qvec_current = await embeddings.embed_one(query, kind="query")
+        ids = db.rag_candidate_ids(
+            qvec_current if db.rag_vec_available() else None,
+            _tokens(query), limit=max(80, k * 8),
+        )
+        if ids:
+            chunks = db.rag_chunks_by_ids(ids, tags=tags)
+    if not chunks:
+        chunks = db.all_rag_chunks(tags=tags)
     if not chunks:
         return []
     # One query vector per stored embedding scheme: current-scheme docs get the
     # task-prefixed query, pre-prefix docs of the same model get the plain
     # query, and docs from a *different* model score lexical-only (their vector
     # space is incomparable) until /api/rag/reindex re-embeds them.
-    current = embeddings.scheme()
-    current_model = embeddings.scheme_model(current)
     qvec_by_scheme: dict[str, list[float] | None] = {}
     for scheme in {c.get("embedding_scheme") or "" for c in chunks}:
         if scheme == current:
-            qvec_by_scheme[scheme] = await embeddings.embed_one(query, kind="query")
+            qvec_by_scheme[scheme] = qvec_current if qvec_current is not None else await embeddings.embed_one(query, kind="query")
         elif embeddings.scheme_model(scheme) in ("", current_model):
             qvec_by_scheme[scheme] = await embeddings.embed_one(query, kind="plain")
         else:

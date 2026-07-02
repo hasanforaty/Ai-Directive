@@ -413,3 +413,49 @@ async def test_rag_search_tool_accepts_tag_scope(monkeypatch):
     out = await tools.run_tool(tool, {"query": "cat", "tags": ["finance"]}, tools.ToolContext())
 
     assert [h["title"] for h in out["results"]] == ["Money"]
+
+
+# --- indexed candidate narrowing (FTS5 + sqlite-vec) -------------------------
+
+async def test_indexed_retrieval_matches_full_scan(monkeypatch):
+    """Force the index path (scan limit 0) and check the same top hit wins."""
+    _fake_embedder(monkeypatch)
+    await rag.ingest("Cats", "The cat sat on the mat.", source="cats.md")
+    await rag.ingest("Money", "Quarterly finance report about budgets.", source="money.md")
+    await rag.ingest("Dogs", "The dog barked at dawn.", source="dogs.md")
+
+    full = await rag.retrieve("tell me about the cat", k=2)
+
+    monkeypatch.setattr(config, "RAG_SCAN_LIMIT", 0)
+    narrowed = await rag.retrieve("tell me about the cat", k=2)
+
+    assert narrowed and narrowed[0]["title"] == full[0]["title"] == "Cats"
+
+
+async def test_indexed_retrieval_respects_tag_scope(monkeypatch):
+    _fake_embedder(monkeypatch)
+    await rag.ingest("Cats A", "The cat sat on the mat.", source="a", tags=["animals"])
+    await rag.ingest("Cats B", "The cat chased finance spreadsheets.", source="b", tags=["finance"])
+
+    monkeypatch.setattr(config, "RAG_SCAN_LIMIT", 0)
+    hits = await rag.retrieve("cat", k=5, tags=["finance"])
+    assert hits and all(h["title"] == "Cats B" for h in hits)
+
+
+async def test_deleting_document_cleans_indexes(monkeypatch):
+    _fake_embedder(monkeypatch)
+    doc = await rag.ingest("Cats", "The cat sat on the mat.", source="a")
+    db.delete_rag_document(doc["id"])
+    assert db.rag_candidate_ids(None, ["cat"], limit=10) == set()
+
+
+def test_fts_backfill_covers_preexisting_chunks(monkeypatch):
+    # Rows inserted behind the index's back are picked up by init_db's backfill.
+    with db._cursor() as cur:
+        cur.execute("INSERT INTO rag_documents(title, source, embedding_scheme, created_at) "
+                    "VALUES('Legacy', 'legacy.md', '', 0)")
+        doc_id = cur.lastrowid
+        cur.execute("INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) "
+                    "VALUES(?, 0, 'legacy zebra text', '[1.0]', 1)", (doc_id,))
+    db.init_db()
+    assert db.rag_candidate_ids(None, ["zebra"], limit=10) != set()

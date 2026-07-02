@@ -56,6 +56,10 @@ RAG_TOP_K = int(os.getenv("AIDIR_RAG_TOP_K", "5"))
 # verbatim). One short temperature-0 call on the already-selected chat model;
 # fails open to the raw question. Set 0/false to disable.
 RAG_QUERY_REWRITE = os.getenv("AIDIR_RAG_QUERY_REWRITE", "1").strip().lower() not in {"0", "false", "no", ""}
+# Above this many chunks, retrieval narrows candidates through the SQLite
+# FTS5/sqlite-vec indexes instead of scoring every chunk in Python. Small
+# corpora keep the exact full scan (identical results, no index dependency).
+RAG_SCAN_LIMIT = int(os.getenv("AIDIR_RAG_SCAN_LIMIT", "400"))
 
 # --- Second Mind memory -----------------------------------------------------
 # Long-lived user/project notes. Markdown files are the source of truth; SQLite

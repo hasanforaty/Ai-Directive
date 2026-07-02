@@ -506,21 +506,24 @@ and filenames can win even when embeddings miss them. Retrieval also returns
 `match_reasons` (`title`, `file`, `exact text`, `title/file terms`) so the UI can
 show why an exact match was promoted. A lightweight diversity reranker penalizes
 repeated chunks from the same document so equally relevant sources stay visible.
+Above `RAG_SCAN_LIMIT` chunks (default 400), retrieval narrows candidates
+through the SQLite indexes — a `sqlite-vec` vec0 KNN table (cosine metric,
+rebuilt on dimension change, maintained on ingest/reindex/delete; optional —
+skipped when the extension can't load) unioned with FTS5 BM25 matches — and
+runs the same hybrid scorer on that bounded set; small corpora keep the exact
+full scan and any index failure falls back to it.
 Retrieval optionally limits candidates to documents with selected Knowledge tags
 and returns
 `[{chunk_id, doc_id, title, source, source_label, citation, ordinal, text, score,
 vector_score, lexical_score, rerank_score, match_reasons}]` so answers can cite
-the source and debugging/UI confidence views can see which signal won. Scale path
-(documented, isolated to this module): swap vector ranking for `sqlite-vec` KNN
-and/or lexical ranking for SQLite FTS5 BM25 behind the same `retrieve()` seam.
-Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
+the source and debugging/UI confidence views can see which signal won. Exposed as the read-only `rag_search` tool and the `/api/rag/*` endpoints; URL
 ingest always preflights through `web.fetch` (SSRF-safe) and can then prefer the
 enabled MarkItDown MCP converter with built-in fetch text as fallback. File
 ingest accepts multipart uploads for text-like files, PDF, DOCX, and XLSX using
 the shared extraction helper or, when explicitly requested, the enabled
 MarkItDown MCP converter with built-in fallback.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
-`RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
+`RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`, `RAG_SCAN_LIMIT`.
 
 ## grounding.py — grounded chat (retrieve-then-answer)
 `async rewrite_query(model_id, history, question)` turns a follow-up into a

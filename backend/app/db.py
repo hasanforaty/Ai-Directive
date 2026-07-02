@@ -45,7 +45,37 @@ class UnsupportedSchemaVersion(RuntimeError):
     """Raised when the DB was created by newer code than this checkout."""
 
 
+# sqlite-vec is a loadable extension for in-SQL vector KNN. Optional at
+# runtime: if the wheel or extension loading is unavailable on this platform,
+# RAG falls back to the in-Python cosine scan (correct, just slower at scale).
+try:
+    import sqlite_vec as _sqlite_vec
+    _VEC_IMPORTABLE = True
+except Exception:                       # pragma: no cover - platform dependent
+    _sqlite_vec = None
+    _VEC_IMPORTABLE = False
+_vec_loadable: bool | None = None       # resolved on first connection
+
+
+def rag_vec_available() -> bool:
+    return bool(_VEC_IMPORTABLE and _vec_loadable)
+
+
+def _try_load_vec(conn: sqlite3.Connection) -> None:
+    global _vec_loadable
+    if not _VEC_IMPORTABLE or _vec_loadable is False:
+        return
+    try:
+        conn.enable_load_extension(True)
+        _sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+        _vec_loadable = True
+    except Exception:                   # pragma: no cover - platform dependent
+        _vec_loadable = False
+
+
 def _configure_connection(conn: sqlite3.Connection) -> None:
+    _try_load_vec(conn)
     conn.execute("PRAGMA foreign_keys = ON")
     # Concurrency hardening: several SSE patterns + the scheduler write at once.
     # WAL lets readers and a writer coexist; busy_timeout makes a contending
@@ -461,6 +491,16 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
     rdcols = [r[1] for r in cur.execute("PRAGMA table_info(rag_documents)").fetchall()]
     if "embedding_scheme" not in rdcols:
         cur.execute("ALTER TABLE rag_documents ADD COLUMN embedding_scheme TEXT NOT NULL DEFAULT ''")
+    # Lexical index for RAG candidate narrowing at scale (rowid = chunk id).
+    # FTS5 ships with SQLite; the vector twin (rag_vec) is created lazily by
+    # _ensure_rag_vec because sqlite-vec needs fixed dimensions per model.
+    cur.execute("CREATE VIRTUAL TABLE IF NOT EXISTS rag_fts USING fts5(text, title, source)")
+    cur.execute(
+        "INSERT INTO rag_fts(rowid, text, title, source) "
+        "SELECT c.id, c.text, d.title, COALESCE(d.source, '') "
+        "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
+        "WHERE c.id NOT IN (SELECT rowid FROM rag_fts)"
+    )
 
 
 # --- Second Mind memory -----------------------------------------------------
@@ -1788,6 +1828,107 @@ def _delete_orphan_rag_tags(cur: sqlite3.Cursor) -> None:
     )
 
 
+_RAG_VEC_DIMS_KEY = "rag_vec_dims"
+
+
+def _ensure_rag_vec(cur: sqlite3.Cursor, dims: int) -> bool:
+    """Create/recreate the vec0 KNN table for `dims`, repopulating from stored
+    JSON vectors on dimension change (model switch). False when vec is off."""
+    if not rag_vec_available() or dims <= 0:
+        return False
+    row = cur.execute("SELECT value FROM settings WHERE key = ?", (_RAG_VEC_DIMS_KEY,)).fetchone()
+    current = int(row["value"]) if row and str(row["value"]).isdigit() else 0
+    exists = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rag_vec'"
+    ).fetchone() is not None
+    if exists and current == dims:
+        return True
+    if exists:
+        cur.execute("DROP TABLE rag_vec")
+    cur.execute(f"CREATE VIRTUAL TABLE rag_vec USING vec0(embedding float[{dims}] distance_metric=cosine)")
+    cur.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (_RAG_VEC_DIMS_KEY, str(dims)))
+    rows = cur.execute("SELECT id, embedding, dims FROM rag_chunks").fetchall()
+    for r in rows:
+        if int(r["dims"]) == dims:
+            cur.execute("INSERT INTO rag_vec(rowid, embedding) VALUES (?, ?)", (r["id"], r["embedding"]))
+    return True
+
+
+def _vec_upsert(cur: sqlite3.Cursor, chunk_id: int, embedding_json: str, dims: int) -> None:
+    if not _ensure_rag_vec(cur, dims):
+        return
+    cur.execute("DELETE FROM rag_vec WHERE rowid = ?", (chunk_id,))
+    cur.execute("INSERT INTO rag_vec(rowid, embedding) VALUES (?, ?)", (chunk_id, embedding_json))
+
+
+def rag_chunk_count() -> int:
+    with _cursor() as cur:
+        return int(cur.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0])
+
+
+def rag_candidate_ids(qvec: list[float] | None, terms: list[str], limit: int = 80) -> set[int]:
+    """Candidate chunk ids from the vec KNN and FTS5 BM25 indexes (union).
+
+    Used to bound scoring work on large corpora; the hybrid scorer then ranks
+    only these. Either index may be unavailable — callers treat an empty result
+    as "fall back to the full scan"."""
+    ids: set[int] = set()
+    with _cursor() as cur:
+        if qvec is not None and rag_vec_available():
+            try:
+                rows = cur.execute(
+                    "SELECT rowid FROM rag_vec WHERE embedding MATCH ? AND k = ?",
+                    (json.dumps(qvec), limit),
+                ).fetchall()
+                ids.update(int(r["rowid"]) for r in rows)
+            except sqlite3.Error:
+                pass
+        if terms:
+            match = " OR ".join('"' + t.replace('"', '') + '"' for t in terms[:12])
+            try:
+                rows = cur.execute(
+                    "SELECT rowid FROM rag_fts WHERE rag_fts MATCH ? ORDER BY bm25(rag_fts) LIMIT ?",
+                    (match, limit),
+                ).fetchall()
+                ids.update(int(r["rowid"]) for r in rows)
+            except sqlite3.Error:
+                pass
+    return ids
+
+
+def rag_chunks_by_ids(ids: set[int], tags: list[str] | None = None) -> list[dict]:
+    """Load specific chunks (with doc metadata), optionally tag-scoped."""
+    if not ids:
+        return []
+    names = _tag_names(tags)
+    id_list = sorted(ids)
+    placeholders = ",".join("?" for _ in id_list)
+    with _cursor() as cur:
+        if names:
+            tag_placeholders = ",".join("?" for _ in names)
+            rows = cur.execute(
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
+                "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
+                "JOIN rag_document_tags dt ON dt.doc_id = d.id "
+                "JOIN rag_tags t ON t.id = dt.tag_id "
+                f"WHERE c.id IN ({placeholders}) AND t.name IN ({tag_placeholders}) "
+                "GROUP BY c.id",
+                (*id_list, *names),
+            ).fetchall()
+        else:
+            rows = cur.execute(
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
+                f"FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id WHERE c.id IN ({placeholders})",
+                id_list,
+            ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["embedding"] = json.loads(d["embedding"])
+        out.append(d)
+    return out
+
+
 def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]],
                         tags: list[str] | None = None, embedding_scheme: str = "") -> dict:
     """Insert a document and its (text, embedding) chunks in one transaction.
@@ -1799,10 +1940,15 @@ def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, 
         cur.execute("INSERT INTO rag_documents(title, source, embedding_scheme, created_at) VALUES(?, ?, ?, ?)",
                     (title, source, embedding_scheme, time.time()))
         doc_id = cur.lastrowid
-        cur.executemany(
-            "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
-            [(doc_id, i, text, json.dumps(vec), len(vec)) for i, (text, vec) in enumerate(chunks)],
-        )
+        for i, (text, vec) in enumerate(chunks):
+            cur.execute(
+                "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
+                (doc_id, i, text, json.dumps(vec), len(vec)),
+            )
+            chunk_id = cur.lastrowid
+            cur.execute("INSERT INTO rag_fts(rowid, text, title, source) VALUES(?, ?, ?, ?)",
+                        (chunk_id, text, title, source or ""))
+            _vec_upsert(cur, chunk_id, json.dumps(vec), len(vec))
         for tag in _tag_names(tags):
             tag_id = _ensure_tag(cur, tag)
             cur.execute("INSERT OR IGNORE INTO rag_document_tags(doc_id, tag_id) VALUES(?, ?)", (doc_id, tag_id))
@@ -1905,12 +2051,23 @@ def update_rag_doc_embeddings(doc_id: int, vectors: list[list[float]], embedding
         for row, vec in zip(rows, vectors):
             cur.execute("UPDATE rag_chunks SET embedding = ?, dims = ? WHERE id = ?",
                         (json.dumps(vec), len(vec), row["id"]))
+            _vec_upsert(cur, int(row["id"]), json.dumps(vec), len(vec))
         cur.execute("UPDATE rag_documents SET embedding_scheme = ? WHERE id = ?",
                     (embedding_scheme, doc_id))
 
 
 def delete_rag_document(doc_id: int) -> None:
     with _cursor() as cur:
+        chunk_ids = [r["id"] for r in cur.execute(
+            "SELECT id FROM rag_chunks WHERE doc_id = ?", (doc_id,)).fetchall()]
+        if chunk_ids:
+            placeholders = ",".join("?" for _ in chunk_ids)
+            cur.execute(f"DELETE FROM rag_fts WHERE rowid IN ({placeholders})", chunk_ids)
+            if rag_vec_available():
+                try:
+                    cur.execute(f"DELETE FROM rag_vec WHERE rowid IN ({placeholders})", chunk_ids)
+                except sqlite3.Error:
+                    pass
         cur.execute("DELETE FROM rag_chunks WHERE doc_id = ?", (doc_id,))
         cur.execute("DELETE FROM rag_document_tags WHERE doc_id = ?", (doc_id,))
         cur.execute("DELETE FROM rag_documents WHERE id = ?", (doc_id,))

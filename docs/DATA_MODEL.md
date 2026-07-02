@@ -195,7 +195,12 @@ scheme its vectors were produced with — `<model>|prefix` or `<model>|plain`,
 `''` for pre-scheme rows; `POST /api/rag/reindex` re-embeds stale docs); `rag_chunks(id, doc_id→documents, ordinal, text,
 embedding, dims)` holds its overlapping text chunks, each with its embedding as a
 **JSON float array** in `embedding` (vectors live in the existing SQLite — no
-second datastore). `rag_tags(id, name, created_at)` stores normalized tag names,
+second datastore). Two derived SQLite indexes support candidate narrowing at scale: `rag_fts`
+(FTS5 over chunk text/title/source, rowid = chunk id, backfilled at
+`init_db`) and `rag_vec` (a `sqlite-vec` vec0 table, cosine metric, created
+lazily per embedding dimension and rebuilt on model switch; absent when the
+extension can't load — retrieval falls back to the full scan).
+`rag_tags(id, name, created_at)` stores normalized tag names,
 and `rag_document_tags(doc_id, tag_id)` is the many-to-many assignment table.
 Retrieval loads chunks and ranks by cosine in Python, optionally filtering to
 documents with selected tags; the sqlite-vec scale path would replace the
