@@ -58,14 +58,57 @@ def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -
     return [c for c in chunks if c]
 
 
-async def ingest(title: str, text: str, source: str | None = None, tags: list[str] | None = None) -> dict:
-    """Chunk → embed → store a document. Returns {id, title, chunks, dims}."""
+_CONTEXT_PROMPT = (
+    "Document title: {title}\n"
+    "Document beginning:\n{head}\n\n"
+    "Chunk from this document:\n{chunk}\n\n"
+    "Write 1-2 short sentences situating this chunk within the document "
+    "(what it is about and where it fits), so the chunk can be found by "
+    "search without the rest of the document. Output ONLY those sentences."
+)
+
+
+async def _contextualize_chunks(model_id: str, title: str, text: str, chunks: list[str]) -> list[str | None]:
+    """Anthropic-style contextual retrieval: a short model-generated context per
+    chunk, embedded and lexically indexed with it. Per-chunk failures degrade to
+    no context rather than failing the ingest."""
+    from . import model_runtime
+    head = text[:2500]
+    contexts: list[str | None] = []
+    for chunk in chunks:
+        try:
+            resp = await model_runtime.acompletion(
+                model_id,
+                messages=[{"role": "user", "content": _CONTEXT_PROMPT.format(
+                    title=title, head=head, chunk=chunk[:2000])}],
+                stream=False, temperature=0, max_tokens=120, timeout=60,
+            )
+            context = (resp.choices[0].message.content or "").strip()
+            contexts.append(context[:600] or None)
+        except Exception:
+            contexts.append(None)
+    return contexts
+
+
+async def ingest(title: str, text: str, source: str | None = None, tags: list[str] | None = None,
+                 context_model: str | None = None) -> dict:
+    """Chunk → embed → store a document. Returns {id, title, chunks, dims}.
+
+    With `context_model` set (or `config.RAG_CONTEXT_MODEL` as the default the
+    caller passes through), each chunk is embedded as `context + chunk` — the
+    original text is still what users see and cite."""
     chunks = chunk_text(text)
     if not chunks:
         raise ValueError("nothing to ingest (empty text)")
-    vectors = await embeddings.embed(chunks, kind="document")  # raises EmbeddingError if unavailable
+    contexts: list[str | None] = [None] * len(chunks)
+    if context_model:
+        contexts = await _contextualize_chunks(context_model, title, text, chunks)
+    embed_texts = [f"{ctx}\n\n{chunk}" if ctx else chunk for ctx, chunk in zip(contexts, chunks)]
+    vectors = await embeddings.embed(embed_texts, kind="document")  # raises EmbeddingError if unavailable
     result = db.create_rag_document(title, source, list(zip(chunks, vectors)), tags=tags,
-                                    embedding_scheme=embeddings.scheme())
+                                    embedding_scheme=embeddings.scheme(), contexts=contexts)
+    if context_model:
+        result["contextualized"] = sum(1 for c in contexts if c)
     return {"title": title, **result}           # {title, id, chunks, dims}
 
 
@@ -164,7 +207,7 @@ def _lexical_scores(query: str, chunks: list[dict]) -> dict[int, float]:
     docs = []
     df: Counter[str] = Counter()
     for chunk in chunks:
-        text = f"{chunk.get('title') or ''} {chunk.get('source') or ''} {chunk.get('text') or ''}"
+        text = f"{chunk.get('title') or ''} {chunk.get('source') or ''} {chunk.get('context') or ''} {chunk.get('text') or ''}"
         counts = Counter(_tokens(text))
         docs.append((chunk["id"], text.lower(), counts, sum(counts.values())))
         for term in q_terms:
@@ -279,7 +322,7 @@ async def retrieve(query: str, k: int | None = None, tags: list[str] | None = No
         scored.append({
             "chunk_id": c["id"],
             "doc_id": c["doc_id"], "title": c["title"], "source": c["source"],
-            "ordinal": c["ordinal"], "text": c["text"],
+            "ordinal": c["ordinal"], "text": c["text"], "context": c.get("context"),
             "score": round(combined, 4),
             "vector_score": round(vector_score, 4),
             "lexical_score": round(lexical_score, 4),

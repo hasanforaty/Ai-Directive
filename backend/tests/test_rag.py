@@ -459,3 +459,62 @@ def test_fts_backfill_covers_preexisting_chunks(monkeypatch):
                     "VALUES(?, 0, 'legacy zebra text', '[1.0]', 1)", (doc_id,))
     db.init_db()
     assert db.rag_candidate_ids(None, ["zebra"], limit=10) != set()
+
+
+# --- contextual retrieval (opt-in) -------------------------------------------
+
+async def test_contextual_ingest_embeds_and_indexes_context(monkeypatch):
+    from types import SimpleNamespace
+    from app import model_runtime
+
+    embedded: list[str] = []
+
+    async def fake_embed(texts, kind="document"):
+        embedded.extend(texts)
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+    async def fake_embed_one(t, kind="query"):
+        return [1.0, 0.0, 0.0]
+
+    monkeypatch.setattr(embeddings, "embed", fake_embed)
+    monkeypatch.setattr(embeddings, "embed_one", fake_embed_one)
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content="This chunk covers the zebra migration section of the wildlife report."))])
+
+    monkeypatch.setattr(model_runtime, "acompletion", fake_acompletion)
+
+    res = await rag.ingest("Wildlife", "The animals crossed the river.",
+                           context_model="ollama/ctx-model")
+    assert res["contextualized"] == 1
+    # The embedded text carries the generated context; the stored text doesn't.
+    assert any("zebra migration" in t for t in embedded)
+    hits = await rag.retrieve("zebra migration report", k=1)
+    assert hits and hits[0]["text"] == "The animals crossed the river."
+    assert "zebra migration" in hits[0]["context"]
+    assert hits[0]["lexical_score"] > 0          # context is lexically searchable
+
+
+async def test_contextual_ingest_survives_model_failure(monkeypatch):
+    from app import model_runtime
+    _fake_embedder(monkeypatch)
+
+    async def boom(*a, **k):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(model_runtime, "acompletion", boom)
+    res = await rag.ingest("Pets", "The cat sat.", context_model="ollama/ctx-model")
+    assert res["contextualized"] == 0            # degraded, not failed
+    hits = await rag.retrieve("cat", k=1)
+    assert hits and hits[0]["context"] is None
+
+
+def test_contextual_ingest_endpoint_requires_a_model(monkeypatch):
+    _fake_embedder(monkeypatch)
+    monkeypatch.setattr(config, "RAG_CONTEXT_MODEL", "")
+    resp = TestClient(main.app).post("/api/rag/documents", json={
+        "text": "some text", "contextualize": True,
+    })
+    assert resp.status_code == 400
+    assert "context_model" in resp.json()["detail"]

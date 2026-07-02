@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`7`; `init_db()` upgrades older DBs to that version and both startup and normal
+`8`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -193,7 +193,7 @@ The RAG corpus (see `rag.py`). `rag_documents(id, title, source, embedding_schem
 one ingested document (`embedding_scheme` records the model + task-prefix
 scheme its vectors were produced with — `<model>|prefix` or `<model>|plain`,
 `''` for pre-scheme rows; `POST /api/rag/reindex` re-embeds stale docs); `rag_chunks(id, doc_id→documents, ordinal, text,
-embedding, dims)` holds its overlapping text chunks, each with its embedding as a
+context, embedding, dims)` holds its overlapping text chunks, each with its embedding as a
 **JSON float array** in `embedding` (vectors live in the existing SQLite — no
 second datastore). Two derived SQLite indexes support candidate narrowing at scale: `rag_fts`
 (FTS5 over chunk text/title/source, rowid = chunk id, backfilled at

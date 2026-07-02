@@ -29,7 +29,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -402,6 +402,7 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             doc_id      INTEGER NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
             ordinal     INTEGER NOT NULL,   -- chunk index within the document
             text        TEXT NOT NULL,
+            context     TEXT,               -- optional model-generated situating context
             embedding   TEXT NOT NULL,      -- JSON float array (cosine KNN in Python)
             dims        INTEGER NOT NULL
         );
@@ -491,6 +492,9 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
     rdcols = [r[1] for r in cur.execute("PRAGMA table_info(rag_documents)").fetchall()]
     if "embedding_scheme" not in rdcols:
         cur.execute("ALTER TABLE rag_documents ADD COLUMN embedding_scheme TEXT NOT NULL DEFAULT ''")
+    rccols = [r[1] for r in cur.execute("PRAGMA table_info(rag_chunks)").fetchall()]
+    if "context" not in rccols:
+        cur.execute("ALTER TABLE rag_chunks ADD COLUMN context TEXT")
     # Lexical index for RAG candidate narrowing at scale (rowid = chunk id).
     # FTS5 ships with SQLite; the vector twin (rag_vec) is created lazily by
     # _ensure_rag_vec because sqlite-vec needs fixed dimensions per model.
@@ -1907,7 +1911,7 @@ def rag_chunks_by_ids(ids: set[int], tags: list[str] | None = None) -> list[dict
         if names:
             tag_placeholders = ",".join("?" for _ in names)
             rows = cur.execute(
-                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.context, c.embedding, d.title, d.source, d.embedding_scheme "
                 "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
                 "JOIN rag_document_tags dt ON dt.doc_id = d.id "
                 "JOIN rag_tags t ON t.id = dt.tag_id "
@@ -1917,7 +1921,7 @@ def rag_chunks_by_ids(ids: set[int], tags: list[str] | None = None) -> list[dict
             ).fetchall()
         else:
             rows = cur.execute(
-                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.context, c.embedding, d.title, d.source, d.embedding_scheme "
                 f"FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id WHERE c.id IN ({placeholders})",
                 id_list,
             ).fetchall()
@@ -1930,24 +1934,30 @@ def rag_chunks_by_ids(ids: set[int], tags: list[str] | None = None) -> list[dict
 
 
 def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]],
-                        tags: list[str] | None = None, embedding_scheme: str = "") -> dict:
+                        tags: list[str] | None = None, embedding_scheme: str = "",
+                        contexts: list[str | None] | None = None) -> dict:
     """Insert a document and its (text, embedding) chunks in one transaction.
 
-    Returns ingestion observability counts: {id, chunks, dims}.
+    `contexts` (optional, parallel to chunks) stores model-generated situating
+    context per chunk; it is lexically indexed with the chunk but the original
+    text stays what users see. Returns ingestion observability counts.
     """
     dims = len(chunks[0][1]) if chunks else 0
+    contexts = contexts or [None] * len(chunks)
     with _cursor() as cur:
         cur.execute("INSERT INTO rag_documents(title, source, embedding_scheme, created_at) VALUES(?, ?, ?, ?)",
                     (title, source, embedding_scheme, time.time()))
         doc_id = cur.lastrowid
         for i, (text, vec) in enumerate(chunks):
+            context = (contexts[i] or "").strip() or None
             cur.execute(
-                "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
-                (doc_id, i, text, json.dumps(vec), len(vec)),
+                "INSERT INTO rag_chunks(doc_id, ordinal, text, context, embedding, dims) VALUES(?, ?, ?, ?, ?, ?)",
+                (doc_id, i, text, context, json.dumps(vec), len(vec)),
             )
             chunk_id = cur.lastrowid
+            fts_text = f"{context}\n{text}" if context else text
             cur.execute("INSERT INTO rag_fts(rowid, text, title, source) VALUES(?, ?, ?, ?)",
-                        (chunk_id, text, title, source or ""))
+                        (chunk_id, fts_text, title, source or ""))
             _vec_upsert(cur, chunk_id, json.dumps(vec), len(vec))
         for tag in _tag_names(tags):
             tag_id = _ensure_tag(cur, tag)
@@ -2010,7 +2020,7 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
         if names:
             placeholders = ",".join("?" for _ in names)
             rows = cur.execute(
-                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.context, c.embedding, d.title, d.source, d.embedding_scheme "
                 "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
                 "JOIN rag_document_tags dt ON dt.doc_id = d.id "
                 "JOIN rag_tags t ON t.id = dt.tag_id "
@@ -2020,7 +2030,7 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
             ).fetchall()
         else:
             rows = cur.execute(
-                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, "
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.context, c.embedding, "
                 "d.title, d.source, d.embedding_scheme FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
             ).fetchall()
     out = []
@@ -2032,12 +2042,14 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
 
 
 def rag_doc_chunk_texts(doc_id: int) -> list[str]:
-    """Chunk texts of one document in ordinal order (for re-embedding)."""
+    """Embeddable chunk texts of one document in ordinal order (for
+    re-embedding). Includes the stored situating context when present, matching
+    what was embedded at ingest."""
     with _cursor() as cur:
         rows = cur.execute(
-            "SELECT text FROM rag_chunks WHERE doc_id = ? ORDER BY ordinal", (doc_id,)
+            "SELECT text, context FROM rag_chunks WHERE doc_id = ? ORDER BY ordinal", (doc_id,)
         ).fetchall()
-    return [r["text"] for r in rows]
+    return [f"{r['context']}\n\n{r['text']}" if r["context"] else r["text"] for r in rows]
 
 
 def update_rag_doc_embeddings(doc_id: int, vectors: list[list[float]], embedding_scheme: str) -> None:

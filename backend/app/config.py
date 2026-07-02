@@ -60,6 +60,11 @@ RAG_QUERY_REWRITE = os.getenv("AIDIR_RAG_QUERY_REWRITE", "1").strip().lower() no
 # FTS5/sqlite-vec indexes instead of scoring every chunk in Python. Small
 # corpora keep the exact full scan (identical results, no index dependency).
 RAG_SCAN_LIMIT = int(os.getenv("AIDIR_RAG_SCAN_LIMIT", "400"))
+# Contextual retrieval (opt-in): when an ingest asks for it, each chunk gets a
+# short model-generated context situating it in its document, embedded and
+# indexed with the chunk (the original text is what users see). This is the
+# default model for that generation; requests may override per ingest.
+RAG_CONTEXT_MODEL = os.getenv("AIDIR_RAG_CONTEXT_MODEL", "")
 
 # --- Second Mind memory -----------------------------------------------------
 # Long-lived user/project notes. Markdown files are the source of truth; SQLite

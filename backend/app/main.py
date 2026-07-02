@@ -605,6 +605,21 @@ class RagIngestBody(BaseModel):
     url: str | None = None
     tags: list[str] = []
     converter: str = "built-in"
+    # Contextual retrieval (slower ingest): a short model-generated context is
+    # embedded/indexed with each chunk. `context_model` overrides the
+    # AIDIR_RAG_CONTEXT_MODEL default.
+    contextualize: bool = False
+    context_model: str | None = None
+
+
+def _resolve_rag_context_model(contextualize: bool, context_model: str | None) -> str | None:
+    if not contextualize and not context_model:
+        return None
+    model = (context_model or "").strip() or config.RAG_CONTEXT_MODEL
+    if not model:
+        raise HTTPException(400, "contextual ingest needs a model — pass context_model "
+                                 "or set AIDIR_RAG_CONTEXT_MODEL")
+    return model
 
 
 class RagSearchBody(BaseModel):
@@ -2579,7 +2594,8 @@ async def rag_ingest(body: RagIngestBody) -> dict:
     if not text or not text.strip():
         raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
     try:
-        result = await rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
+        result = await rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags,
+                                  context_model=_resolve_rag_context_model(body.contextualize, body.context_model))
         if converter_used:
             result["converter"] = converter_used
         if conversion_warning:
@@ -2592,7 +2608,9 @@ async def rag_ingest(body: RagIngestBody) -> dict:
 @app.post("/api/rag/files")
 async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form(None),
                           tags: str | None = Form(None),
-                          converter: str = Form("built-in")) -> dict:
+                          converter: str = Form("built-in"),
+                          contextualize: bool = Form(False),
+                          context_model: str | None = Form(None)) -> dict:
     """Ingest an uploaded local file into the persistent Knowledge/RAG corpus."""
     from . import rag, embeddings
 
@@ -2618,7 +2636,8 @@ async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form
             raise HTTPException(400, "nothing to ingest (empty extracted text)")
         doc_title = (title or "").strip() or Path(name).stem or _default_rag_title(text)
         tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
-        result = await rag.ingest(doc_title, text, source=name, tags=tag_list)
+        result = await rag.ingest(doc_title, text, source=name, tags=tag_list,
+                                  context_model=_resolve_rag_context_model(contextualize, context_model))
         result["converter"] = converter_used
         if conversion_warning:
             result["conversion_warning"] = conversion_warning

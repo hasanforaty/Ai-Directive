@@ -490,8 +490,13 @@ daemon down) with an actionable message → endpoints surface it as HTTP 503.
 
 ## rag.py — retrieval over your documents (with citations)
 `chunk_text(text)` makes overlapping character windows (prefers paragraph/sentence
-breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `async ingest(title, text, source,
-tags?)` chunks → embeds → stores via `db.create_rag_document`, returning
+breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `async ingest(title, text, source, tags?, context_model?)` chunks → embeds →
+stores; with `context_model` set it first generates **contextual retrieval**
+context per chunk (1-2 sentences situating it in the document, temperature 0,
+per-chunk failures degrade to no context) which is embedded and lexically
+indexed with the chunk while the original text stays what users see/cite.
+Requests opt in with `contextualize`/`context_model`; `RAG_CONTEXT_MODEL` is
+the default model. Plain `ingest` via `db.create_rag_document`, returning
 ingestion observability counts `{title, id, chunks, dims, tags}`.
 `async retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
 vector + lexical score in plain Python** (no numpy/second datastore — fine for
@@ -523,7 +528,8 @@ ingest accepts multipart uploads for text-like files, PDF, DOCX, and XLSX using
 the shared extraction helper or, when explicitly requested, the enabled
 MarkItDown MCP converter with built-in fallback.
 Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
-`RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`, `RAG_SCAN_LIMIT`.
+`RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`, `RAG_SCAN_LIMIT`,
+`RAG_CONTEXT_MODEL`.
 
 ## grounding.py — grounded chat (retrieve-then-answer)
 `async rewrite_query(model_id, history, question)` turns a follow-up into a
