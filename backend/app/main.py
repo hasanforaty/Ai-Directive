@@ -3587,6 +3587,8 @@ async def complete(body: CompleteBody, request: Request) -> StreamingResponse:
     context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         question = _latest_user_text(messages)
+        if (body.use_web or body.use_docs) and len(messages) > 1:
+            question = await grounding.rewrite_query(body.model_id, messages[:-1], question)
         block, ground_sources = await grounding.gather(
             question, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )
@@ -4646,8 +4648,13 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     grounding_error: str | None = None
     context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
+        # Follow-ups ("what about the second one?") retrieve nothing verbatim;
+        # rewrite them into standalone queries from the prior turns (fail-open).
+        retrieval_query = body.content
+        if (body.use_web or body.use_docs) and conv["messages"]:
+            retrieval_query = await grounding.rewrite_query(body.model_id, conv["messages"], body.content)
         block, ground_sources = await grounding.gather(
-            body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
+            retrieval_query, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )
         if body.use_web or body.fetch_urls:
             grounding_error = grounding.web_failure_message(ground_sources)

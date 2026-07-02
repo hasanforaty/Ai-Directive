@@ -211,7 +211,8 @@ Ollama doesn't silently truncate), `OLLAMA_KEEP_ALIVE` (`30m` — passed on loca
 completions so models stay warm between turns), `MODEL_CATALOG_TTL_SECONDS`
 (30 — registry cloud-catalog cache), `MEMBER_TIMEOUT_SECONDS` (`180` — per-member
 cut-off for council/group fan-out rounds; `0` disables),
-`RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
+`RESPONSE_RESERVE_TOKENS`, `RAG_QUERY_REWRITE` (on — standalone-query rewrite
+before grounded retrieval), `ALLOWED_ORIGINS`,
 the **Second Mind memory** knobs (`MEMORY_DIR`,
 `PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
 the **Anthropic compatibility** knobs (`ANTHROPIC_COMPAT_TOKEN`,
@@ -522,6 +523,11 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
 ## grounding.py — grounded chat (retrieve-then-answer)
+`async rewrite_query(model_id, history, question)` turns a follow-up into a
+standalone retrieval query using the last few turns (one temperature-0 call
+on the already-selected chat model, 20 s cap, `RAG_QUERY_REWRITE` knob;
+fails open to the raw question). `/api/chat` and `/api/complete` apply it
+before grounding whenever history exists.
 `async gather(query, use_web, use_docs, doc_tags?, fetch_urls?) -> (context_block,
 sources)` runs `rag.retrieve`, `web.search`, and/or SSRF-safe `web.fetch` on the
 question, folds the hits into a context block the model is told to answer from

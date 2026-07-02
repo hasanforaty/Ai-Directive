@@ -200,3 +200,46 @@ async def test_verify_answer_allows_non_source_dependent_turns(monkeypatch):
 
     assert result["support_level"] == "not_applicable"
     assert result["safe_final_answer"] == "Hi. How can I help?"
+
+
+# --- query rewriting ---------------------------------------------------------
+
+async def test_rewrite_query_resolves_follow_up(monkeypatch):
+    from types import SimpleNamespace
+    from app import model_runtime
+
+    async def fake_acompletion(model_id, messages, stream=False, **kwargs):
+        assert kwargs.get("temperature") == 0
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content="release date of Project Cobalt"))])
+
+    monkeypatch.setattr(model_runtime, "acompletion", fake_acompletion)
+    history = [{"role": "user", "content": "Tell me about Project Cobalt."},
+               {"role": "assistant", "content": "Project Cobalt is an internal launch."}]
+    out = await grounding.rewrite_query("m", history, "when does it launch?")
+    assert out == "release date of Project Cobalt"
+
+
+async def test_rewrite_query_without_history_returns_question():
+    out = await grounding.rewrite_query("m", [], "standalone question")
+    assert out == "standalone question"
+
+
+async def test_rewrite_query_fails_open_on_model_error(monkeypatch):
+    from app import model_runtime
+
+    async def boom(*a, **k):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(model_runtime, "acompletion", boom)
+    history = [{"role": "user", "content": "hi"}]
+    out = await grounding.rewrite_query("m", history, "what about it?")
+    assert out == "what about it?"
+
+
+async def test_rewrite_query_disabled_by_knob(monkeypatch):
+    from app import config as app_config
+    monkeypatch.setattr(app_config, "RAG_QUERY_REWRITE", False)
+    history = [{"role": "user", "content": "hi"}]
+    out = await grounding.rewrite_query("m", history, "what about it?")
+    assert out == "what about it?"

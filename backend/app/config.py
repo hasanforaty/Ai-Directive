@@ -51,6 +51,11 @@ RAG_CHUNK_CHARS = int(os.getenv("AIDIR_RAG_CHUNK_CHARS", "1200"))
 RAG_CHUNK_OVERLAP = int(os.getenv("AIDIR_RAG_CHUNK_OVERLAP", "150"))
 # Default number of chunks a retrieve returns.
 RAG_TOP_K = int(os.getenv("AIDIR_RAG_TOP_K", "5"))
+# Rewrite follow-up questions into standalone retrieval queries using recent
+# chat history before grounding ("what about the second one?" retrieves nothing
+# verbatim). One short temperature-0 call on the already-selected chat model;
+# fails open to the raw question. Set 0/false to disable.
+RAG_QUERY_REWRITE = os.getenv("AIDIR_RAG_QUERY_REWRITE", "1").strip().lower() not in {"0", "false", "no", ""}
 
 # --- Second Mind memory -----------------------------------------------------
 # Long-lived user/project notes. Markdown files are the source of truth; SQLite

@@ -9,7 +9,50 @@ source rather than breaking the chat.
 
 from __future__ import annotations
 
+import asyncio
+
 from . import config
+
+
+async def rewrite_query(model_id: str, history: list[dict], question: str) -> str:
+    """Rewrite a follow-up into a standalone retrieval query using recent history.
+
+    "what about the second one?" retrieves nothing useful verbatim — the model
+    resolves pronouns/references into a self-contained query. One short
+    temperature-0 call on the already-selected (warm) chat model. **Fails open**:
+    no history, disabled knob, timeout, or any error returns the raw question.
+    """
+    if not config.RAG_QUERY_REWRITE:
+        return question
+    turns = [m for m in history
+             if m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip()]
+    if not turns:
+        return question
+    convo = "\n".join(f"{m['role']}: {str(m['content'])[:500]}" for m in turns[-6:])
+    prompt = (
+        "Rewrite the user's latest message as ONE standalone search query that "
+        "makes sense without the conversation. Resolve pronouns and references "
+        "(it, that, the second one, …) using the conversation. Keep exact names, "
+        "ids, and quoted phrases verbatim. If the message is already standalone, "
+        "return it unchanged. Output ONLY the query — no explanation, no quotes.\n\n"
+        f"Conversation:\n{convo}\n\nLatest message: {question}"
+    )
+    from . import model_runtime
+    try:
+        resp = await asyncio.wait_for(
+            model_runtime.acompletion(
+                model_id, messages=[{"role": "user", "content": prompt}],
+                stream=False, temperature=0, max_tokens=80,
+            ),
+            timeout=20,
+        )
+        text = (resp.choices[0].message.content or "").strip().strip('"').strip()
+        first_line = text.splitlines()[0].strip() if text else ""
+        if 0 < len(first_line) <= 300:
+            return first_line
+    except Exception:
+        pass
+    return question
 
 
 def web_failure_message(sources: list[dict]) -> str | None:

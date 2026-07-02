@@ -106,6 +106,9 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/memory/proposals/{proposal_id}/apply` | apply one pending reviewed proposal: add writes a new note, update rewrites the referenced note, delete removes the referenced note, noop only marks the proposal applied |
 | POST | `/api/memory/proposals/{proposal_id}/reject` | reject a pending memory proposal |
 
+When grounding is enabled and the conversation has prior turns, the retrieval
+query is first rewritten into a standalone question from recent history (one
+temperature-0 model call, fail-open; disable with `AIDIR_RAG_QUERY_REWRITE=0`).
 `POST /api/chat` also accepts `use_web` / `use_docs` / `doc_tags` /
 `use_memory` / `memory_tags` / `memory_scope` / `memory_project_path` / `fetch_urls`
 (single + council + group):
