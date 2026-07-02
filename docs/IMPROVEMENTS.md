@@ -117,7 +117,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   `document.hidden`; add a `?since=<step>` or summary variant for run polls.
   · **Effort:** S · **Impact:** less battery/network noise; run polling stays
   O(1) instead of O(run length).
-- **P-A6 · One >500 kB JS chunk, no route splitting** · perf-app ·
+- ~~**P-A6 · One >500 kB JS chunk, no route splitting**~~ **FIXED** in `86d56c3` (React.lazy pages; 1.0 MB → 668 KB initial) · perf-app ·
   [vite.config.ts](../frontend/vite.config.ts), [App.tsx:17-26](../frontend/src/App.tsx) ·
   All pages (SettingsPage alone is 3213 lines) import eagerly; Vite's own
   build warning confirms the chunk size (also noted in PROJECT_PLAN round
@@ -212,7 +212,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## Feature improvements & gaps
 
-- **F-1 · No stop / regenerate / edit-message in chat** — *Stop shipped in `cad0ba4`; regenerate/edit still open* · feature · Chat
+- ~~**F-1 · No stop / regenerate / edit-message in chat**~~ **MOSTLY FIXED** — Stop in `cad0ba4`, Regenerate in `964dd73`; message edit/branch still open · feature · Chat
   header + [api.ts](../frontend/src/api.ts) (`streamChat` has no
   AbortSignal; only agent/workflow have cancel endpoints) · **Observed:**
   once Send is pressed there is no way to stop a 14 s (or 10 min, see P-M1)
@@ -302,8 +302,8 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   min-length; **Observed:** POST with `content:""` streamed a context
   budget and invoked the model. UI Send should disable on empty; backend
   should 400. · **Effort:** S.
-- **UX-4 · Conversation titles are raw first-message prefixes; no
-  timestamps; duplicates pile up** · UX · ConversationList · **Observed:**
+- ~~**UX-4 · Conversation titles are raw first-message prefixes; no
+  timestamps**~~ **MOSTLY FIXED** in `de179dd` (auto-titles + relative timestamps); collapsed-rail tooltips still open · UX · ConversationList · **Observed:**
   four identical "bring the Tools you have access…" rows; no dates; at
   narrow widths the list collapses to identical icon-only speech bubbles —
   indistinguishable. **Fix:** cheap auto-title after first exchange (one
