@@ -234,6 +234,8 @@ assistant message metadata.
 |---|---|---|
 | GET | `/api/workflows` | list workflows |
 | POST | `/api/workflows` | create a workflow |
+| GET | `/api/workflows/templates` | curated read-only starter workflows (id, name, description, full steps) |
+| POST | `/api/workflows/templates/{template_id}/install` | copy a template into a normal editable workflow; `__AUTO_MODEL__` resolves to the first available local chat model (400 when no chat model exists, 404 unknown id) |
 | POST | `/api/workflows/plan` | `{goal, model_id}` → a model-drafted, validated `{name, steps}` draft (not saved/run); planner prefers top-level `input_schema`/`output_schema` per step and normalizes misplaced schema fields out of `config` |
 | GET | `/api/workflows/safety` | workflow code execution posture: `{sandbox_code_step_enabled, sandbox_available, code_steps_sandboxed, generated_code_requires_approval}` |
 | GET | `/api/workflows/{wid}` | fetch one workflow |

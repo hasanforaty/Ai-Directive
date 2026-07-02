@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep, WorkflowTemplate } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -74,6 +74,14 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model_id, allow_paid, timeout_seconds }),
     }))
+  },
+
+  async workflowTemplates(): Promise<WorkflowTemplate[]> {
+    return (await json<{ templates: WorkflowTemplate[] }>(await fetch('/api/workflows/templates'))).templates
+  },
+
+  async installWorkflowTemplate(id: string): Promise<Workflow> {
+    return json<Workflow>(await fetch(`/api/workflows/templates/${encodeURIComponent(id)}/install`, { method: 'POST' }))
   },
 
   /** Set/clear the per-conversation system prompt and temperature. */

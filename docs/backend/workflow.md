@@ -2,7 +2,7 @@
 covers: backend/app/workflow.py, scheduler.py
 directive: If you add a step type, change the run log shape, or alter the
            scheduler, update this file in the same change.
-last-verified: 2026-06-29
+last-verified: 2026-07-03
 -->
 
 # Workflow engine
@@ -94,3 +94,14 @@ plan). "Plan with the agent, run with the engine."
 3. Expose its config in the frontend step editor (`SubStepEditor.tsx` /
    `WorkflowsPage.tsx`) and add the type to `types.ts`.
 4. Update this doc + the step list.
+
+## Starter templates (`workflow_templates.py`)
+
+Curated saved-workflow definitions (`web-page-brief`, `daily-web-digest`,
+`knowledge-answer`) exposed via `GET /api/workflows/templates` and installed
+as normal editable workflows via `POST .../templates/{id}/install`. Templates
+use only **read-only registered tools** (never trips the mutating-tool trust
+gate) and carry the `__AUTO_MODEL__` placeholder, resolved at install to the
+first available local chat model so they work on any machine. Tool params are
+static by engine design — users edit the URL/query after installing. Tests in
+`tests/test_workflow_templates.py` enforce the read-only rule and resolution.

@@ -3097,6 +3097,29 @@ def create_workflow(body: WorkflowBody) -> dict:
     return _save_workflow(wf, body)
 
 
+@app.get("/api/workflows/templates")
+async def workflow_templates() -> dict:
+    """Curated read-only starter workflows (install copies one for editing)."""
+    from . import workflow_templates as templates
+    return {"templates": templates.list_templates()}
+
+
+@app.post("/api/workflows/templates/{template_id}/install")
+async def install_workflow_template(template_id: str) -> dict:
+    """Copy a template into a normal saved workflow, resolving __AUTO_MODEL__."""
+    from . import workflow_templates as templates
+    try:
+        resolved = await templates.resolve_template(template_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if resolved is None:
+        raise HTTPException(404, "unknown template")
+    wf = db.create_workflow(resolved["name"])
+    body = WorkflowBody(name=resolved["name"],
+                        steps=[WorkflowStep(**step) for step in resolved["steps"]])
+    return _save_workflow(wf, body)
+
+
 class PlanBody(BaseModel):
     goal: str
     model_id: str

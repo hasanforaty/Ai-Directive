@@ -408,6 +408,13 @@ export interface DevStatus {
   test_commands: { id: string; label: string; command: string }[]
 }
 
+export interface WorkflowTemplate {
+  id: string
+  name: string
+  description: string
+  steps: { type: string; label?: string; config: Record<string, unknown> }[]
+}
+
 export interface ConversationSearchHit {
   conversation_id: number
   title: string | null
