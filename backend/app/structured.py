@@ -110,6 +110,8 @@ async def complete_json(
         resp = await model_runtime.acompletion(
             model_id,
             messages=messages, stream=False, response_format={"type": "json_object"},
+            # Deterministic: sampling noise only adds schema-retry round-trips here.
+            temperature=0,
             timeout=180,
         )
         text = resp.choices[0].message.content or ""
@@ -205,7 +207,9 @@ async def decide(
     if history:
         user += "\n\n" + history + "\n\n" + security.CLOSING_REMINDER
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    resp = await model_runtime.acompletion(model_id, messages=messages, stream=False, timeout=180)
+    resp = await model_runtime.acompletion(
+        model_id, messages=messages, stream=False, temperature=0, timeout=180
+    )
     text = resp.choices[0].message.content or ""
     thought, action = _parse_action(text, valid)
 

@@ -383,7 +383,9 @@ and diagnostics without making live provider calls.
 images=None)`: prompts for a single JSON value, extracts it (tolerant of code
 fences / surrounding prose via `_extract_json`), validates against the schema,
 and on failure re-prompts with the validation error appended. Raises `ValueError`
-if still invalid after retries. Also `image_to_url` / `user_content` build
+if still invalid after retries. Both `complete_json` and `decide` call the model
+with `temperature=0` — structured plumbing wants determinism; sampling noise
+only adds schema-retry round-trips. Also `image_to_url` / `user_content` build
 multimodal (vision) messages. **Reuse this for any "model must return
 well-formed X" — workflow `ai` steps, council/team verdicts, the planner, and the
 agent's argument-fill all depend on it.**
