@@ -1,4 +1,4 @@
-import { cloneElement, createContext, createElement, isValidElement, useContext, useId, useRef, useState } from 'react'
+import { cloneElement, createContext, createElement, isValidElement, memo, useContext, useId, useRef, useState } from 'react'
 import type { AnchorHTMLAttributes, ImgHTMLAttributes, ReactElement, ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -177,7 +177,11 @@ function Image(props: ImgHTMLAttributes<HTMLImageElement>) {
   return <span className="rounded border border-border bg-secondary/60 px-1.5 py-0.5 text-xs text-muted-foreground">{alt}</span>
 }
 
-export function Markdown({ text, sources }: { text: string; sources?: GroundingSource[] }) {
+// Memoized: parsing + highlighting is the expensive part of a transcript
+// re-render, and every finished message's text/sources props are stable — only
+// the actively-streaming message should re-parse. Context-driven citation
+// updates still propagate (context bypasses memo by design).
+export const Markdown = memo(function Markdown({ text, sources }: { text: string; sources?: GroundingSource[] }) {
   const contextSources = useContext(CitationSourcesContext)
   const activeSources = sources ?? contextSources
   return (
@@ -206,4 +210,4 @@ export function Markdown({ text, sources }: { text: string; sources?: GroundingS
       </div>
     </CitationSourcesProvider>
   )
-}
+})

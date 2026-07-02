@@ -679,6 +679,21 @@ export default function App() {
     streamAbortRef.current?.abort()
   }
 
+  // Streaming delivers 30-50 tokens/sec; re-rendering the whole transcript per
+  // token wastes most of that work. Coalesce token paints to ~20fps and flush
+  // exactly on structural events so the final state is never stale.
+  function throttledPaint(render: () => void, intervalMs = 50) {
+    let timer: number | null = null
+    const flush = () => {
+      if (timer !== null) { window.clearTimeout(timer); timer = null }
+      render()
+    }
+    const schedule = () => {
+      if (timer === null) timer = window.setTimeout(flush, intervalMs)
+    }
+    return { schedule, flush }
+  }
+
   function toggleMember(id: string) {
     setMembers((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]))
   }
@@ -725,6 +740,7 @@ export default function App() {
 
     let onEvent: (ev: StreamEvent) => void
     let body: Parameters<typeof api.streamChat>[0]
+    let paintFlush: () => void = () => {}
 
     if (pattern === 'group_chat') {
       // One message per AI, all shown as "thinking…" up front. The backend runs
@@ -739,12 +755,14 @@ export default function App() {
           const next = { ...conv, messages: [...history, userMsg, ...order.map((s) => structuredClone(aiMsgs[s]))] }
           updateVisibleConversation(next)
         }
+      const paint = throttledPaint(render)
+      paintFlush = paint.flush
       render()
       onEvent = (ev) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
           roundSources = ev.data.sources as Message['sources']
           Object.values(aiMsgs).forEach((msg) => { msg.sources = roundSources })
-          render()
+          paint.flush()
           return
         }
         if (ev.type === 'status' && ev.data?.phase === 'usage') {
@@ -765,13 +783,13 @@ export default function App() {
               }
             }
           })
-          render()
+          paint.flush()
           return
         }
         if (ev.type === 'done') {
           if (aiMsgs[ev.source]) {
             aiMsgs[ev.source].pending = false
-            render()
+            paint.flush()
           }
           return
         }
@@ -783,7 +801,8 @@ export default function App() {
         aiMsgs[ev.source].pending = false
         if (ev.type === 'token') aiMsgs[ev.source].content += ev.text
         else { aiMsgs[ev.source].content += `⚠ ${ev.text}`; aiMsgs[ev.source].model_id = '__error__' }
-        render()
+        if (ev.type === 'token') paint.schedule()
+        else paint.flush()
       }
       body = {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: 'group_chat', participants,
@@ -804,6 +823,8 @@ export default function App() {
         const next = { ...conv, messages: [...history, userMsg, structuredClone(assistant)] }
         updateVisibleConversation(next)
       }
+      const paint = throttledPaint(render)
+      paintFlush = paint.flush
       render()
       onEvent = (ev) => {
         if (ev.type === 'status' && ev.data?.phase === 'sources') {
@@ -815,7 +836,8 @@ export default function App() {
         } else if (ev.type === 'error') { assistant.content += `⚠ ${ev.text}`; assistant.model_id = '__error__' }
         else if (panelPattern && assistant.council) applyCouncilEvent(assistant.council, ev)
         else if (ev.type === 'token') assistant.content += ev.text
-        render()
+        if (ev.type === 'token') paint.schedule()
+        else paint.flush()
       }
       body = {
         conversation_id: conv.id, model_id: primaryModel, content: text, pattern_id: pattern,
@@ -855,6 +877,7 @@ export default function App() {
         })
       }
     } finally {
+      paintFlush()
       if (streamAbortRef.current === abort) streamAbortRef.current = null
       const stillCurrentRun = streamRunRef.current === runId
       const stillSameKind = conversationKindForView(viewRef.current) === runKind
