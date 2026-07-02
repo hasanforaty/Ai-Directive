@@ -74,7 +74,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   not per model. · **Effort:** S · **Impact:** the single most-called
   endpoint drops from seconds to <50 ms cached / ~1 s uncached; app boot,
   every picker open, and Models page all feel instant.
-- **P-A2 · Per-token re-render cascade in the chat transcript** · perf-app ·
+- **P-A2 · Per-token re-render cascade in the chat transcript** — *stage 1 shipped in `72673a4` (React.memo Markdown + ~20 fps throttled paints); virtualization and App-state split remain open* · perf-app ·
   Chat/Council/Group · [App.tsx:813-area](../frontend/src/App.tsx) `onEvent`
   → `setActive` on every token; [Markdown.tsx](../frontend/src/components/Markdown.tsx)
   has no `React.memo`; no list virtualization anywhere · **[code-read]**
@@ -136,8 +136,8 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## Performance — model inference speed
 
-- **P-M1 · No RAM-fit guardrail or per-member timeout for multi-model
-  fan-out** — *per-member timeout + early-close cancellation shipped in `172ca3e`/`4d7a84a`; the RAM-fit check, sequential fallback, and loading status remain open* · perf-model + bug · Council/Group/Compare ·
+- ~~**P-M1 · No RAM-fit guardrail or per-member timeout for multi-model
+  fan-out**~~ **FIXED** across `172ca3e` (per-member timeout), `4d7a84a` (early-close cancellation), `f261372` (RAM-fit check + sequential fallback with a status event; verified: the qwen+deepseek pair that crashed now runs sequentially), and `1cbe002` (loading hint) · perf-model + bug · Council/Group/Compare ·
   [council.py:81-91](../backend/app/patterns/council.py) fires
   `asyncio.create_task` per member and waits until **all** finish — no
   timeout, no fit check · **Observed:** members `qwen2.5-coder-7b` (5.1 GB)
@@ -157,7 +157,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   RAM. · **Effort:** M · **Impact:** the moat feature (council/compare)
   becomes *usable* on the hardware the product targets; no more hangs or
   crashes.
-- ~~**P-M2 · No `keep_alive` management on the chat path**~~ **PARTLY FIXED** in `95f34ba` (keep_alive 30m on local completions); the "loading model…" status remains open · perf-model · all patterns ·
+- ~~**P-M2 · No `keep_alive` management on the chat path**~~ **FIXED** in `95f34ba` (keep_alive 30m) + `1cbe002` (loading hint) · perf-model · all patterns ·
   [registry.py:213-221](../backend/app/registry.py) `resolve()` passes
   `num_ctx` but not `keep_alive`; warm/load exists only as the manual
   endpoint [main.py:3487](../backend/app/main.py) · **Observed:** warm first
@@ -309,7 +309,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   indistinguishable. **Fix:** cheap auto-title after first exchange (one
   small-model call — good use for model routing), relative timestamps in
   the row, tooltip titles on the collapsed rail. · **Effort:** S–M.
-- **UX-5 · Nothing indicates a model is loading** · UX · Chat/Council ·
+- ~~**UX-5 · Nothing indicates a model is loading**~~ **FIXED** in `1cbe002` (composer hint after 5 s with no tokens; browser-verified on a real cold load) · UX · Chat/Council ·
   **Observed:** 12–14 s of dead air on a cold model (and minutes under
   P-M1) with only a static "Thinking…" state; `/api/health` even flaps
   red during loads (per stabilization report). One status event when
