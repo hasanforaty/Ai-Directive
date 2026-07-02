@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-07-01
+last-verified: 2026-07-02
 -->
 
 # Backend core modules
@@ -287,6 +287,14 @@ The single source of truth for "what can I chat with" and how to call it.
   cloud-model shape with `provider_label`. `chat` is `False` for embedding-only
   local models; chat/council/group/agent selectors + the workflow planner skip
   non-chat models, while RAG keeps using them.
+- **Catalog caching + concurrency** — the non-local catalog sources (Ollama
+  Cloud, custom-profile live models, remote nodes; OpenRouter keeps its own
+  cache) are fetched **concurrently** and each cached for
+  `MODEL_CATALOG_TTL_SECONDS` (default 30 s). Cache keys include the relevant
+  API key, and `invalidate_model_cache()` is called by the provider-key,
+  provider-profile, and remote-node mutation endpoints so changes show up
+  immediately. Local Ollama listing is never cached (it must reflect
+  pulls/removals at once).
 - `resolve(model_id)` — maps a stable id to LiteLLM `acompletion` kwargs. Ollama
   ids (`ollama/<name>`) → `ollama_chat/<name>` + local `api_base` + `num_ctx`;
   **Ollama Cloud** ids (`ollamacloud/<name>`) → `openai/<name>` +

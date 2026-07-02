@@ -4108,6 +4108,7 @@ async def create_remote_node(body: RemoteNodeBody) -> dict:
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "remote node slug already exists") from exc
+    registry.invalidate_model_cache()
     return {"node": _remote_node_response(row)}
 
 
@@ -4138,6 +4139,7 @@ async def update_remote_node(node_id: int, body: RemoteNodePatch) -> dict:
         raise HTTPException(409, "remote node slug already exists") from exc
     if row is None:
         raise HTTPException(404, "remote node not found")
+    registry.invalidate_model_cache()
     return {"node": _remote_node_response(row)}
 
 
@@ -4145,6 +4147,7 @@ async def update_remote_node(node_id: int, body: RemoteNodePatch) -> dict:
 async def delete_remote_node(node_id: int) -> dict:
     if not db.delete_remote_node(node_id):
         raise HTTPException(404, "remote node not found")
+    registry.invalidate_model_cache()
     return {"ok": True}
 
 
@@ -4194,6 +4197,7 @@ async def set_provider_key(provider: str, body: ProviderKeyBody) -> dict:
     except secret_store.SecretKeyMissing as exc:
         raise HTTPException(400, f"{secret_store.SECRETS_KEY_ENV} must be set before saving API keys") from exc
     db.set_provider_secret(provider, env_name, ciphertext)
+    registry.invalidate_model_cache()
     return await get_settings()
 
 
@@ -4202,6 +4206,7 @@ async def delete_provider_key(provider: str) -> dict:
     if config.provider_env(provider) is None:
         raise HTTPException(404, "unknown provider")
     db.delete_provider_secret(provider)
+    registry.invalidate_model_cache()
     return await get_settings()
 
 
@@ -4211,6 +4216,7 @@ async def install_provider_profile(body: ProviderProfileBody) -> dict:
         provider_profiles.install_profile(body.profile)
     except provider_profiles.ProviderProfileError as exc:
         raise HTTPException(400, str(exc)) from exc
+    registry.invalidate_model_cache()
     return await get_settings()
 
 
@@ -4220,6 +4226,7 @@ async def delete_provider_profile(provider: str) -> dict:
     if not profile:
         raise HTTPException(404, "unknown custom provider")
     provider_profiles.delete_profile(provider)
+    registry.invalidate_model_cache()
     return await get_settings()
 
 

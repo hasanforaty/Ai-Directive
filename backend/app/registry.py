@@ -11,7 +11,11 @@ resolve(model_id) turns our stable id into the keyword args LiteLLM needs,
 so the rest of the app never has to know provider-specific details.
 """
 
+import asyncio
 import json
+import os
+import time
+from typing import Awaitable, Callable
 
 from . import config, db, provider_profiles, remote_nodes
 from .providers import ollama, openrouter
@@ -37,6 +41,62 @@ _ROUTE_TAG_ORDER = [
 ]
 
 
+# Cloud/remote catalog fetches hit live provider APIs (ollama.com, OpenRouter,
+# custom profiles, remote nodes). They are cached briefly so hot paths — the
+# model picker, page loads, diagnostics — don't pay seconds of network latency
+# on every call. Local Ollama listing stays uncached (it's a ~ms LAN call and
+# must reflect pulls/removals immediately).
+_CATALOG_TTL_SECONDS = float(os.getenv("MODEL_CATALOG_TTL_SECONDS", "30"))
+_catalog_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+def invalidate_model_cache() -> None:
+    """Drop cached provider catalogs (call after key/profile/node changes)."""
+    _catalog_cache.clear()
+
+
+async def _cached_catalog(source: str, fetch: Callable[[], Awaitable[list[dict]]]) -> list[dict]:
+    now = time.monotonic()
+    hit = _catalog_cache.get(source)
+    if hit is not None and now - hit[0] < _CATALOG_TTL_SECONDS:
+        return hit[1]
+    models = await fetch()
+    _catalog_cache[source] = (now, models)
+    return models
+
+
+async def _gather_cloud_sources(keys: dict) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """Fetch every non-local catalog source concurrently, each behind the TTL
+    cache. Cache keys include the relevant API key so a key change is never
+    served a stale catalog even before the explicit invalidation runs."""
+    ollama_key = keys.get("ollama")
+    openrouter_key = keys.get("openrouter")
+
+    async def _ollama_cloud() -> list[dict]:
+        if not ollama_key:
+            return []
+        return await _cached_catalog(
+            f"ollama_cloud:{hash(ollama_key)}", lambda: ollama.list_cloud_models(ollama_key)
+        )
+
+    async def _openrouter() -> list[dict]:
+        if not openrouter_key:
+            return []
+        # openrouter.list_models keeps its own TTL cache; no need to double-cache.
+        return await openrouter.list_models(openrouter_key)
+
+    async def _custom() -> list[dict]:
+        return await _cached_catalog(
+            f"custom:{hash(tuple(sorted((k, v or '') for k, v in keys.items())))}",
+            lambda: provider_profiles.list_models(keys),
+        )
+
+    async def _remote() -> list[dict]:
+        return await _cached_catalog("remote_nodes", remote_nodes.list_models)
+
+    return await asyncio.gather(_ollama_cloud(), _openrouter(), _custom(), _remote())
+
+
 def _disabled_cloud() -> set[str]:
     try:
         raw = db.get_setting(_CLOUD_DISABLED_KEY)
@@ -59,6 +119,21 @@ def cloud_model_enabled(model_id: str, *, default: bool = True) -> bool:
     if model_id in _disabled_cloud():
         return False
     return default
+
+
+def _enabled_lookup() -> Callable[[str, bool], bool]:
+    """One settings read for the whole list instead of two per model."""
+    enabled_ids = _enabled_cloud()
+    disabled_ids = _disabled_cloud()
+
+    def check(model_id: str, default: bool) -> bool:
+        if model_id in enabled_ids:
+            return True
+        if model_id in disabled_ids:
+            return False
+        return default
+
+    return check
 
 
 def set_cloud_model_enabled(model_id: str, enabled: bool) -> None:
@@ -114,10 +189,11 @@ def _with_route_metadata(models: list[dict]) -> list[dict]:
 
 
 def _with_enabled(models: list[dict]) -> list[dict]:
+    check = _enabled_lookup()
     return [
         {
             **m,
-            "enabled": cloud_model_enabled(m["id"], default=m.get("default_enabled", True)),
+            "enabled": check(m["id"], m.get("default_enabled", True)),
             "route_tags": _route_tags(m),
         }
         for m in models
@@ -131,11 +207,7 @@ async def list_cloud_catalog() -> list[dict]:
     set (OpenAI/Anthropic/Gemini) — each with its `enabled` flag. Empty when no
     cloud key is configured at all."""
     keys = config.cloud_api_keys()
-    ollama_key = keys.get("ollama")
-    openrouter_key = keys.get("openrouter")
-    ollama_cloud = await ollama.list_cloud_models(ollama_key) if ollama_key else []
-    openrouter_models = await openrouter.list_models(openrouter_key) if openrouter_key else []
-    custom_models = await provider_profiles.list_models(keys)
+    ollama_cloud, openrouter_models, custom_models, _remote = await _gather_cloud_sources(keys)
     curated = [m for m in _cloud_models() if m["available"]]
     return _with_enabled(ollama_cloud + openrouter_models + custom_models + curated)
 
@@ -178,24 +250,17 @@ async def list_models() -> list[dict]:
     Ollama **Cloud** models (typed `cloud`, provider `ollama`) are listed when an
     Ollama API key is set — so they appear without `ollama signin` or a local pull.
     """
-    local = await ollama.list_local_models()
-    ollama_cloud: list[dict] = []
-    openrouter_models: list[dict] = []
     keys = config.cloud_api_keys()
-    ollama_key = keys.get("ollama")
-    if ollama_key:
-        ollama_cloud = await ollama.list_cloud_models(ollama_key)
-    openrouter_key = keys.get("openrouter")
-    if openrouter_key:
-        openrouter_models = await openrouter.list_models(openrouter_key)
-    custom_models = await provider_profiles.list_models(keys)
-    remote_models = await remote_nodes.list_models()
+    local, (ollama_cloud, openrouter_models, custom_models, remote_models) = await asyncio.gather(
+        ollama.list_local_models(), _gather_cloud_sources(keys)
+    )
     # Any deactivated cloud model (Ollama Cloud OR a keyed provider's catalog
     # model) is hidden from the pickers — manage on the Models page.
+    check = _enabled_lookup()
     cloud = [
         m
         for m in (ollama_cloud + openrouter_models + custom_models + _cloud_models())
-        if cloud_model_enabled(m["id"], default=m.get("default_enabled", True))
+        if check(m["id"], m.get("default_enabled", True))
     ]
     return _with_route_metadata(local + cloud + remote_models)
 
