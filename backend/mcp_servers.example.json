@@ -1,16 +1,41 @@
 {
-  "_comment": "Copy to mcp_servers.json (gitignored) to expose external MCP-server tools to the agent + workflows. Each server is a stdio subprocess (like Claude Desktop's mcpServers). Override the path with AIDIR_MCP_CONFIG. Tools register as mcp__<server>__<tool> and run behind the agent's approval gate.",
+  "_comment": "Copy to mcp_servers.json (gitignored) to expose external MCP-server tools to the agent + workflows. Each server is a stdio subprocess (like Claude Desktop's mcpServers). Override the path with AIDIR_MCP_CONFIG. Tools register as mcp__<server>__<tool> and run behind the agent's approval gate. Catalog examples stay disabled until explicitly enabled.",
   "mcpServers": {
-    "filesystem": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/you/allow"],
-      "enabled": false
-    },
     "git": {
       "command": "uvx",
-      "args": ["mcp-server-git", "--repository", "/path/to/repo"],
-      "enabled": false,
-      "env": {}
+      "args": ["mcp-server-git"],
+      "_aidir_catalog_review": {
+        "key": "git",
+        "reviewed": true
+      },
+      "enabled": false
+    },
+    "sequential-thinking": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "_aidir_catalog_review": {
+        "key": "sequential-thinking",
+        "reviewed": true
+      },
+      "enabled": false
+    },
+    "time": {
+      "command": "uvx",
+      "args": ["mcp-server-time"],
+      "_aidir_catalog_review": {
+        "key": "time",
+        "reviewed": true
+      },
+      "enabled": false
+    },
+    "markitdown": {
+      "command": "uvx",
+      "args": ["markitdown-mcp"],
+      "_aidir_catalog_review": {
+        "key": "markitdown",
+        "reviewed": true
+      },
+      "enabled": false
     }
   }
 }
