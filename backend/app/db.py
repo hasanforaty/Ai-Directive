@@ -29,7 +29,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -352,6 +352,9 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             title       TEXT NOT NULL,
             source      TEXT,           -- url / file path / 'text'
+            -- how vectors were produced: "<model>|prefix" or "<model>|plain";
+            -- '' means pre-scheme rows (current model, plain text)
+            embedding_scheme TEXT NOT NULL DEFAULT '',
             created_at  REAL NOT NULL
         );
         CREATE TABLE IF NOT EXISTS rag_tags (
@@ -455,6 +458,9 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
         cur.execute("ALTER TABLE workflow_steps ADD COLUMN input_schema TEXT")
     if "output_schema" not in wcols:
         cur.execute("ALTER TABLE workflow_steps ADD COLUMN output_schema TEXT")
+    rdcols = [r[1] for r in cur.execute("PRAGMA table_info(rag_documents)").fetchall()]
+    if "embedding_scheme" not in rdcols:
+        cur.execute("ALTER TABLE rag_documents ADD COLUMN embedding_scheme TEXT NOT NULL DEFAULT ''")
 
 
 # --- Second Mind memory -----------------------------------------------------
@@ -1783,15 +1789,15 @@ def _delete_orphan_rag_tags(cur: sqlite3.Cursor) -> None:
 
 
 def create_rag_document(title: str, source: str | None, chunks: list[tuple[str, list[float]]],
-                        tags: list[str] | None = None) -> dict:
+                        tags: list[str] | None = None, embedding_scheme: str = "") -> dict:
     """Insert a document and its (text, embedding) chunks in one transaction.
 
     Returns ingestion observability counts: {id, chunks, dims}.
     """
     dims = len(chunks[0][1]) if chunks else 0
     with _cursor() as cur:
-        cur.execute("INSERT INTO rag_documents(title, source, created_at) VALUES(?, ?, ?)",
-                    (title, source, time.time()))
+        cur.execute("INSERT INTO rag_documents(title, source, embedding_scheme, created_at) VALUES(?, ?, ?, ?)",
+                    (title, source, embedding_scheme, time.time()))
         doc_id = cur.lastrowid
         cur.executemany(
             "INSERT INTO rag_chunks(doc_id, ordinal, text, embedding, dims) VALUES(?, ?, ?, ?, ?)",
@@ -1831,7 +1837,7 @@ def list_rag_documents() -> list[dict]:
     """Documents with their chunk counts (ingestion observability)."""
     with _cursor() as cur:
         rows = cur.execute(
-            "SELECT d.id, d.title, d.source, d.created_at, "
+            "SELECT d.id, d.title, d.source, d.created_at, d.embedding_scheme, "
             "COUNT(c.id) AS chunks, COALESCE(MAX(c.dims), 0) AS dims "
             "FROM rag_documents d LEFT JOIN rag_chunks c ON c.doc_id = d.id "
             "GROUP BY d.id ORDER BY d.id DESC"
@@ -1858,7 +1864,7 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
         if names:
             placeholders = ",".join("?" for _ in names)
             rows = cur.execute(
-                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source "
+                "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, d.title, d.source, d.embedding_scheme "
                 "FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id "
                 "JOIN rag_document_tags dt ON dt.doc_id = d.id "
                 "JOIN rag_tags t ON t.id = dt.tag_id "
@@ -1869,7 +1875,7 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
         else:
             rows = cur.execute(
                 "SELECT c.id, c.doc_id, c.ordinal, c.text, c.embedding, "
-                "d.title, d.source FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
+                "d.title, d.source, d.embedding_scheme FROM rag_chunks c JOIN rag_documents d ON d.id = c.doc_id"
             ).fetchall()
     out = []
     for r in rows:
@@ -1877,6 +1883,30 @@ def all_rag_chunks(tags: list[str] | None = None) -> list[dict]:
         d["embedding"] = json.loads(d["embedding"])
         out.append(d)
     return out
+
+
+def rag_doc_chunk_texts(doc_id: int) -> list[str]:
+    """Chunk texts of one document in ordinal order (for re-embedding)."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT text FROM rag_chunks WHERE doc_id = ? ORDER BY ordinal", (doc_id,)
+        ).fetchall()
+    return [r["text"] for r in rows]
+
+
+def update_rag_doc_embeddings(doc_id: int, vectors: list[list[float]], embedding_scheme: str) -> None:
+    """Replace a document's chunk vectors (ordinal order) and its scheme marker."""
+    with _cursor() as cur:
+        rows = cur.execute(
+            "SELECT id FROM rag_chunks WHERE doc_id = ? ORDER BY ordinal", (doc_id,)
+        ).fetchall()
+        if len(rows) != len(vectors):
+            raise ValueError(f"vector count {len(vectors)} != chunk count {len(rows)} for doc {doc_id}")
+        for row, vec in zip(rows, vectors):
+            cur.execute("UPDATE rag_chunks SET embedding = ?, dims = ? WHERE id = ?",
+                        (json.dumps(vec), len(vec), row["id"]))
+        cur.execute("UPDATE rag_documents SET embedding_scheme = ? WHERE id = ?",
+                    (embedding_scheme, doc_id))
 
 
 def delete_rag_document(doc_id: int) -> None:

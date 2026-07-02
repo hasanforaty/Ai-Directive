@@ -475,11 +475,16 @@ hard `WEB_TIMEOUT` stops slow/hostile pages hanging a turn. Config knobs
 agent's default tool set — they're opt-in via the tool picker.
 
 ## embeddings.py — the vector half of RAG
-`embed(texts) -> list[vector]` / `embed_one(text)` via the **Ollama** embeddings
-endpoint (`config.RAG_EMBED_MODEL`, default `nomic-embed-text` — `ollama pull` it
-once). Pluggable: swap the provider (e.g. fastembed) behind `embed()` without
-touching `rag.py`. Raises `EmbeddingError` (model missing / daemon down) with an
-actionable message → endpoints surface it as HTTP 503.
+`embed(texts, kind) -> list[vector]` / `embed_one(text, kind)` via the **Ollama**
+embeddings endpoint (`config.RAG_EMBED_MODEL`, default `nomic-embed-text` —
+`ollama pull` it once). `kind` selects the **task prefix**: nomic models are
+trained with `search_document: ` / `search_query: ` markers, so ingest uses
+`kind="document"`, retrieval `kind="query"`, and `kind="plain"` scores docs
+stored before prefixes existed. `scheme()` returns the current
+`<model>|prefix|plain` identifier stored per document; `scheme_model()` splits
+the model back out. Pluggable: swap the provider (e.g. fastembed) behind
+`embed()` without touching `rag.py`. Raises `EmbeddingError` (model missing /
+daemon down) with an actionable message → endpoints surface it as HTTP 503.
 
 ## rag.py — retrieval over your documents (with citations)
 `chunk_text(text)` makes overlapping character windows (prefers paragraph/sentence
@@ -488,7 +493,12 @@ tags?)` chunks → embeds → stores via `db.create_rag_document`, returning
 ingestion observability counts `{title, id, chunks, dims, tags}`.
 `retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
 vector + lexical score in plain Python** (no numpy/second datastore — fine for
-local single-user scale). The lexical side is BM25-style term saturation over
+local single-user scale). Retrieval is **scheme-aware**: each document stores
+the `embeddings.scheme()` it was embedded with, current-scheme docs score
+against the task-prefixed query vector, same-model pre-prefix docs against a
+plain query vector, and different-model docs score lexical-only until
+`reindex_all()` / `POST /api/rag/reindex` re-embeds them
+(`stale_document_count()` reports how many). The lexical side is BM25-style term saturation over
 title/source/text plus exact text/title/file boosts, so rare project names, IDs,
 and filenames can win even when embeddings miss them. Retrieval also returns
 `match_reasons` (`title`, `file`, `exact text`, `title/file terms`) so the UI can

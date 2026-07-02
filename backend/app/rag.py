@@ -61,9 +61,37 @@ def ingest(title: str, text: str, source: str | None = None, tags: list[str] | N
     chunks = chunk_text(text)
     if not chunks:
         raise ValueError("nothing to ingest (empty text)")
-    vectors = embeddings.embed(chunks)          # raises EmbeddingError if unavailable
-    result = db.create_rag_document(title, source, list(zip(chunks, vectors)), tags=tags)
+    vectors = embeddings.embed(chunks, kind="document")  # raises EmbeddingError if unavailable
+    result = db.create_rag_document(title, source, list(zip(chunks, vectors)), tags=tags,
+                                    embedding_scheme=embeddings.scheme())
     return {"title": title, **result}           # {title, id, chunks, dims}
+
+
+def reindex_all() -> dict:
+    """Re-embed every document with the current model + prefix scheme.
+
+    Run after switching embedding models or upgrading to task prefixes — mixed
+    vector spaces silently degrade cosine ranking. Returns counts.
+    """
+    current = embeddings.scheme()
+    docs = db.list_rag_documents()
+    reindexed = 0
+    for doc in docs:
+        if doc.get("embedding_scheme") == current:
+            continue
+        texts = db.rag_doc_chunk_texts(doc["id"])
+        if not texts:
+            continue
+        vectors = embeddings.embed(texts, kind="document")
+        db.update_rag_doc_embeddings(doc["id"], vectors, current)
+        reindexed += 1
+    return {"documents": len(docs), "reindexed": reindexed, "scheme": current}
+
+
+def stale_document_count() -> int:
+    """Documents whose stored vectors don't match the current scheme."""
+    current = embeddings.scheme()
+    return sum(1 for doc in db.list_rag_documents() if doc.get("embedding_scheme") != current)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -207,11 +235,25 @@ def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) ->
     chunks = db.all_rag_chunks(tags=tags)
     if not chunks:
         return []
-    qvec = embeddings.embed_one(query)
+    # One query vector per stored embedding scheme: current-scheme docs get the
+    # task-prefixed query, pre-prefix docs of the same model get the plain
+    # query, and docs from a *different* model score lexical-only (their vector
+    # space is incomparable) until /api/rag/reindex re-embeds them.
+    current = embeddings.scheme()
+    current_model = embeddings.scheme_model(current)
+    qvec_by_scheme: dict[str, list[float] | None] = {}
+    for scheme in {c.get("embedding_scheme") or "" for c in chunks}:
+        if scheme == current:
+            qvec_by_scheme[scheme] = embeddings.embed_one(query, kind="query")
+        elif embeddings.scheme_model(scheme) in ("", current_model):
+            qvec_by_scheme[scheme] = embeddings.embed_one(query, kind="plain")
+        else:
+            qvec_by_scheme[scheme] = None
     lexical = _lexical_scores(query, chunks)
     scored = []
     for c in chunks:
-        vector_score = _cosine(qvec, c["embedding"])
+        qvec = qvec_by_scheme.get(c.get("embedding_scheme") or "")
+        vector_score = _cosine(qvec, c["embedding"]) if qvec is not None else 0.0
         lexical_score = lexical.get(c["id"], 0.0)
         combined = (_VECTOR_WEIGHT * max(0.0, vector_score)) + (_LEXICAL_WEIGHT * lexical_score)
         if combined <= 0:

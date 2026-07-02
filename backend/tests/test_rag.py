@@ -26,7 +26,7 @@ def _fake_embedder(monkeypatch):
     Vector dims: [has 'cat', has 'dog', has 'finance']. Cosine then ranks by
     topical overlap, which is enough to assert ordering.
     """
-    def fake_embed(texts):
+    def fake_embed(texts, kind="document"):
         out = []
         for t in texts:
             low = t.lower()
@@ -37,7 +37,43 @@ def _fake_embedder(monkeypatch):
             ])
         return out
     monkeypatch.setattr(embeddings, "embed", fake_embed)
-    monkeypatch.setattr(embeddings, "embed_one", lambda t: fake_embed([t])[0])
+    monkeypatch.setattr(embeddings, "embed_one", lambda t, kind="query": fake_embed([t])[0])
+
+
+# --- embedding schemes / task prefixes --------------------------------------
+
+def test_nomic_models_get_task_prefixes(monkeypatch):
+    monkeypatch.setattr(config, "RAG_EMBED_MODEL", "nomic-embed-text")
+    assert embeddings._prefix_for("document") == "search_document: "
+    assert embeddings._prefix_for("query") == "search_query: "
+    assert embeddings._prefix_for("plain") == ""
+    assert embeddings.scheme() == "nomic-embed-text|prefix"
+
+
+def test_non_nomic_models_get_no_prefix(monkeypatch):
+    monkeypatch.setattr(config, "RAG_EMBED_MODEL", "bge-m3")
+    assert embeddings._prefix_for("document") == ""
+    assert embeddings._prefix_for("query") == ""
+    assert embeddings.scheme() == "bge-m3|plain"
+
+
+def test_stale_scheme_docs_score_lexical_only_until_reindex(monkeypatch):
+    _fake_embedder(monkeypatch)
+    doc = rag.ingest("Pets", "The cat sat quietly. " * 30)
+    # Simulate a doc embedded by a different model: its vectors are incomparable.
+    with db._cursor() as cur:
+        cur.execute("UPDATE rag_documents SET embedding_scheme = 'other-model|plain' WHERE id = ?",
+                    (doc["id"],))
+    assert rag.stale_document_count() == 1
+    hits = rag.retrieve("cat", k=3)
+    assert hits and hits[0]["vector_score"] == 0.0      # lexical-only
+    assert hits[0]["lexical_score"] > 0
+
+    result = rag.reindex_all()
+    assert result["reindexed"] == 1
+    assert rag.stale_document_count() == 0
+    hits = rag.retrieve("cat", k=3)
+    assert hits[0]["vector_score"] > 0                   # vectors comparable again
 
 
 # --- chunking ---------------------------------------------------------------

@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-07-01
+last-verified: 2026-07-02
 -->
 
 # Data model
@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`6`; `init_db()` upgrades older DBs to that version and both startup and normal
+`7`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -189,8 +189,10 @@ The persistent, user-editable model list for the "Add AI" page. Seeded once from
 (name, label, params, size_gb, min_ram_gb, family, tags JSON, description).
 
 ### rag_documents / rag_chunks / rag_tags / rag_document_tags
-The RAG corpus (see `rag.py`). `rag_documents(id, title, source, created_at)` is
-one ingested document; `rag_chunks(id, doc_id→documents, ordinal, text,
+The RAG corpus (see `rag.py`). `rag_documents(id, title, source, embedding_scheme, created_at)` is
+one ingested document (`embedding_scheme` records the model + task-prefix
+scheme its vectors were produced with — `<model>|prefix` or `<model>|plain`,
+`''` for pre-scheme rows; `POST /api/rag/reindex` re-embeds stale docs); `rag_chunks(id, doc_id→documents, ordinal, text,
 embedding, dims)` holds its overlapping text chunks, each with its embedding as a
 **JSON float array** in `embedding` (vectors live in the existing SQLite — no
 second datastore). `rag_tags(id, name, created_at)` stores normalized tag names,

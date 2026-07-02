@@ -2538,7 +2538,21 @@ def agent_import_install(body: ImportInstallBody) -> dict:
 @app.get("/api/rag/documents")
 async def rag_documents() -> dict:
     """List ingested documents with chunk counts (ingestion observability)."""
-    return {"documents": db.list_rag_documents()}
+    from . import rag
+    return {"documents": db.list_rag_documents(), "stale_documents": rag.stale_document_count()}
+
+
+@app.post("/api/rag/reindex")
+async def rag_reindex() -> dict:
+    """Re-embed every document with the current embedding model + prefixes.
+
+    Run after switching AIDIR_RAG_EMBED_MODEL or upgrading to task prefixes;
+    documents on a stale scheme rank lexical-only until reindexed."""
+    from . import rag, embeddings
+    try:
+        return rag.reindex_all()
+    except embeddings.EmbeddingError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.get("/api/rag/tags")
