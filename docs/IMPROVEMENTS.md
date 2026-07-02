@@ -366,3 +366,36 @@ Rationale for the weighting: #1 and #5 make the *app* faster; #2–#4 make the
 add the high-value features users hit in their first hour. Items already
 covered by `docs/GAP_AUDIT.md`, the roadmap, or the two prior report files
 were deliberately not repeated here.
+
+---
+
+# RAG upgrade series — 2026-07-02 (follow-up to the review)
+
+All six recommendations from the RAG assessment were implemented, one commit
+each, full suite green after every step (467 backend + 59 CLI tests at the end):
+
+1. `4e22a9e` — **Nomic task prefixes + per-document embedding schemes.**
+   `search_document:`/`search_query:` prefixes (the model card's requirement we
+   were violating), scheme tracking per document (schema v7), scheme-aware
+   retrieval, and `POST /api/rag/reindex`. Live: 2 stale docs re-embedded in 1.7 s.
+2. `e7862ef` — **Batched + async embeddings end to end.** Ollama `/api/embed`
+   (32 inputs/request, legacy fallback), async `embed/ingest/retrieve/gather`
+   and `rag_search`; large ingests no longer freeze the event loop. Live: 40
+   chunks in 3.3 s via two requests.
+3. `8f90af6` — **Standalone-query rewriting for grounded follow-ups.** One
+   temperature-0 call on the chat model, fail-open, `AIDIR_RAG_QUERY_REWRITE=0`
+   to disable. Live: a keyword-free cost follow-up retrieved the right doc at 0.79.
+4. `910c0c2` — **sqlite-vec KNN + FTS5 candidate narrowing** above
+   `RAG_SCAN_LIMIT` (400) chunks, with graceful fallback when the extension
+   can't load. New dep `sqlite-vec` (MAINTENANCE.md). Live: needle query over a
+   456-chunk corpus answered in 0.13 s through the index path.
+5. `9d0308f` — **Opt-in contextual retrieval at ingest** (Anthropic-style chunk
+   contexts, embedded + lexically indexed, original text still shown; schema v8).
+   Live: refund query hit the chunk via its generated context.
+6. `60bc31f` — **Opt-in LLM reranker + runtime RAG model settings** (embed /
+   reranker / chunk-context models persist via `PUT /api/settings`; Knowledge
+   page gains a Retrieval-settings card with stale-count + one-click reindex).
+
+Still open from the assessment: nothing — remaining RAG ideas (GraphRAG/RAPTOR,
+late chunking, ColBERT) were deliberately rejected as wrong-fit for a local
+personal corpus at this stage.
