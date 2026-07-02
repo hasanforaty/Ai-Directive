@@ -69,7 +69,8 @@ SelfRefinePattern(), DebatePattern(), SelfMoAPattern()]}`. `get_pattern(id)` /
 `list_patterns()`.
 
 ## The patterns
-- **single_chat.py** — stream one model's reply. The base everything reuses;
+- **single_chat.py** — stream one model's reply (honors `options.temperature`
+  when the conversation sets one). The base everything reuses;
   also sets `litellm.drop_params` / `suppress_debug_info`. Current-turn chat
   attachments are prepared by `main.chat`: text-like files become prompt text,
   and image files become multimodal message parts before this pattern streams.

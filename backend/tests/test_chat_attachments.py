@@ -612,3 +612,36 @@ def test_conversation_search_reflects_updates(tmp_path: Path, monkeypatch):
     db.update_message(row["id"], content="final quokka answer")
     assert db.search_conversations("quokka")[0]["conversation_id"] == conv["id"]
     assert db.search_conversations("draft") == []
+
+
+def test_conversation_settings_apply_to_chat(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pid: capture)
+    conv = db.create_conversation(kind="chat")
+
+    res = TestClient(main.app).put(f"/api/conversations/{conv['id']}", json={
+        "system_prompt": "You are a pirate. Answer in pirate speak.",
+        "temperature": 0.3,
+    })
+    assert res.status_code == 200 and res.json()["temperature"] == 0.3
+
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "hello",
+    })
+    assert res.status_code == 200
+    assert capture.request.messages[0] == {"role": "system", "content": "You are a pirate. Answer in pirate speak."}
+    assert capture.request.options.get("temperature") == 0.3
+
+    # Clearing restores defaults.
+    TestClient(main.app).put(f"/api/conversations/{conv['id']}", json={"system_prompt": "", "temperature": None})
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "again",
+    })
+    assert res.status_code == 200
+    assert capture.request.messages[0]["role"] != "system"
+    assert "temperature" not in capture.request.options
+
+    # Validation
+    bad = TestClient(main.app).put(f"/api/conversations/{conv['id']}", json={"temperature": 9})
+    assert bad.status_code == 400

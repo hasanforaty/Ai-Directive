@@ -19,10 +19,12 @@ class SingleChatPattern(Pattern):
 
     async def stream(self, req: ChatRequest) -> AsyncIterator[StreamEvent]:
         try:
+            temperature = req.options.get("temperature")
             response = await model_runtime.acompletion(
                 req.model_id,
                 messages=req.messages,
                 stream=True,
+                **({"temperature": float(temperature)} if temperature is not None else {}),
             )
             async for chunk in response:
                 usage = model_runtime.provider_usage_from_chunk(chunk)

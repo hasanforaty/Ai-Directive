@@ -91,6 +91,14 @@ def _validate_response_profile(profile: str) -> str:
     return profile
 
 
+def _apply_conversation_prompt(messages: list[dict], conv: dict) -> list[dict]:
+    """Prepend the conversation's own system prompt (Chat header → Persona)."""
+    sp = str(conv.get("system_prompt") or "").strip()
+    if not sp:
+        return messages
+    return [{"role": "system", "content": sp}, *messages]
+
+
 def _apply_response_profile(messages: list[dict]) -> list[dict]:
     if _response_profile() != "concise":
         return messages
@@ -260,6 +268,12 @@ async def _startup() -> None:
 
 
 # --- request bodies ---------------------------------------------------------
+
+class ConversationSettingsBody(BaseModel):
+    """Per-conversation model behavior. Explicit null/empty clears a field."""
+    system_prompt: str | None = None
+    temperature: float | None = None
+
 
 class CreateConversation(BaseModel):
     title: str = "New chat"
@@ -4320,6 +4334,22 @@ async def conversations_search(q: str, kind: str | None = None, limit: int = 20)
     return {"results": db.search_conversations(q, kind=kind, limit=max(1, min(limit, 50)))}
 
 
+@app.put("/api/conversations/{cid}")
+async def update_conversation(cid: int, body: ConversationSettingsBody) -> dict:
+    """Set/clear the per-conversation system prompt and temperature."""
+    if db.get_conversation(cid) is None:
+        raise HTTPException(404, "conversation not found")
+    if body.temperature is not None and not (0.0 <= body.temperature <= 2.0):
+        raise HTTPException(400, "temperature must be between 0 and 2")
+    conv = db.update_conversation_settings(
+        cid,
+        system_prompt=(body.system_prompt or "").strip() or None,
+        temperature=body.temperature,
+    )
+    conv.pop("messages", None)
+    return conv
+
+
 @app.get("/api/conversations/{cid}")
 def one_conversation(cid: int) -> dict:
     conv = db.get_conversation(cid)
@@ -4822,7 +4852,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
-        history = _apply_response_profile(history)
+        history = _apply_response_profile(_apply_conversation_prompt(history, conv))
         try:
             budgeted = prompt_budget.fit_messages(body.judge or body.model_id, history, window=win)
         except prompt_budget.PromptBudgetError as exc:
@@ -4842,7 +4872,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
-        history = _apply_response_profile(history)
+        history = _apply_response_profile(_apply_conversation_prompt(history, conv))
         try:
             budgeted = prompt_budget.fit_messages(body.model_id, history)
         except prompt_budget.PromptBudgetError as exc:
@@ -4875,7 +4905,10 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 },
             )
         else:
-            req = ChatRequest(messages=history, model_id=body.model_id, options={})
+            options: dict = {}
+            if conv.get("temperature") is not None:
+                options["temperature"] = conv["temperature"]
+            req = ChatRequest(messages=history, model_id=body.model_id, options=options)
 
     pending_message: dict | None = None
     if body.pattern_id != "group_chat":

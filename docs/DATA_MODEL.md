@@ -13,7 +13,7 @@ startup and is idempotent (`CREATE TABLE IF NOT EXISTS`). JSON-shaped columns ar
 stored as `TEXT` and (de)serialized in the helpers.
 
 `PRAGMA user_version` is the schema guard. This checkout supports schema version
-`9`; `init_db()` upgrades older DBs to that version and both startup and normal
+`10`; `init_db()` upgrades older DBs to that version and both startup and normal
 connections refuse a DB whose `user_version` is newer than the code supports.
 Startup also runs `PRAGMA quick_check` before applying any migrations so a corrupt
 or unreadable DB fails clearly instead of being modified.
@@ -39,7 +39,8 @@ the DB (both under the gitignored `data/` dir).
 
 ### conversations
 A chat/council/group thread. `kind` (`chat` | `council` | `group`) keeps each
-page's history separate. `summary` + `summary_through` hold the rolling summary
+page's history separate. `system_prompt`/`temperature` hold optional
+per-conversation behavior (Chat header → Persona; `PUT /api/conversations/{cid}`). `summary` + `summary_through` hold the rolling summary
 (see `context.py`): `summary_through` is the last message id already folded in.
 
 ### messages

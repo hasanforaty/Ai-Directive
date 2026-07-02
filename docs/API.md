@@ -183,6 +183,7 @@ Real-usecase smoke checklist:
 | POST | `/api/conversations` | create a conversation |
 | GET | `/api/conversations/search` | full-text search across message content: `?q=&kind?=&limit?=` → `{results:[{conversation_id,title,kind,created_at,message_id,snippet,rank}]}` (FTS5 BM25, one row per conversation, `[match]`-marked snippet) |
 | GET | `/api/conversations/{cid}` | fetch a conversation with messages |
+| PUT | `/api/conversations/{cid}` | set/clear per-conversation behavior `{system_prompt?, temperature?}` (temperature 0–2; empty/null clears; system prompt prepends to every turn, temperature applies to single-chat model calls) |
 | DELETE | `/api/conversations/{cid}` | delete a conversation |
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |

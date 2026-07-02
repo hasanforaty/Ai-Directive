@@ -76,6 +76,13 @@ export const api = {
     }))
   },
 
+  /** Set/clear the per-conversation system prompt and temperature. */
+  async updateConversation(cid: number, fields: { system_prompt?: string | null; temperature?: number | null }): Promise<Conversation> {
+    return json<Conversation>(await fetch(`/api/conversations/${cid}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields),
+    }))
+  },
+
   /** Full-text search across message content, best-matching conversations first. */
   async searchConversations(q: string, kind?: string): Promise<ConversationSearchHit[]> {
     const params = new URLSearchParams({ q })

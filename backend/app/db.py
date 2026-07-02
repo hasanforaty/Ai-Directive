@@ -29,7 +29,7 @@ from . import usage
 from .config import DB_PATH
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 BACKUP_DIR_NAME = "backups"
 _SECRET_RE = re.compile(
     r"(?i)\b(bearer\s+)[a-z0-9._~+/=-]+|"
@@ -198,6 +198,8 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             kind            TEXT NOT NULL DEFAULT 'chat',  -- 'chat' | 'council'
             summary         TEXT,           -- rolling summary of old turns
             summary_through INTEGER DEFAULT 0,  -- last message id folded into summary
+            system_prompt   TEXT,           -- optional per-conversation system message
+            temperature     REAL,           -- optional sampling override (0..2)
             created_at      REAL NOT NULL
         );
         CREATE TABLE IF NOT EXISTS messages (
@@ -466,6 +468,10 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
     )
     # Migrations: add newer columns to a pre-existing conversations table.
     cols = [r[1] for r in cur.execute("PRAGMA table_info(conversations)").fetchall()]
+    if "system_prompt" not in cols:
+        cur.execute("ALTER TABLE conversations ADD COLUMN system_prompt TEXT")
+    if "temperature" not in cols:
+        cur.execute("ALTER TABLE conversations ADD COLUMN temperature REAL")
     if "kind" not in cols:
         cur.execute("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
     if "summary" not in cols:
@@ -1530,6 +1536,27 @@ def search_conversations(query: str, kind: str | None = None, limit: int = 20) -
         except sqlite3.Error:
             return []
     return [dict(r) for r in rows]
+
+
+def update_conversation_settings(cid: int, *, system_prompt: str | None = ...,
+                                 temperature: float | None = ...) -> dict | None:
+    """Set/clear the per-conversation system prompt and sampling temperature.
+
+    Pass None to clear a field; leave the default (Ellipsis) to keep it."""
+    updates: list[str] = []
+    values: list[object] = []
+    if system_prompt is not ...:
+        updates.append("system_prompt = ?")
+        values.append(system_prompt)
+    if temperature is not ...:
+        updates.append("temperature = ?")
+        values.append(temperature)
+    if not updates:
+        return get_conversation(cid)
+    with _cursor() as cur:
+        values.append(cid)
+        cur.execute(f"UPDATE conversations SET {', '.join(updates)} WHERE id = ?", values)
+    return get_conversation(cid)
 
 
 def rename_conversation(cid: int, title: str) -> None:

@@ -27,6 +27,7 @@ const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({
 const ResearchPage = lazy(() => import('./components/ResearchPage').then((m) => ({ default: m.ResearchPage })))
 const DevPage = lazy(() => import('./components/DevPage').then((m) => ({ default: m.DevPage })))
 const MemoryPage = lazy(() => import('./components/MemoryPage').then((m) => ({ default: m.MemoryPage })))
+import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
@@ -55,6 +56,85 @@ function normalizeUrls(value: string): string[] {
     return true
   })
 }
+
+function PersonaPopover({ conversation, onSaved }: {
+  conversation: Conversation | null
+  onSaved: (conv: Conversation) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [prompt, setPrompt] = useState('')
+  const [temp, setTemp] = useState('')
+  const [saving, setSaving] = useState(false)
+  const persisted = Boolean(conversation && conversation.id > 0)
+  const active = Boolean(conversation?.system_prompt || conversation?.temperature != null)
+
+  useEffect(() => {
+    if (!open) return
+    setPrompt(conversation?.system_prompt ?? '')
+    setTemp(conversation?.temperature != null ? String(conversation.temperature) : '')
+  }, [open, conversation?.id])
+
+  async function save() {
+    if (!conversation || conversation.id < 0) return
+    const parsed = temp.trim() === '' ? null : Number(temp)
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0 || parsed > 2)) {
+      toast.error('Temperature must be between 0 and 2')
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await api.updateConversation(conversation.id, {
+        system_prompt: prompt.trim() || null,
+        temperature: parsed,
+      })
+      onSaved({ ...conversation, system_prompt: updated.system_prompt, temperature: updated.temperature })
+      toast.success('Conversation behavior saved')
+      setOpen(false)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          size="lg"
+          variant={active ? 'default' : 'outline'}
+          className="gap-1.5"
+          disabled={!persisted}
+          title={persisted ? 'Per-conversation system prompt and temperature' : 'Send a message first'}
+        >
+          <Sparkles className="size-3.5" />
+          Persona
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-96 space-y-2 p-3">
+        <div className="text-sm font-medium">Conversation behavior</div>
+        <label className="block text-xs text-muted-foreground">
+          System prompt (applies to every turn in this conversation)
+          <textarea
+            className="mt-1 min-h-24 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+            placeholder="e.g. You are a strict code reviewer. Be terse."
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+          />
+        </label>
+        <label className="block text-xs text-muted-foreground">
+          Temperature (0–2, blank = model default)
+          <Input className="mt-1" inputMode="decimal" placeholder="e.g. 0.2"
+                 value={temp} onChange={(e) => setTemp(e.target.value)} />
+        </label>
+        <Button onClick={() => void save()} disabled={saving} className="w-full">
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 
 function ChatToolsPopover({
   useDocs,
@@ -1014,6 +1094,10 @@ export default function App() {
                       <SelectItem value="self_refine">Self-refine</SelectItem>
                     </SelectContent>
                   </Select>
+                  <PersonaPopover
+                    conversation={active}
+                    onSaved={(next) => { activeRef.current = next; setActive(next) }}
+                  />
                   <span className="text-sm text-muted-foreground">
                     {selectedModel ? `${selectedModel.provider} · ${selectedModel.type}` : 'no model selected'}
                   </span>

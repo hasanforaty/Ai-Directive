@@ -187,6 +187,8 @@ export interface Conversation {
   model_id: string | null
   created_at: number
   messages?: Message[]
+  system_prompt?: string | null
+  temperature?: number | null
 }
 
 export interface StreamEvent {
