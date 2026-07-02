@@ -359,6 +359,22 @@ export function ChatView({
   const queuedCount = queuedMessages.length
   const hasActiveError = activeTurnHasError(messages)
 
+  // Cold model loads mean seconds of dead air with no tokens; after 5s of
+  // streaming with no assistant text yet, say why instead of staying silent.
+  const lastMessage = messages[messages.length - 1]
+  const awaitingFirstToken =
+    streaming && (!lastMessage || lastMessage.role === 'user' || !lastMessage.content)
+  const [slowStartTimedOut, setSlowStartTimedOut] = useState(false)
+  useEffect(() => {
+    if (!streaming) {
+      setSlowStartTimedOut(false)
+      return
+    }
+    const t = window.setTimeout(() => setSlowStartTimedOut(true), 5000)
+    return () => clearTimeout(t)
+  }, [streaming])
+  const slowStart = slowStartTimedOut && awaitingFirstToken
+
   // Keep the latest message in view. Token streaming uses instant scrolling so
   // frequent updates do not queue smooth-scroll animations.
   useEffect(() => {
@@ -591,6 +607,11 @@ export function ChatView({
         {attachmentError && (
           <div className="mb-3 rounded-md border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
             {attachmentError}
+          </div>
+        )}
+        {slowStart && (
+          <div className="mb-3 animate-pulse px-1 text-xs text-muted-foreground">
+            Waiting for the model — it may be loading into memory. The first reply after a pause can take 10–30&nbsp;s.
           </div>
         )}
         {queuedMessages.length > 0 && (
