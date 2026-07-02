@@ -4590,6 +4590,10 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     conv = db.get_conversation(body.conversation_id)
     if conv is None:
         raise HTTPException(404, "conversation not found")
+    # An empty turn with no attachments would still be persisted and sent to
+    # the model; reject it before any side effects.
+    if not body.content.strip() and not body.attachments:
+        raise HTTPException(400, "message is empty")
 
     pattern = get_pattern(body.pattern_id)
     if pattern is None:

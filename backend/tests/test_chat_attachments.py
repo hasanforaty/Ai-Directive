@@ -151,6 +151,19 @@ def _write_attachment(name: str, text: str) -> str:
     return aid
 
 
+def test_chat_rejects_empty_message_without_attachments(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="chat")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "some-model",
+        "content": "   ",
+    })
+    assert res.status_code == 400
+    # Nothing was persisted for the rejected turn.
+    assert db.get_conversation(conv["id"])["messages"] == []
+
+
 def test_council_chat_receives_attachment_text(tmp_path: Path, monkeypatch):
     _prepare_chat_db(tmp_path, monkeypatch)
     capture = CapturePattern()
