@@ -13,7 +13,7 @@ import asyncio
 from typing import AsyncIterator
 
 from .. import model_runtime
-from .base import ChatRequest, Pattern, StreamEvent
+from .base import ChatRequest, Pattern, StreamEvent, guard_member, seat_labels
 
 JUDGE_SYSTEM = (
     "You are the judge of a panel of AI models that each answered the same user "
@@ -25,22 +25,22 @@ JUDGE_SYSTEM = (
 )
 
 
-async def _run_member(model_id: str, messages: list[dict], queue: asyncio.Queue) -> None:
-    """Stream one member's answer into the shared queue, tagged by model id."""
+async def _run_member(model_id: str, seat: str, messages: list[dict], queue: asyncio.Queue) -> None:
+    """Stream one member's answer into the shared queue, tagged by its seat."""
     try:
         resp = await model_runtime.acompletion(model_id, messages=messages, stream=True)
         async for chunk in resp:
             usage = model_runtime.provider_usage_from_chunk(chunk)
             if usage:
-                await queue.put(StreamEvent("status", source=model_id, data={"phase": "provider_usage", "usage": usage}))
+                await queue.put(StreamEvent("status", source=seat, data={"phase": "provider_usage", "usage": usage}))
             if not getattr(chunk, "choices", None):
                 continue
             piece = getattr(chunk.choices[0].delta, "content", None)
             if piece:
-                await queue.put(StreamEvent("token", source=model_id, text=piece))
-        await queue.put(StreamEvent("done", source=model_id))
+                await queue.put(StreamEvent("token", source=seat, text=piece))
+        await queue.put(StreamEvent("done", source=seat))
     except Exception as exc:
-        await queue.put(StreamEvent("error", source=model_id, text=model_runtime.provider_error_text(model_id, exc)))
+        await queue.put(StreamEvent("error", source=seat, text=model_runtime.provider_error_text(model_id, exc)))
 
 
 def _build_judge_messages(history: list[dict], answers: dict[str, str]) -> list[dict]:
@@ -76,9 +76,16 @@ class CouncilPattern(Pattern):
         yield StreamEvent("status", data={"phase": "members", "members": members, "judge": judge})
 
         # --- members answer concurrently ---
+        # Seats (not raw model ids) key the answers and label the events, so
+        # picking the same model twice keeps two separate streams; guard_member
+        # cuts off a hung/slow member so the judge isn't blocked forever.
+        seats = seat_labels(members)
         queue: asyncio.Queue = asyncio.Queue()
-        answers: dict[str, str] = {m: "" for m in members}
-        tasks = [asyncio.create_task(_run_member(m, req.messages, queue)) for m in members]
+        answers: dict[str, str] = {seat: "" for seat in seats}
+        tasks = [
+            asyncio.create_task(guard_member(_run_member(m, seat, req.messages, queue), m, seat, queue))
+            for m, seat in zip(members, seats)
+        ]
 
         finished = 0
         while finished < len(members):

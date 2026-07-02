@@ -10,7 +10,7 @@ import asyncio
 from typing import AsyncIterator
 
 from .. import context, model_runtime
-from .base import ChatRequest, Pattern, StreamEvent
+from .base import ChatRequest, Pattern, StreamEvent, guard_member, seat_labels
 
 GROUP_SYSTEM = (
     "You are {name}, taking part in a group chat with a human (User) and other AIs "
@@ -50,10 +50,13 @@ class GroupChatPattern(Pattern):
 
         yield StreamEvent("status", data={"phase": "participants", "participants": participants})
 
+        # Seats key answers/events so a duplicated participant keeps two
+        # separate streams; guard_member stops one hung model blocking the round.
+        seats = seat_labels(participants)
         queue: asyncio.Queue[StreamEvent] = asyncio.Queue()
-        answers: dict[str, str] = {pid: "" for pid in participants}
+        answers: dict[str, str] = {seat: "" for seat in seats}
 
-        async def run_participant(pid: str) -> None:
+        async def run_participant(pid: str, seat: str) -> None:
             me = short_name(pid)
             others = ", ".join(n for n in names if n != me) or "no other AIs"
             convo = _trim(history, max(2000, (context.context_window(pid) - 1200) * 3))
@@ -66,17 +69,20 @@ class GroupChatPattern(Pattern):
                 async for chunk in resp:
                     usage = model_runtime.provider_usage_from_chunk(chunk)
                     if usage:
-                        await queue.put(StreamEvent("status", source=pid, data={"phase": "provider_usage", "usage": usage}))
+                        await queue.put(StreamEvent("status", source=seat, data={"phase": "provider_usage", "usage": usage}))
                     if not getattr(chunk, "choices", None):
                         continue
                     piece = getattr(chunk.choices[0].delta, "content", None)
                     if piece:
-                        await queue.put(StreamEvent("token", source=pid, text=piece))
-                await queue.put(StreamEvent("done", source=pid))
+                        await queue.put(StreamEvent("token", source=seat, text=piece))
+                await queue.put(StreamEvent("done", source=seat))
             except Exception as exc:
-                await queue.put(StreamEvent("error", source=pid, text=model_runtime.provider_error_text(pid, exc)))
+                await queue.put(StreamEvent("error", source=seat, text=model_runtime.provider_error_text(pid, exc)))
 
-        tasks = [asyncio.create_task(run_participant(pid)) for pid in participants]
+        tasks = [
+            asyncio.create_task(guard_member(run_participant(pid, seat), pid, seat, queue))
+            for pid, seat in zip(participants, seats)
+        ]
         finished = 0
         while finished < len(participants):
             ev = await queue.get()

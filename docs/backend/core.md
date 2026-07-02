@@ -209,7 +209,9 @@ Loads `backend/.env` (real env vars win). Exposes constants and helpers:
 `DB_PATH`, `DEFAULT_OLLAMA_HOST`, `OLLAMA_NUM_CTX` (8192 — set explicitly so
 Ollama doesn't silently truncate), `OLLAMA_KEEP_ALIVE` (`30m` — passed on local
 completions so models stay warm between turns), `MODEL_CATALOG_TTL_SECONDS`
-(30 — registry cloud-catalog cache), `RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
+(30 — registry cloud-catalog cache), `MEMBER_TIMEOUT_SECONDS` (`180` — per-member
+cut-off for council/group fan-out rounds; `0` disables),
+`RESPONSE_RESERVE_TOKENS`, `ALLOWED_ORIGINS`,
 the **Second Mind memory** knobs (`MEMORY_DIR`,
 `PROJECT_MEMORY_DIRNAME`, `MEMORY_TOP_K`),
 the **Anthropic compatibility** knobs (`ANTHROPIC_COMPAT_TOKEN`,

@@ -26,6 +26,12 @@ OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 # longer. Set to "" to fall back to the daemon default, "-1" for resident.
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
 
+# Per-member cut-off for fan-out rounds (council members, group participants).
+# One hung or cold-loading model must not block the whole round; after this
+# many seconds the member is cancelled and the round proceeds with the answers
+# received. 0 disables the cut-off.
+MEMBER_TIMEOUT_SECONDS = float(os.getenv("AIDIR_MEMBER_TIMEOUT_SECONDS", "180"))
+
 # Tokens we hold back from the window for the model's reply + prompt overhead.
 RESPONSE_RESERVE_TOKENS = int(os.getenv("RESPONSE_RESERVE_TOKENS", "1200"))
 

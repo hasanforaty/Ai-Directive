@@ -3,7 +3,7 @@ covers: backend/app/patterns/*.py
 directive: If you add/change a pattern or the Pattern interface, update this file
            in the same change (the contract, the pattern list, the "how to add
            one" steps). Register new patterns in patterns/__init__.py.
-last-verified: 2026-06-29
+last-verified: 2026-07-02
 -->
 
 # Patterns
@@ -38,6 +38,19 @@ caught provider exceptions through `model_runtime.provider_error_text()` before
 yielding `error`, so known gateway/auth failures become actionable user-facing
 messages.
 
+`base.py` also holds the fan-out round helpers council and group chat share:
+- `seat_labels(model_ids)` — a unique event-source label per member **seat**
+  (duplicates get `" #2"`, `" #3"`, …), so picking the same model twice keeps
+  two separate answer streams instead of interleaving into one corrupted
+  answer. Answers/persistence key by seat.
+- `guard_member(member, model_id, seat, queue)` — wraps one member coroutine in
+  `config.MEMBER_TIMEOUT_SECONDS` (default 180 s, `0` disables): a hung or
+  cold-loading member is cancelled (closing its provider stream) and an `error`
+  event is queued for its seat, so the round's finished-count still adds up and
+  the judge proceeds with the answers received.
+Debate/self-MoA fan out through `research_common` and do not use these helpers
+yet.
+
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
 GroupChatPattern(), AgentPattern(), TeamPattern(), SoloPerformancePattern(),
@@ -50,12 +63,14 @@ SelfRefinePattern(), DebatePattern(), SelfMoAPattern()]}`. `get_pattern(id)` /
   attachments are prepared by `main.chat`: text-like files become prompt text,
   and image files become multimodal message parts before this pattern streams.
 - **council.py** — N members answer in parallel (streamed through an
-  `asyncio.Queue`, tagged by model id), then a judge model synthesizes the best
-  answer. Anti-hallucination via agreement. `options={members, judge}`.
+  `asyncio.Queue`, tagged by **seat** via `seat_labels`, each guarded by
+  `guard_member`), then a judge model synthesizes the best answer from the
+  answers received. Anti-hallucination via agreement. `options={members, judge}`.
 - **group_chat.py** — selected AIs answer each user turn in parallel from the
-  same room transcript snapshot. Same-round replies are not visible to other
-  participants until the round is persisted and included as memory on the next
-  user turn. `options={participants, transcript}`.
+  same room transcript snapshot (seat-tagged and member-guarded like council).
+  Same-round replies are not visible to other participants until the round is
+  persisted and included as memory on the next user turn.
+  `options={participants, transcript}`.
 - **agent.py** — the ReAct loop (reason → act → observe). `run_and_collect`
   attaches estimated usage to collected sub-agent steps so delegation/team runs
   can roll token summaries up into the parent session. Big enough to have its
