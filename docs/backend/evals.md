@@ -2,7 +2,7 @@
 covers: backend/evals/**
 directive: If you change the eval datasets, runner, metrics, or report, update
            this doc in the same change and bump last-verified.
-last-verified: 2026-06-30
+last-verified: 2026-07-03
 -->
 
 # Evaluation harness (`backend/evals/`)
@@ -141,3 +141,16 @@ pass/fail behavior, cost-per-correct and relative-cost failures, CLI flag
 parsing/report text, research-mode preset/report coverage, and the runner over a
 fake pattern. Run with the normal `uv run pytest`. A live run (`python -m
 evals.run --preset research-modes`) needs local Ollama.
+
+## RAG retrieval eval (`rag_eval.py`)
+
+A separate, self-contained suite guarding the retrieval stack (hybrid weights,
+candidate narrowing, scheme handling, tag scoping, follow-up rewriting):
+`uv run python -m evals.rag_eval`. **Hermetic by default** — a deterministic
+crc32 bag-of-words embedder replaces Ollama and the follow-up rewrite uses a
+canned model double, so a failure means retrieval *logic* changed. `--live`
+uses real embeddings (plus `--rewrite-model` for a real rewrite); the negative
+score ceiling is hermetic-calibrated, so relax `--min-negative` in live runs.
+Metrics: recall@k, MRR, negative-control pass rate. `--min-recall`/
+`--min-negative` gate the exit code for CI. Covered by hermetic tests in
+`tests/test_evals.py` including a broken-ranking detection check.

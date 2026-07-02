@@ -632,3 +632,27 @@ async def test_collect_answer_prefers_judge():
 
     answer = await runner._collect_answer(_Council().stream(None))
     assert answer == "42"
+
+
+# --- RAG retrieval eval (hermetic) -------------------------------------------
+
+def test_rag_eval_hermetic_suite_passes():
+    import asyncio
+    from evals import rag_eval
+
+    report = asyncio.run(rag_eval.run_suite())
+    assert report["recall_at_k"] == 1.0
+    assert report["negative_pass_rate"] == 1.0
+    assert rag_eval.evaluate_gate(report, 1.0, 1.0) == []
+
+
+def test_rag_eval_gate_detects_broken_ranking(monkeypatch):
+    import asyncio
+    from app import rag
+    from evals import rag_eval
+
+    monkeypatch.setattr(rag, "_VECTOR_WEIGHT", 0.0)
+    monkeypatch.setattr(rag, "_LEXICAL_WEIGHT", 0.0)
+    report = asyncio.run(rag_eval.run_suite())
+    assert report["recall_at_k"] < 1.0
+    assert rag_eval.evaluate_gate(report, 1.0, 1.0)
