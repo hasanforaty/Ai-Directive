@@ -9,7 +9,10 @@ last-verified: 2026-07-02
 # Frontend
 
 React + Vite + TypeScript, no router — a single `App.tsx` with a left **NavRail**
-that switches a `view`. The Vite dev server proxies `/api` to FastAPI (:8000 by
+that switches a `view`. Non-chat pages (Models, Workflows, Agent, Compare,
+Research, Knowledge, Memory, Dev, Settings) are `React.lazy` code-split chunks
+loaded on first visit behind one `Suspense` fallback, so the initial bundle is
+the chat workspace only. The Vite dev server proxies `/api` to FastAPI (:8000 by
 default, or `AIDIR_BACKEND_PROXY` for isolated worktree testing), so the browser
 talks to one origin.
 

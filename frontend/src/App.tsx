@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { useDownloads } from './downloadStore'
 import type { ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
@@ -6,7 +6,6 @@ import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
 import { ChatView } from './components/ChatView'
-import { SettingsPage } from './components/SettingsPage'
 import { ParticipantPicker } from './components/ParticipantPicker'
 import { BookOpen, Brain, ChevronLeft, ChevronRight, Cpu, Database, Globe, Lightbulb, Link2, Plus, SlidersHorizontal, Sparkles, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,16 +13,20 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { ModelsPage } from './components/ModelsPage'
-import { WorkflowsPage } from './components/WorkflowsPage'
-import { AgentPage } from './components/AgentPage'
-import { RagPage } from './components/RagPage'
-import { ComparePage } from './components/ComparePage'
-import { ResearchPage } from './components/ResearchPage'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
-import { DevPage } from './components/DevPage'
-import { MemoryPage } from './components/MemoryPage'
+
+// Non-chat pages load on first visit (code-split chunks), keeping the initial
+// bundle to the chat workspace. Named exports need the {default} shim.
+const SettingsPage = lazy(() => import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const ModelsPage = lazy(() => import('./components/ModelsPage').then((m) => ({ default: m.ModelsPage })))
+const WorkflowsPage = lazy(() => import('./components/WorkflowsPage').then((m) => ({ default: m.WorkflowsPage })))
+const AgentPage = lazy(() => import('./components/AgentPage').then((m) => ({ default: m.AgentPage })))
+const RagPage = lazy(() => import('./components/RagPage').then((m) => ({ default: m.RagPage })))
+const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({ default: m.ComparePage })))
+const ResearchPage = lazy(() => import('./components/ResearchPage').then((m) => ({ default: m.ResearchPage })))
+const DevPage = lazy(() => import('./components/DevPage').then((m) => ({ default: m.DevPage })))
+const MemoryPage = lazy(() => import('./components/MemoryPage').then((m) => ({ default: m.MemoryPage })))
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import './App.css'
@@ -943,6 +946,7 @@ export default function App() {
       />
 
       <div className="flex h-full min-w-0 flex-1">
+      <Suspense fallback={<div className="flex h-full min-w-0 flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
       {view === 'models' ? (
         <ModelsPage onChanged={() => { void refreshModels() }} />
       ) : view === 'workflows' ? (
@@ -1044,6 +1048,7 @@ export default function App() {
           </main>
         </div>
       )}
+      </Suspense>
       </div>
       </div>
 
