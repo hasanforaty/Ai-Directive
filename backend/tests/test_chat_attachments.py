@@ -7,6 +7,12 @@ import time
 from fastapi.testclient import TestClient
 
 from app import config, db, grounding, main
+
+
+def _async_gather(block, sources):
+    async def fake(query, use_web, use_docs, **_kwargs):
+        return block, sources
+    return fake
 from app.patterns.base import StreamEvent
 
 
@@ -215,7 +221,7 @@ def test_group_chat_transcript_receives_shared_grounding(tmp_path: Path, monkeyp
     monkeypatch.setattr(
         grounding,
         "gather",
-        lambda query, use_web, use_docs, **_kwargs: (
+        _async_gather(
             "From your documents:\n[1] Team Notes: GROUP_GROUNDING_VALUE",
             [{"kind": "doc", "n": 1, "title": "Team Notes", "text": "GROUP_GROUNDING_VALUE"}],
         ),
@@ -246,7 +252,7 @@ def test_web_grounding_failure_stops_before_model_call(tmp_path: Path, monkeypat
     monkeypatch.setattr(
         grounding,
         "gather",
-        lambda query, use_web, use_docs, **_kwargs: (
+        _async_gather(
             "",
             [{"kind": "error", "title": "Web search failed", "text": "no search provider configured"}],
         ),
@@ -296,7 +302,7 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
         return agent if pattern_id == "agent" else single
 
     monkeypatch.setattr(main, "get_pattern", fake_pattern)
-    monkeypatch.setattr(grounding, "gather", lambda *_args, **_kwargs: ("", []))
+    monkeypatch.setattr(grounding, "gather", _async_gather("", []))
     monkeypatch.setattr(grounding, "web_failure_message", lambda _sources: None)
 
     conv = db.create_conversation()

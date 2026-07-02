@@ -56,18 +56,18 @@ def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -
     return [c for c in chunks if c]
 
 
-def ingest(title: str, text: str, source: str | None = None, tags: list[str] | None = None) -> dict:
+async def ingest(title: str, text: str, source: str | None = None, tags: list[str] | None = None) -> dict:
     """Chunk → embed → store a document. Returns {id, title, chunks, dims}."""
     chunks = chunk_text(text)
     if not chunks:
         raise ValueError("nothing to ingest (empty text)")
-    vectors = embeddings.embed(chunks, kind="document")  # raises EmbeddingError if unavailable
+    vectors = await embeddings.embed(chunks, kind="document")  # raises EmbeddingError if unavailable
     result = db.create_rag_document(title, source, list(zip(chunks, vectors)), tags=tags,
                                     embedding_scheme=embeddings.scheme())
     return {"title": title, **result}           # {title, id, chunks, dims}
 
 
-def reindex_all() -> dict:
+async def reindex_all() -> dict:
     """Re-embed every document with the current model + prefix scheme.
 
     Run after switching embedding models or upgrading to task prefixes — mixed
@@ -82,7 +82,7 @@ def reindex_all() -> dict:
         texts = db.rag_doc_chunk_texts(doc["id"])
         if not texts:
             continue
-        vectors = embeddings.embed(texts, kind="document")
+        vectors = await embeddings.embed(texts, kind="document")
         db.update_rag_doc_embeddings(doc["id"], vectors, current)
         reindexed += 1
     return {"documents": len(docs), "reindexed": reindexed, "scheme": current}
@@ -223,7 +223,7 @@ def _rerank_diverse(scored: list[dict], k: int) -> list[dict]:
     return selected
 
 
-def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) -> list[dict]:
+async def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) -> list[dict]:
     """Return the top-k chunks for `query`, each with citation info.
 
     Ranking is hybrid: embedding cosine similarity plus a lightweight lexical
@@ -244,9 +244,9 @@ def retrieve(query: str, k: int | None = None, tags: list[str] | None = None) ->
     qvec_by_scheme: dict[str, list[float] | None] = {}
     for scheme in {c.get("embedding_scheme") or "" for c in chunks}:
         if scheme == current:
-            qvec_by_scheme[scheme] = embeddings.embed_one(query, kind="query")
+            qvec_by_scheme[scheme] = await embeddings.embed_one(query, kind="query")
         elif embeddings.scheme_model(scheme) in ("", current_model):
-            qvec_by_scheme[scheme] = embeddings.embed_one(query, kind="plain")
+            qvec_by_scheme[scheme] = await embeddings.embed_one(query, kind="plain")
         else:
             qvec_by_scheme[scheme] = None
     lexical = _lexical_scores(query, chunks)

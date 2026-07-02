@@ -26,7 +26,7 @@ def _fake_embedder(monkeypatch):
     Vector dims: [has 'cat', has 'dog', has 'finance']. Cosine then ranks by
     topical overlap, which is enough to assert ordering.
     """
-    def fake_embed(texts, kind="document"):
+    async def fake_embed(texts, kind="document"):
         out = []
         for t in texts:
             low = t.lower()
@@ -36,8 +36,12 @@ def _fake_embedder(monkeypatch):
                 1.0 if "finance" in low else 0.0,
             ])
         return out
+
+    async def fake_embed_one(t, kind="query"):
+        return (await fake_embed([t]))[0]
+
     monkeypatch.setattr(embeddings, "embed", fake_embed)
-    monkeypatch.setattr(embeddings, "embed_one", lambda t, kind="query": fake_embed([t])[0])
+    monkeypatch.setattr(embeddings, "embed_one", fake_embed_one)
 
 
 # --- embedding schemes / task prefixes --------------------------------------
@@ -57,22 +61,22 @@ def test_non_nomic_models_get_no_prefix(monkeypatch):
     assert embeddings.scheme() == "bge-m3|plain"
 
 
-def test_stale_scheme_docs_score_lexical_only_until_reindex(monkeypatch):
+async def test_stale_scheme_docs_score_lexical_only_until_reindex(monkeypatch):
     _fake_embedder(monkeypatch)
-    doc = rag.ingest("Pets", "The cat sat quietly. " * 30)
+    doc = await rag.ingest("Pets", "The cat sat quietly. " * 30)
     # Simulate a doc embedded by a different model: its vectors are incomparable.
     with db._cursor() as cur:
         cur.execute("UPDATE rag_documents SET embedding_scheme = 'other-model|plain' WHERE id = ?",
                     (doc["id"],))
     assert rag.stale_document_count() == 1
-    hits = rag.retrieve("cat", k=3)
+    hits = await rag.retrieve("cat", k=3)
     assert hits and hits[0]["vector_score"] == 0.0      # lexical-only
     assert hits[0]["lexical_score"] > 0
 
-    result = rag.reindex_all()
+    result = await rag.reindex_all()
     assert result["reindexed"] == 1
     assert rag.stale_document_count() == 0
-    hits = rag.retrieve("cat", k=3)
+    hits = await rag.retrieve("cat", k=3)
     assert hits[0]["vector_score"] > 0                   # vectors comparable again
 
 
@@ -91,9 +95,9 @@ def test_chunk_long_text_overlaps_and_covers(monkeypatch):
 
 # --- ingest + retrieve ------------------------------------------------------
 
-def test_ingest_returns_observability_counts(monkeypatch):
+async def test_ingest_returns_observability_counts(monkeypatch):
     _fake_embedder(monkeypatch)
-    res = rag.ingest("Pets", "All about the cat.\n\nAlso the dog.", source="text", tags=["Pets", "pets"])
+    res = await rag.ingest("Pets", "All about the cat.\n\nAlso the dog.", source="text", tags=["Pets", "pets"])
     assert res["title"] == "Pets"
     assert res["chunks"] >= 1
     assert res["dims"] == 3
@@ -285,11 +289,11 @@ def test_rag_file_upload_rejects_unsupported_binary(monkeypatch):
     assert "not extractable" in resp.json()["detail"]
 
 
-def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
+async def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("Cats", "The cat sat on the mat.", source="a")
-    rag.ingest("Money", "Quarterly finance report.", source="b")
-    hits = rag.retrieve("tell me about the cat", k=2)
+    await rag.ingest("Cats", "The cat sat on the mat.", source="a")
+    await rag.ingest("Money", "Quarterly finance report.", source="b")
+    hits = await rag.retrieve("tell me about the cat", k=2)
     assert hits[0]["title"] == "Cats"              # most similar first
     assert hits[0]["score"] >= hits[-1]["score"]
     assert hits[0]["vector_score"] > 0
@@ -299,12 +303,12 @@ def test_retrieve_ranks_relevant_chunk_first(monkeypatch):
     assert "source" in hits[0] and "text" in hits[0]   # citation info present
 
 
-def test_retrieve_uses_lexical_signal_for_rare_exact_terms(monkeypatch):
+async def test_retrieve_uses_lexical_signal_for_rare_exact_terms(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("Architecture", "General architecture notes without the release code.", source="a")
-    rag.ingest("Launch brief", "The customer launch code is ZX-991-BETA.", source="launch.md")
+    await rag.ingest("Architecture", "General architecture notes without the release code.", source="a")
+    await rag.ingest("Launch brief", "The customer launch code is ZX-991-BETA.", source="launch.md")
 
-    hits = rag.retrieve("ZX-991-BETA", k=5)
+    hits = await rag.retrieve("ZX-991-BETA", k=5)
 
     assert [h["title"] for h in hits] == ["Launch brief"]
     assert hits[0]["vector_score"] == 0
@@ -312,12 +316,12 @@ def test_retrieve_uses_lexical_signal_for_rare_exact_terms(monkeypatch):
     assert "exact text" in hits[0]["match_reasons"]
 
 
-def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
+async def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("General notes", "No named token here.", source="notes.md")
-    rag.ingest("Project Cobalt", "The launch details are internal.", source="cobalt-plan.md")
+    await rag.ingest("General notes", "No named token here.", source="notes.md")
+    await rag.ingest("Project Cobalt", "The launch details are internal.", source="cobalt-plan.md")
 
-    hits = rag.retrieve("cobalt", k=5)
+    hits = await rag.retrieve("cobalt", k=5)
 
     assert [h["title"] for h in hits] == ["Project Cobalt"]
     assert hits[0]["lexical_score"] > 0
@@ -325,34 +329,34 @@ def test_retrieve_uses_title_and_source_for_lexical_ranking(monkeypatch):
     assert "file" in hits[0]["match_reasons"]
 
 
-def test_retrieve_exposes_title_file_token_match_reason(monkeypatch):
+async def test_retrieve_exposes_title_file_token_match_reason(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("Project Apollo Notes", "No named token here.", source="apollo-plan.md")
+    await rag.ingest("Project Apollo Notes", "No named token here.", source="apollo-plan.md")
 
-    hits = rag.retrieve("project notes", k=5)
+    hits = await rag.retrieve("project notes", k=5)
 
     assert [h["title"] for h in hits] == ["Project Apollo Notes"]
     assert "title/file terms" in hits[0]["match_reasons"]
 
 
-def test_retrieve_can_be_limited_to_tags(monkeypatch):
+async def test_retrieve_can_be_limited_to_tags(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
-    rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
+    await rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+    await rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
 
-    hits = rag.retrieve("cat", k=5, tags=["finance"])
+    hits = await rag.retrieve("cat", k=5, tags=["finance"])
 
     assert [h["title"] for h in hits] == ["Money"]
 
 
-def test_retrieve_diversifies_across_documents(monkeypatch):
+async def test_retrieve_diversifies_across_documents(monkeypatch):
     _fake_embedder(monkeypatch)
     monkeypatch.setattr(config, "RAG_CHUNK_CHARS", 90)
     monkeypatch.setattr(config, "RAG_CHUNK_OVERLAP", 0)
-    rag.ingest("Large Cat Manual", " ".join(["cat manual"] * 120), source="manual.md")
-    rag.ingest("Short Cat Note", "cat note with exact project detail", source="note.md")
+    await rag.ingest("Large Cat Manual", " ".join(["cat manual"] * 120), source="manual.md")
+    await rag.ingest("Short Cat Note", "cat note with exact project detail", source="note.md")
 
-    hits = rag.retrieve("cat", k=3)
+    hits = await rag.retrieve("cat", k=3)
 
     assert hits[0]["title"] == "Large Cat Manual"
     assert hits[1]["title"] == "Short Cat Note"
@@ -379,18 +383,18 @@ def test_rag_tag_endpoints_retag_document(monkeypatch):
     assert [t["name"] for t in db.list_rag_tags()] == ["project-x", "research"]
 
 
-def test_deleting_document_removes_orphan_tags(monkeypatch):
+async def test_deleting_document_removes_orphan_tags(monkeypatch):
     _fake_embedder(monkeypatch)
-    created = rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+    created = await rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
 
     db.delete_rag_document(created["id"])
 
     assert db.list_rag_tags() == []
 
 
-def test_retrieve_empty_when_nothing_ingested(monkeypatch):
+async def test_retrieve_empty_when_nothing_ingested(monkeypatch):
     _fake_embedder(monkeypatch)
-    assert rag.retrieve("anything") == []
+    assert await rag.retrieve("anything") == []
 
 
 # --- tool wiring ------------------------------------------------------------
@@ -400,12 +404,12 @@ def test_rag_search_tool_registered():
     assert tools.get("rag_search").mutates is False
 
 
-def test_rag_search_tool_accepts_tag_scope(monkeypatch):
+async def test_rag_search_tool_accepts_tag_scope(monkeypatch):
     _fake_embedder(monkeypatch)
-    rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
-    rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
+    await rag.ingest("Cats", "The cat sat on the mat.", source="a", tags=["animals"])
+    await rag.ingest("Money", "The cat finance budget.", source="b", tags=["finance"])
     tool = tools.get("rag_search")
 
-    out = tool.run({"query": "cat", "tags": ["finance"]}, tools.ToolContext())
+    out = await tools.run_tool(tool, {"query": "cat", "tags": ["finance"]}, tools.ToolContext())
 
     assert [h["title"] for h in out["results"]] == ["Money"]

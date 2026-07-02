@@ -154,7 +154,7 @@ def test_embed_chat_returns_strict_grounding_metadata(tmp_path, monkeypatch):
         limits={"retain_transcripts": True},
     )
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
             "Use retrieved context.\n\nFrom your documents tagged hotel-demo:\n[1] Hotel: Rollaway beds are available only in King Harbor View rooms for $25/night.",
             [{"kind": "doc", "n": 1, "title": "Hotel", "source": "guide", "text": "Rollaway beds are available only in King Harbor View rooms for $25/night.", "tags": doc_tags}],
@@ -224,7 +224,7 @@ def test_embed_chat_does_not_force_sources_for_greeting(tmp_path, monkeypatch):
         allowed_origins=["http://localhost:5173"],
     )
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
             "Use retrieved context.\n\nFrom your documents tagged hotel-demo:\n[1] Hotel: Checkout is at 11 AM.",
             [{"kind": "doc", "n": 1, "title": "Hotel", "source": "guide", "text": "Checkout is at 11 AM.", "tags": doc_tags}],

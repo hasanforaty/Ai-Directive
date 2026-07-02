@@ -250,7 +250,7 @@ def test_openai_gateway_chat_applies_doc_tags_and_audits_bounded_sources(tmp_pat
     })
     captured: dict = {}
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         captured["grounding"] = {
             "query": query,
             "use_web": use_web,
@@ -322,7 +322,7 @@ def test_openai_gateway_docs_route_does_not_verify_by_default(tmp_path, monkeypa
     created = _connection(route_config={"model_id": "ollama/qwen", "use_docs": True, "doc_tags": ["project-x"]})
     captured: dict = {"verified": False}
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
             "Use retrieved context.\n\nFrom your documents tagged project-x:\n[1] Project note: secret detail",
             [{"kind": "doc", "n": 1, "title": "Project note", "source": "text", "text": "secret detail", "tags": doc_tags}],
@@ -365,7 +365,7 @@ def test_openai_gateway_strict_grounding_rewrites_partial_answer(tmp_path, monke
         "grounding_verifier_model": "ollama/verifier",
     })
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
             "Use retrieved context.\n\nFrom your documents tagged hotel-demo:\n[1] Hotel: Rollaway beds are available only in King Harbor View rooms for $25/night.",
             [{"kind": "doc", "n": 1, "title": "Hotel", "source": "guide", "text": "Rollaway beds are available only in King Harbor View rooms for $25/night.", "tags": doc_tags}],
@@ -417,7 +417,7 @@ def test_openai_gateway_strict_grounding_requires_verifier_model(tmp_path, monke
         "grounding_verifier_mode": "strict",
     })
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return (
             "Use retrieved context.\n\nFrom your documents:\n[1] Note: answer",
             [{"kind": "doc", "n": 1, "title": "Note", "source": "text", "text": "answer"}],
@@ -513,7 +513,7 @@ def test_openai_gateway_chat_web_failure_stops_and_audits_error(tmp_path, monkey
     _fresh_db(tmp_path, monkeypatch)
     created = _connection(route_config={"model_id": "ollama/qwen", "use_web": True})
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         return "", [{"kind": "error", "title": "Web search failed", "text": "SearXNG timeout"}]
 
     monkeypatch.setattr(main.grounding, "gather", fake_gather)

@@ -60,37 +60,70 @@ def _prefix_for(kind: str) -> str:
     return ""  # "plain": no prefix (matching pre-prefix stored vectors)
 
 
-def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
+# One batched /api/embed request per this many inputs. Bounds request size for
+# huge documents while still cutting hundreds of per-chunk round-trips to a few.
+_BATCH_SIZE = 32
+
+
+def _missing_model_error(model: str) -> EmbeddingError:
+    return EmbeddingError(
+        f"embedding model '{model}' returned nothing — is it installed? "
+        f"Run `ollama pull {model}`.")
+
+
+async def _embed_legacy(client: httpx.AsyncClient, host: str, model: str,
+                        inputs: list[str]) -> list[list[float]]:
+    """Per-text /api/embeddings — for daemons predating the batched /api/embed."""
+    vectors: list[list[float]] = []
+    for text in inputs:
+        resp = await client.post(f"{host}/api/embeddings", json={"model": model, "prompt": text})
+        resp.raise_for_status()
+        vec = resp.json().get("embedding") or []
+        if not vec:
+            raise _missing_model_error(model)
+        vectors.append(vec)
+    return vectors
+
+
+async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
     """Embed a list of texts → a list of float vectors (one per input).
 
     `kind` is "document" (ingest), "query" (retrieval), or "plain" (no task
     prefix — used to score documents stored before prefixes existed).
-    Raises EmbeddingError if the provider is unreachable or the model isn't
-    installed, so ingest/retrieve can report a clear, actionable message.
+
+    Uses Ollama's batched `/api/embed` (one request per `_BATCH_SIZE` inputs)
+    and falls back to the legacy per-text `/api/embeddings` on daemons that
+    don't have it. Async so ingest of a large document doesn't block the event
+    loop. Raises EmbeddingError if the provider is unreachable or the model
+    isn't installed, so ingest/retrieve can report a clear, actionable message.
     """
     if not texts:
         return []
     host = ollama.ollama_host()
     model = config.RAG_EMBED_MODEL
     prefix = _prefix_for(kind)
+    inputs = [f"{prefix}{text}" for text in texts]
     vectors: list[list[float]] = []
     try:
-        with httpx.Client(timeout=config.RAG_EMBED_TIMEOUT) as client:
-            for text in texts:
-                resp = client.post(f"{host}/api/embeddings",
-                                   json={"model": model, "prompt": f"{prefix}{text}"})
+        async with httpx.AsyncClient(timeout=config.RAG_EMBED_TIMEOUT) as client:
+            for start in range(0, len(inputs), _BATCH_SIZE):
+                batch = inputs[start:start + _BATCH_SIZE]
+                resp = await client.post(f"{host}/api/embed",
+                                         json={"model": model, "input": batch})
+                if resp.status_code in (404, 405):
+                    # Older daemon without /api/embed — finish everything legacy.
+                    vectors.extend(await _embed_legacy(client, host, model, inputs[start:]))
+                    break
                 resp.raise_for_status()
-                vec = resp.json().get("embedding") or []
-                if not vec:
-                    raise EmbeddingError(
-                        f"embedding model '{model}' returned nothing — is it installed? "
-                        f"Run `ollama pull {model}`.")
-                vectors.append(vec)
+                embs = resp.json().get("embeddings") or []
+                if len(embs) != len(batch) or any(not v for v in embs):
+                    raise _missing_model_error(model)
+                vectors.extend(embs)
     except httpx.HTTPError as exc:
         raise EmbeddingError(f"embedding request failed ({exc}) — is Ollama running "
                              f"and '{model}' installed?") from exc
     return vectors
 
 
-def embed_one(text: str, kind: str = "query") -> list[float]:
-    return embed([text], kind=kind)[0]
+async def embed_one(text: str, kind: str = "query") -> list[float]:
+    return (await embed([text], kind=kind))[0]

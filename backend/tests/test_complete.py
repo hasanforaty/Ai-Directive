@@ -124,7 +124,7 @@ def test_complete_supports_grounded_doc_tags(monkeypatch):
             yield _TokenEv()
             yield _Ev()
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         captured["query"] = query
         captured["doc_tags"] = doc_tags
         return "From your documents tagged project-x:\n[1] Note: alpha", [
@@ -158,7 +158,7 @@ def test_complete_passes_fetch_urls_to_grounding(monkeypatch):
             yield _TokenEv()
             yield _Ev()
 
-    def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
+    async def fake_gather(query, use_web, use_docs, k=None, doc_tags=None, fetch_urls=None):
         captured["fetch_urls"] = fetch_urls
         return "Fetched web pages:\n[1] Example: alpha", [
             {"kind": "web", "n": 1, "title": "Example", "url": "https://example.test", "snippet": "alpha"},
@@ -188,9 +188,12 @@ def test_complete_web_failure_stops_before_model(monkeypatch):
             yield _TokenEv()
 
     monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern())
-    monkeypatch.setattr(grounding, "gather", lambda *a, **k: ("", [
-        {"kind": "error", "title": "Web search failed", "text": "no search provider configured"},
-    ]))
+    async def fake_gather(*a, **k):
+        return "", [
+            {"kind": "error", "title": "Web search failed", "text": "no search provider configured"},
+        ]
+
+    monkeypatch.setattr(grounding, "gather", fake_gather)
     with TestClient(main.app) as client:
         resp = client.post("/api/complete", json={
             "messages": [{"role": "user", "content": "search web"}],

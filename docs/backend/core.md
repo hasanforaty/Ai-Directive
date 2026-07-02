@@ -475,8 +475,9 @@ hard `WEB_TIMEOUT` stops slow/hostile pages hanging a turn. Config knobs
 agent's default tool set — they're opt-in via the tool picker.
 
 ## embeddings.py — the vector half of RAG
-`embed(texts, kind) -> list[vector]` / `embed_one(text, kind)` via the **Ollama**
-embeddings endpoint (`config.RAG_EMBED_MODEL`, default `nomic-embed-text` —
+`async embed(texts, kind) -> list[vector]` / `async embed_one(text, kind)` via
+the **Ollama** batched `/api/embed` endpoint (32 inputs per request, falling
+back to the legacy per-text `/api/embeddings` on older daemons) (`config.RAG_EMBED_MODEL`, default `nomic-embed-text` —
 `ollama pull` it once). `kind` selects the **task prefix**: nomic models are
 trained with `search_document: ` / `search_query: ` markers, so ingest uses
 `kind="document"`, retrieval `kind="query"`, and `kind="plain"` scores docs
@@ -488,10 +489,10 @@ daemon down) with an actionable message → endpoints surface it as HTTP 503.
 
 ## rag.py — retrieval over your documents (with citations)
 `chunk_text(text)` makes overlapping character windows (prefers paragraph/sentence
-breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `ingest(title, text, source,
+breaks; `RAG_CHUNK_CHARS`/`RAG_CHUNK_OVERLAP`). `async ingest(title, text, source,
 tags?)` chunks → embeds → stores via `db.create_rag_document`, returning
 ingestion observability counts `{title, id, chunks, dims, tags}`.
-`retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
+`async retrieve(query, k, tags?)` embeds the query and ranks chunks with a **hybrid
 vector + lexical score in plain Python** (no numpy/second datastore — fine for
 local single-user scale). Retrieval is **scheme-aware**: each document stores
 the `embeddings.scheme()` it was embedded with, current-scheme docs score
@@ -521,7 +522,7 @@ Config knobs (`config.py`): `RAG_EMBED_MODEL`, `RAG_EMBED_TIMEOUT`,
 `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP`, `RAG_TOP_K`.
 
 ## grounding.py — grounded chat (retrieve-then-answer)
-`gather(query, use_web, use_docs, doc_tags?, fetch_urls?) -> (context_block,
+`async gather(query, use_web, use_docs, doc_tags?, fetch_urls?) -> (context_block,
 sources)` runs `rag.retrieve`, `web.search`, and/or SSRF-safe `web.fetch` on the
 question, folds the hits into a context block the model is told to answer from
 only the retrieved context, say it lacks access when the specific answer is not

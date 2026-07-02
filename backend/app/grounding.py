@@ -23,7 +23,7 @@ def web_failure_message(sources: list[dict]) -> str | None:
     return "Web search returned no usable results."
 
 
-def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
+async def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
            doc_tags: list[str] | None = None, fetch_urls: list[str] | None = None) -> tuple[str, list[dict]]:
     """Return (context_block, sources). `context_block` is "" when nothing was
     retrieved; `sources` lists what was found (and any provider errors)."""
@@ -34,7 +34,7 @@ def gather(query: str, use_web: bool, use_docs: bool, k: int | None = None,
     if use_docs:
         from . import rag
         try:
-            hits = rag.retrieve(query, k, tags=doc_tags)
+            hits = await rag.retrieve(query, k, tags=doc_tags)
             for i, h in enumerate(hits, 1):
                 sources.append({"kind": "doc", "n": i, "title": h["title"],
                                 "source": h["source"], "score": h["score"], "text": h["text"],

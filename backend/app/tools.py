@@ -397,7 +397,12 @@ register(Tool(
 
 def _rag_search(params: dict, ctx: ToolContext) -> dict:
     from . import rag  # lazy: avoids importing embeddings/db at module load
-    return {"results": rag.retrieve(params["query"], params.get("k"), tags=params.get("tags"))}
+    return {"results": asyncio.run(rag.retrieve(params["query"], params.get("k"), tags=params.get("tags")))}
+
+
+async def _rag_search_async(params: dict, ctx: ToolContext) -> dict:
+    from . import rag
+    return {"results": await rag.retrieve(params["query"], params.get("k"), tags=params.get("tags"))}
 
 
 register(Tool(
@@ -416,6 +421,7 @@ register(Tool(
         "required": ["query"],
     },
     run=_rag_search,
+    run_async=_rag_search_async,
     sensitive_read=True,
     sensitive_reason="can retrieve across the local Knowledge corpus",
     safe_read_context=_rag_tag_scoped,

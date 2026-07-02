@@ -1413,7 +1413,7 @@ async def _gateway_grounded_messages(route_config: dict, model_id: str | None,
     fetch_urls = _gateway_route_str_list(route_config, "fetch_urls")
     grounding_meta.update({"use_docs": use_docs, "use_web": use_web, "fetch_urls": fetch_urls})
     if use_docs or use_web or fetch_urls:
-        block, sources = grounding.gather(
+        block, sources = await grounding.gather(
             question,
             use_web,
             use_docs,
@@ -2550,7 +2550,7 @@ async def rag_reindex() -> dict:
     documents on a stale scheme rank lexical-only until reindexed."""
     from . import rag, embeddings
     try:
-        return rag.reindex_all()
+        return await rag.reindex_all()
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -2579,7 +2579,7 @@ async def rag_ingest(body: RagIngestBody) -> dict:
     if not text or not text.strip():
         raise HTTPException(400, "provide non-empty 'text' or a fetchable 'url'")
     try:
-        result = rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
+        result = await rag.ingest(title or _default_rag_title(text), text, source, tags=body.tags)
         if converter_used:
             result["converter"] = converter_used
         if conversion_warning:
@@ -2618,7 +2618,7 @@ async def rag_ingest_file(file: UploadFile = File(...), title: str | None = Form
             raise HTTPException(400, "nothing to ingest (empty extracted text)")
         doc_title = (title or "").strip() or Path(name).stem or _default_rag_title(text)
         tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
-        result = rag.ingest(doc_title, text, source=name, tags=tag_list)
+        result = await rag.ingest(doc_title, text, source=name, tags=tag_list)
         result["converter"] = converter_used
         if conversion_warning:
             result["conversion_warning"] = conversion_warning
@@ -2636,7 +2636,7 @@ async def rag_search(body: RagSearchBody) -> dict:
     """Retrieve the most relevant chunks for a query (each with its source)."""
     from . import rag, embeddings
     try:
-        return {"results": rag.retrieve(body.query, body.k, tags=body.tags)}
+        return {"results": await rag.retrieve(body.query, body.k, tags=body.tags)}
     except embeddings.EmbeddingError as exc:
         raise HTTPException(503, str(exc)) from exc
 
@@ -3587,7 +3587,7 @@ async def complete(body: CompleteBody, request: Request) -> StreamingResponse:
     context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
         question = _latest_user_text(messages)
-        block, ground_sources = grounding.gather(
+        block, ground_sources = await grounding.gather(
             question, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )
         if body.use_web or body.fetch_urls:
@@ -4646,7 +4646,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     grounding_error: str | None = None
     context_blocks: list[str] = []
     if (body.use_web or body.use_docs or body.fetch_urls) and body.pattern_id in GROUNDED_CHAT_PATTERNS:
-        block, ground_sources = grounding.gather(
+        block, ground_sources = await grounding.gather(
             body.content, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )
         if body.use_web or body.fetch_urls:
