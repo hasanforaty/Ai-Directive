@@ -1515,6 +1515,11 @@ def add_message(cid: int, role: str, content: str, model_id: str | None = None,
     return dict(row)
 
 
+def delete_message(mid: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM messages WHERE id = ?", (mid,))
+
+
 def update_message(mid: int, *, content: str | None = None,
                    model_id: str | None = None, meta: str | None = None) -> dict | None:
     updates: list[str] = []

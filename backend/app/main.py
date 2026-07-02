@@ -378,6 +378,9 @@ class ChatBody(BaseModel):
     compact_now: bool = False
     compact_model: str | None = None
     allow_paid_compaction: bool = False
+    # Regenerate: retry the latest answer. The trailing assistant message is
+    # replaced; no new user message is persisted (content = the last user turn).
+    regenerate: bool = False
     # Agentic chat: opt-in ReAct loop for normal Chat, limited to read-only tools.
     tool_calling: bool = False
     tool_mode: str = "read_only"
@@ -4650,6 +4653,17 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     # the model; reject it before any side effects.
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "message is empty")
+    if body.regenerate:
+        if body.pattern_id == "group_chat":
+            raise HTTPException(400, "regenerate is not available for group chat")
+        msgs = conv["messages"]
+        last_user_idx = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=-1)
+        if last_user_idx < 0:
+            raise HTTPException(400, "nothing to regenerate yet")
+        # Drop the old answer(s); the run below writes the replacement in place.
+        for m in msgs[last_user_idx + 1:]:
+            db.delete_message(m["id"])
+        conv = db.get_conversation(body.conversation_id)
 
     pattern = get_pattern(body.pattern_id)
     if pattern is None:
@@ -4674,11 +4688,12 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 for a in attachments
             ],
         })
-    db.add_message(body.conversation_id, "user", body.content, body.model_id, meta=user_meta)
+    if not body.regenerate:
+        db.add_message(body.conversation_id, "user", body.content, body.model_id, meta=user_meta)
+        # Auto-title from the first user message.
+        if not conv["messages"]:
+            db.rename_conversation(body.conversation_id, body.content[:60])
     db.set_conversation_model(body.conversation_id, body.model_id)
-    # Auto-title from the first user message.
-    if not conv["messages"]:
-        db.rename_conversation(body.conversation_id, body.content[:60])
 
     # Grounding (single + council + group): retrieve from docs/web on the question and
     # prepend a cited context block to the MODEL's copy of the latest user turn.
@@ -4691,8 +4706,9 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         # Follow-ups ("what about the second one?") retrieve nothing verbatim;
         # rewrite them into standalone queries from the prior turns (fail-open).
         retrieval_query = body.content
-        if (body.use_web or body.use_docs) and conv["messages"]:
-            retrieval_query = await grounding.rewrite_query(body.model_id, conv["messages"], body.content)
+        rewrite_history = conv["messages"][:-1] if body.regenerate else conv["messages"]
+        if (body.use_web or body.use_docs) and rewrite_history:
+            retrieval_query = await grounding.rewrite_query(body.model_id, rewrite_history, body.content)
         block, ground_sources = await grounding.gather(
             retrieval_query, body.use_web, body.use_docs, doc_tags=body.doc_tags, fetch_urls=body.fetch_urls
         )

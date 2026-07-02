@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   AlertTriangle, BookOpen, CheckCircle2, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
-  MessagesSquare, Paperclip, SendHorizontal, Square, Users, Wrench, X,
+  MessagesSquare, Paperclip, RefreshCw, SendHorizontal, Square, Users, Wrench, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,7 @@ interface Props {
   canSend: boolean
   onSend: (text: string, attachments?: ChatAttachment[]) => void
   onStop?: () => void
+  onRegenerate?: () => void
   toolsControl?: ReactNode
   queuedMessages?: { id: number; content: string; attachments: ChatAttachment[] }[]
   onUpdateQueuedMessage?: (id: number, content: string) => void
@@ -336,6 +337,7 @@ export function ChatView({
   canSend,
   onSend,
   onStop,
+  onRegenerate,
   toolsControl,
   queuedMessages = [],
   onUpdateQueuedMessage,
@@ -546,6 +548,21 @@ export function ChatView({
               <SourcesStrip sources={m.sources} />
               <ToolTraceStrip toolCalls={m.tool_calls} />
               <UsageStrip usage={m.usage} />
+              {onRegenerate && !streaming && !m.pending && !isUser && i === messages.length - 1 && (
+                <div className="mt-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onRegenerate}
+                    className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    aria-label="Regenerate this answer"
+                  >
+                    <RefreshCw className="size-3.5" />
+                    Regenerate
+                  </Button>
+                </div>
+              )}
             </div>
           )
         })}

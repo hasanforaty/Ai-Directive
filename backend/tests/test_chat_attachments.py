@@ -489,3 +489,57 @@ def test_cleanup_removes_old_orphaned_attachments(tmp_path: Path, monkeypatch):
     main._cleanup_orphaned_chat_attachments(now=time.time())
     assert not (config.CHAT_ATTACHMENTS_DIR / f"{aid}.json").exists()
     assert not (config.CHAT_ATTACHMENTS_DIR / "orphan.txt").exists()
+
+
+class AnswerPattern:
+    """Streams a fixed answer so regenerate tests can assert persistence."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self.request = None
+
+    async def stream(self, req):
+        self.request = req
+        yield StreamEvent("token", source=req.model_id, text=self.text)
+        yield StreamEvent("done", source=req.model_id)
+
+
+def test_regenerate_replaces_last_answer(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    pattern = AnswerPattern("second answer")
+    monkeypatch.setattr(main, "get_pattern", lambda _pid: pattern)
+
+    conv = db.create_conversation(kind="chat")
+    db.add_message(conv["id"], "user", "What is the plan?", "m")
+    db.add_message(conv["id"], "assistant", "first answer", "m")
+
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "some-model",
+        "content": "What is the plan?",
+        "regenerate": True,
+    })
+    assert res.status_code == 200
+
+    msgs = db.get_conversation(conv["id"])["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]   # no duplicate user row
+    assert msgs[-1]["content"] == "second answer"                # old answer replaced
+    # The model never saw the discarded answer.
+    assert all("first answer" not in str(m.get("content")) for m in pattern.request.messages)
+
+
+def test_regenerate_rejected_for_group_and_empty(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="group")
+    db.add_message(conv["id"], "user", "hello", "m")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "hello",
+        "pattern_id": "group_chat", "participants": ["m"], "regenerate": True,
+    })
+    assert res.status_code == 400
+
+    empty = db.create_conversation(kind="chat")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": empty["id"], "model_id": "m", "content": "hello", "regenerate": True,
+    })
+    assert res.status_code == 400
