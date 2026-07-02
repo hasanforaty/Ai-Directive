@@ -223,7 +223,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   message (S); message edit/branch later (M). · **Effort:** S–M ·
   **Impact:** removes the most common everyday frustration; also the escape
   hatch for P-M1/P-M2 waits.
-- **F-2 · Vision models are installed but images can't be sent** · gap ·
+- ~~**F-2 · Vision models are installed but images can't be sent**~~ **RESOLVED** in `c750a52` — the send path already worked (verified live: red-square PNG → Qwen2.5-VL answered 'Red'); local vision tagging + a non-vision warning were the real gaps · gap ·
   Chat attachments · `Qwen2.5-VL-7B` is in the picker; attachments do text
   extraction only; backend `structured.user_content(text, images)`
   ([structured.py:44](../backend/app/structured.py)) already builds
@@ -232,7 +232,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   `vision`-tagged models (route_tags already exist), pass base64 image parts
   through single_chat; grey out with a tooltip otherwise. · **Effort:** M ·
   **Impact:** unlocks an entire modality the app already half-supports.
-- **F-3 · No full-text conversation search** · gap · ConversationList
+- ~~**F-3 · No full-text conversation search**~~ **FIXED** in `e49085a` (messages_fts + /api/conversations/search + 'In messages' UI) · gap · ConversationList
   search box filters **titles client-side only**
   ([ConversationList.tsx:20](../frontend/src/components/ConversationList.tsx));
   no search endpoint exists (checked OpenAPI: 110 endpoints, none search
@@ -241,7 +241,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   `GET /api/conversations/search?q=`; surface in the existing search box.
   · **Effort:** M · **Impact:** high-value retention feature; pairs with
   auto-titles.
-- **F-4 · No per-conversation system prompt or sampling controls** · gap ·
+- ~~**F-4 · No per-conversation system prompt or sampling controls**~~ **FIXED** in `a3bc009` (schema v10, PUT /api/conversations/{cid}, Persona popover) · gap ·
   Chat · Only a global "response profile" exists
   ([main.py:62](../backend/app/main.py)); no temperature/top_p/max_tokens
   anywhere in UI or `ChatBody` **[code-read]** · Power users (the stated
