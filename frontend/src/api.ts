@@ -702,11 +702,13 @@ export const api = {
       tool_calling_max_steps?: number
     },
     onEvent: (ev: StreamEvent) => void,
+    signal?: AbortSignal,
   ): Promise<void> {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     })
     if (!res.ok || !res.body) throw new Error(`chat failed: ${res.status}`)
 

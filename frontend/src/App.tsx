@@ -557,6 +557,7 @@ export default function App() {
   const queuedRef = useRef<QueuedChatMessage[]>([])
   const queuedIdRef = useRef(1)
   const streamRunRef = useRef(0)
+  const streamAbortRef = useRef<AbortController | null>(null)
   const dl = useDownloads()
 
   // The active page decides which interaction pattern a turn uses.
@@ -672,6 +673,10 @@ export default function App() {
 
   function cancelQueuedMessage(id: number) {
     setQueue(queuedRef.current.filter((message) => message.id !== id))
+  }
+
+  function stopStreaming() {
+    streamAbortRef.current?.abort()
   }
 
   function toggleMember(id: string) {
@@ -833,9 +838,13 @@ export default function App() {
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
     if (attachmentIds.length) body.attachments = attachmentIds
 
+    const abort = new AbortController()
+    streamAbortRef.current = abort
     try {
-      await api.streamChat(body, onEvent)
+      await api.streamChat(body, onEvent, abort.signal)
     } catch (e) {
+      // A user-initiated Stop keeps the partial answer; it's not an error.
+      if ((e as Error).name === 'AbortError') return
       if (isVisibleRun()) {
         setActive((prev) => {
           if (!prev || prev.id !== runConversationId) return prev
@@ -846,6 +855,7 @@ export default function App() {
         })
       }
     } finally {
+      if (streamAbortRef.current === abort) streamAbortRef.current = null
       const stillCurrentRun = streamRunRef.current === runId
       const stillSameKind = conversationKindForView(viewRef.current) === runKind
       if (compactNext && stillCurrentRun) setCompactNext(false)
@@ -1002,6 +1012,7 @@ export default function App() {
               streaming={streaming}
               canSend={canSend}
               onSend={send}
+              onStop={stopStreaming}
               toolsControl={toolsControl}
               queuedMessages={queuedMessages}
               onUpdateQueuedMessage={updateQueuedMessage}

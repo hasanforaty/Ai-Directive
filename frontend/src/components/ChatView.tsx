@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   AlertTriangle, BookOpen, CheckCircle2, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
-  MessagesSquare, Paperclip, SendHorizontal, Users, Wrench, X,
+  MessagesSquare, Paperclip, SendHorizontal, Square, Users, Wrench, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,7 @@ interface Props {
   streaming: boolean
   canSend: boolean
   onSend: (text: string, attachments?: ChatAttachment[]) => void
+  onStop?: () => void
   toolsControl?: ReactNode
   queuedMessages?: { id: number; content: string; attachments: ChatAttachment[] }[]
   onUpdateQueuedMessage?: (id: number, content: string) => void
@@ -334,6 +335,7 @@ export function ChatView({
   streaming,
   canSend,
   onSend,
+  onStop,
   toolsControl,
   queuedMessages = [],
   onUpdateQueuedMessage,
@@ -670,6 +672,19 @@ export function ChatView({
             <Download className="size-4" />
             <span className="max-sm:hidden">Export</span>
           </Button>
+          {streaming && onStop && (
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={onStop}
+              size="lg"
+              aria-label="Stop generating"
+              className="order-2 shrink-0 gap-2 sm:order-4"
+            >
+              <Square className="size-4" />
+              <span className="max-sm:hidden">Stop</span>
+            </Button>
+          )}
           <Button
             onClick={submit}
             disabled={!canSend || !input.trim() || waitingOnAttachments}

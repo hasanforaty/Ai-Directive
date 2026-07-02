@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-07-01
+last-verified: 2026-07-02
 -->
 
 # Frontend
@@ -76,7 +76,10 @@ in `index.css`.
   `createEmbedChat`, `updateEmbedChat`, `rotateEmbedChatKey`,
   `deleteEmbedChat`), chat attachment
   upload (`uploadChatAttachment`), plus SSE helpers:
-  `streamChat` (persisted chat turns), `streamComplete` (stateless Compare/CLI
+  `streamChat` (persisted chat turns; accepts an optional `AbortSignal` so the
+  composer's Stop button can abort the stream — the partial answer stays in
+  the transcript and the abort is not rendered as an error),
+  `streamComplete` (stateless Compare/CLI
   completions with optional grounding), and `streamSSE` (model pulls, file imports, and
   URL/Hugging-Face GGUF downloads — `streamPull`/`streamImport`/
   `streamDownload`). **All server calls go through here** — add a method rather
@@ -96,7 +99,7 @@ in `index.css`.
 | Component | Role |
 |---|---|
 | `NavRail` | left nav; defines the `View` union (chat/council/group/compare/research/agent/workflows/knowledge/memory/models/dev/settings) |
-| `ChatView` | the message thread + composer; renders streamed turns in a navigable transcript with a dedicated visually hidden polite status region for coarse updates (ready/generating/queued/complete/error) so token streaming does not re-announce every text change, keeps streaming scroll stable, shows a quiet text-only empty state before the first message, groups multi-participant replies into Group room rounds with every speaker visible by default plus an optional Compare view, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, renders the composer Tools control, reflows composer controls into a no-overflow two-row mobile layout, lets users queue/edit/cancel multiple messages while a response streams, exports the conversation to Markdown, and passes assistant grounding/memory sources into rendered Markdown so inline `[n]`/`[M1]` citation controls can show hover/focus details while the existing source chips plus usage chips (provider exact when available, estimate otherwise) remain under assistant answers plus a compact conversation usage aggregate. Chat/Council headers order controls as "who answers" first, then "how they answer": Chat shows model then Single/Solo/Self-Refine; Council shows members/judge then Council/Debate. Streamed `error` events render as visible assistant error bubbles even in Council/Debate mode, so grounding failures do not disappear into the panel reducer |
+| `ChatView` | the message thread + composer; renders streamed turns in a navigable transcript with a dedicated visually hidden polite status region for coarse updates (ready/generating/queued/complete/error) so token streaming does not re-announce every text change, keeps streaming scroll stable, shows a quiet text-only empty state before the first message, groups multi-participant replies into Group room rounds with every speaker visible by default plus an optional Compare view, uploads local attachment drafts (paperclip, drag/drop, removable chips, size checks, uploading/error states, optimistic message previews), uses served attachment URLs for reloadable image previews, renders the composer Tools control, reflows composer controls into a no-overflow two-row mobile layout, lets users queue/edit/cancel multiple messages while a response streams, shows a destructive Stop button while streaming (aborts the SSE fetch via `onStop`, keeping the partial answer), exports the conversation to Markdown, and passes assistant grounding/memory sources into rendered Markdown so inline `[n]`/`[M1]` citation controls can show hover/focus details while the existing source chips plus usage chips (provider exact when available, estimate otherwise) remain under assistant answers plus a compact conversation usage aggregate. Chat/Council headers order controls as "who answers" first, then "how they answer": Chat shows model then Single/Solo/Self-Refine; Council shows members/judge then Council/Debate. Streamed `error` events render as visible assistant error bubbles even in Council/Debate mode, so grounding failures do not disappear into the panel reducer |
 | `ConversationList` | per-page history sidebar (new / search / select / delete) |
 | `ModelSelector` | reusable searchable grouped model picker for chat contexts: clipped popover trigger, Local/Cloud filter chips, route filters (Any route, Free/local, Direct, Gateway, Tools, Vision, High ctx), provider chips with counts, selected-outside-filters notice, compact provider sections with an internal scroll area, listbox-style keyboard navigation from the search field or active row (Arrow/Home/End movement, Enter select/toggle, Escape close for popovers), visible focus rings, disabled unavailable cloud rows skipped by keyboard selection, reduced-motion popover animation guard, route detail labels, decision badges, and capability badges. Gateway duplicates stay separate rows, e.g. direct Anthropic vs OpenRouter vs imported AgentRouter profile routes for the same Claude family, because billing/routing differ |
 | `ParticipantPicker` | shared dialog for choosing Council panel / Group room members — a header button shows a summary ("Members (3) · judge …") and reuses `ModelSelector`'s searchable grouped multi-list; Council also picks the judge with the same searchable single-model selector. Replaces the old inline CouncilControls/GroupControls |
