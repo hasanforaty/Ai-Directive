@@ -1060,6 +1060,11 @@ export default function App() {
               onSend={send}
               onStop={stopStreaming}
               onRegenerate={pattern !== 'group_chat' ? regenerateLast : undefined}
+              modelSupportsVision={(() => {
+                const m = models.find((x) => x.id === primaryModel)
+                if (!m) return undefined
+                return Boolean(m.vision || m.route_tags?.includes('vision'))
+              })()}
               toolsControl={toolsControl}
               queuedMessages={queuedMessages}
               onUpdateQueuedMessage={updateQueuedMessage}

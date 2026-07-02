@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-06-29
+last-verified: 2026-07-02
 -->
 
 # Providers
@@ -42,6 +42,7 @@ Talks to the Ollama HTTP API at `ollama_host()` (settings-overridable).
   `MODEL_DOWNLOAD_MAX_BYTES` is exceeded.
 - `import_gguf(name, paths)` — hash a local `.gguf` (+ optional mmproj for vision)
   into an Ollama blob and `create` the model — works even with a remote Ollama.
+Local model rows set `vision: true` from a name/family heuristic (`vl`, `vision`, `llava`, `moondream`, `minicpm-v`, `bakllava`) since `/api/tags` doesn't expose modality; the registry turns that into the `vision` route tag so pickers and the chat image hint can gate on it.
 
 ## ollama_library.py — official library discovery
 Scrapes **ollama.com/library** (BeautifulSoup, defensive) because Ollama has no

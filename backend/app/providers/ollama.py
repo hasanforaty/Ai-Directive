@@ -25,6 +25,16 @@ from ..config import DEFAULT_OLLAMA_HOST
 _EMBEDDING_FAMILIES = {"bert", "nomic-bert"}
 
 
+_VISION_NAME_HINTS = ("vl", "vision", "llava", "moondream", "minicpm-v", "bakllava")
+
+
+def _is_vision_model(name: str, details: dict) -> bool:
+    """Name/family heuristic — Ollama's /api/tags doesn't expose modality."""
+    base = name.lower()
+    families = " ".join(details.get("families") or []).lower()
+    return any(h in base or h in families for h in _VISION_NAME_HINTS)
+
+
 def _is_embedding_model(name: str, details: dict) -> bool:
     """Heuristic: is this an embedding-only model (no chat completion)?
 
@@ -105,6 +115,7 @@ async def list_local_models() -> list[dict]:
                 "available": True,
                 # False for embedding-only models so chat selectors skip them.
                 "chat": not _is_embedding_model(name, details),
+                "vision": _is_vision_model(name, details),
                 "route_tags": ["local", "private", "no-api-key"],
             }
         )

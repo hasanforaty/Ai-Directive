@@ -21,6 +21,8 @@ interface Props {
   onSend: (text: string, attachments?: ChatAttachment[]) => void
   onStop?: () => void
   onRegenerate?: () => void
+  /** Whether the selected model can see images (undefined = unknown). */
+  modelSupportsVision?: boolean
   toolsControl?: ReactNode
   queuedMessages?: { id: number; content: string; attachments: ChatAttachment[] }[]
   onUpdateQueuedMessage?: (id: number, content: string) => void
@@ -338,6 +340,7 @@ export function ChatView({
   onSend,
   onStop,
   onRegenerate,
+  modelSupportsVision,
   toolsControl,
   queuedMessages = [],
   onUpdateQueuedMessage,
@@ -624,6 +627,11 @@ export function ChatView({
         {attachmentError && (
           <div className="mb-3 rounded-md border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
             {attachmentError}
+          </div>
+        )}
+        {modelSupportsVision === false && attachments.some((a) => a.kind === 'image') && (
+          <div className="mb-3 rounded-md border border-amber-900/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+            The selected model can't see images — it will only get the file name. Pick a model tagged “vision”.
           </div>
         )}
         {slowStart && (
