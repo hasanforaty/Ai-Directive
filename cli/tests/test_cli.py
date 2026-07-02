@@ -364,6 +364,26 @@ def test_claude_code_wrapper_prints_after_interactive_selection(monkeypatch):
     assert "claude --model coder-route" in result.output
 
 
+def test_claude_code_wrapper_warns_for_web_enabled_routes(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_gateway_connections", lambda: [{
+        "id": 7,
+        "name": "Claude Web Route",
+        "enabled": True,
+        "api_style": "both",
+        "model_alias": "project-coder",
+        "route_type": "chat",
+        "route_config": {"use_web": True},
+    }])
+
+    result = CliRunner().invoke(app, ["claude-code", "--print"])
+
+    assert result.exit_code == 0
+    assert "web search/fetch enabled" in result.output
+    assert "ANTHROPIC_MODEL=project-coder" in result.output
+
+
 def test_claude_code_wrapper_can_rotate_token(monkeypatch):
     from aidir.main import app
 

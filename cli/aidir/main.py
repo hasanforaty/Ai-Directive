@@ -444,10 +444,21 @@ def _claude_code_exports(row: dict, token: str | None) -> dict[str, str]:
     }
 
 
+def _warn_claude_code_route(row: dict) -> None:
+    route_config = row.get("route_config") or {}
+    if route_config.get("use_web") or route_config.get("fetch_urls"):
+        console.print(
+            "[yellow]Warning:[/] this route has web search/fetch enabled. "
+            "Claude Code sends ordinary planning turns too; if search returns no results, "
+            "the Anthropic request can fail. Use a docs/memory-only route for coding unless web is required."
+        )
+
+
 def _print_claude_code_env(row: dict, token: str | None, command: str) -> None:
     alias = str(row["model_alias"])
     exports = _claude_code_exports(row, token)
     console.print(f"[bold]{row['id']} {row['name']}[/] [dim]Claude Code / Free Claude Code[/]")
+    _warn_claude_code_route(row)
     for key, value in exports.items():
         console.print(f"export {key}={shlex.quote(value)}")
     console.print(f"{command} --model {shlex.quote(alias)}")
@@ -462,6 +473,7 @@ def _run_claude_code(row: dict, token: str, command: str) -> None:
     if not args:
         console.print("[red]--command cannot be empty.[/]")
         raise typer.Exit(1)
+    _warn_claude_code_route(row)
     console.print(f"[dim]Launching {command} with model {alias} via AI Directive.[/]")
     try:
         raise typer.Exit(subprocess.run([*args, "--model", alias], env=env).returncode)
