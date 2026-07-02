@@ -81,10 +81,15 @@ measurements lives in [IMPROVEMENTS.md](IMPROVEMENTS.md); this file is the
   /api/conversations/search`, "In messages" UI), local vision-model tagging +
   image warning (image path verified end to end with a real PNG),
   per-conversation system prompt + temperature (schema v10, Persona popover).
+- **Track 3** (2026-07-03): RAG retrieval eval `a91ffcf` (evals/rag_eval.py,
+  hermetic + --live, gate verified to catch broken ranking), workflow starter
+  templates `94cc936` (workflow_templates.py, read-only tools only,
+  __AUTO_MODEL__ resolution, sidebar install UI), council personas `b016c8f`
+  (member_roles seat map → per-seat system prompts, Personas popover, badges).
 
 ---
 
-# Track 3 — prove the moat (next up)
+# Track 3 — prove the moat (DONE 2026-07-03 — designs kept for reference)
 
 ## 3.1 RAG retrieval eval suite  · effort M · backend/evals lane
 
@@ -171,7 +176,7 @@ optimist vs skeptic personas → visibly different member answers.
 
 ---
 
-# Backlog after Track 3 (ordered, with pointers)
+# Backlog — the next track candidates (ordered, with pointers)
 
 1. **Transcript virtualization + App-state split** (P-A2 stage 2,
    IMPROVEMENTS.md): react-virtual over `ChatView` items; move streaming

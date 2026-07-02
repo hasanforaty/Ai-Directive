@@ -258,13 +258,13 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   over existing endpoints, reusing the run-polling renderer the agent
   command already has. · **Effort:** S–M · **Impact:** CLI parity for the
   two remaining major surfaces; scriptability (cron a workflow from shell).
-- **F-6 · No workflow starter templates** · gap · Workflows page starts
+- ~~**F-6 · No workflow starter templates**~~ **FIXED** in `94cc936` · gap · Workflows page starts
   empty; the AI planner exists but a blank canvas + planner prompt is the
   only path · **Fix:** 3–5 shipped templates (summarize-URL-to-memory,
   daily-digest via web search, code-review-a-diff) seeded via the existing
   workflow JSON format, one click to clone. · **Effort:** S · **Impact:**
   demonstrates the typed-pipeline moat instead of asking users to invent it.
-- **F-7 · Council/Group have no per-seat persona binding** · feature ·
+- ~~**F-7 · Council/Group have no per-seat persona binding**~~ **FIXED for council** in `b016c8f` (group room personas still open) · feature ·
   Personas exist for agent/team (`agents/personas/*.md`) but council members
   are bare model ids; research notes (Round 9) call personas the
   viewpoint-diversity lever, yet the flagship diversity pattern can't use
