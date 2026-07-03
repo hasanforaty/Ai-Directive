@@ -1,8 +1,9 @@
 """Shared helpers for research-backed orchestration patterns."""
 
+import asyncio
 from typing import AsyncIterator
 
-from .. import model_runtime
+from .. import config, model_runtime
 from .base import StreamEvent
 
 
@@ -38,3 +39,16 @@ async def complete_text(model_id: str, messages: list[dict]) -> str:
         return ""
     message = getattr(response.choices[0], "message", None)
     return str(getattr(message, "content", None) or "")
+
+
+async def complete_text_guarded(model_id: str, messages: list[dict]) -> str:
+    """`complete_text` with the same per-call cut-off `guard_member` gives
+    streamed fan-out members (`config.MEMBER_TIMEOUT_SECONDS`, 0 disables).
+
+    For callers that collect one-shot (non-streaming) completions serially —
+    e.g. self-MoA candidates from a single model — so a hung/cold-loading call
+    can't block the whole round forever. Raises `asyncio.TimeoutError` on
+    expiry; the caller decides how to surface that as a pattern event.
+    """
+    timeout = config.MEMBER_TIMEOUT_SECONDS
+    return await asyncio.wait_for(complete_text(model_id, messages), timeout or None)
