@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlencode
 
@@ -295,3 +296,85 @@ def apply_memory_proposal(proposal_id: int) -> dict:
 
 def reject_memory_proposal(proposal_id: int) -> dict:
     return _post(f"/api/memory/proposals/{proposal_id}/reject")["proposal"]
+
+
+# --- workflows (poll-based: run, poll, cancel) --------------------------------
+
+def list_workflows() -> list[dict]:
+    """GET /api/workflows — id/name/schedule only; no steps (list endpoint)."""
+    return get_json("/api/workflows")["workflows"]
+
+
+def get_workflow(wid: int) -> dict:
+    """GET /api/workflows/{wid} — includes `steps`."""
+    return get_json(f"/api/workflows/{wid}")
+
+
+def run_workflow(wid: int, allow_mutating_tools: bool = False,
+                 allow_host_generated_code: bool = False) -> dict:
+    """POST /api/workflows/{wid}/run — starts a background run, returns its row."""
+    return _post(f"/api/workflows/{wid}/run", {
+        "allow_mutating_tools": allow_mutating_tools,
+        "allow_host_generated_code": allow_host_generated_code,
+    })
+
+
+def get_run(run_id: int) -> dict:
+    """GET /api/runs/{run_id} — the run row with the growing `log[]`."""
+    return get_json(f"/api/runs/{run_id}")
+
+
+def cancel_run(run_id: int) -> None:
+    _post(f"/api/runs/{run_id}/cancel")
+
+
+# --- RAG / Knowledge -----------------------------------------------------------
+
+def list_rag_documents() -> dict:
+    """GET /api/rag/documents — {"documents": [...], "stale_documents": int}."""
+    return get_json("/api/rag/documents")
+
+
+def rag_ingest_text(text: str, title: str | None = None,
+                    tags: list[str] | None = None) -> dict:
+    return _post("/api/rag/documents", {
+        "text": text,
+        "title": title,
+        "tags": tags or [],
+    })
+
+
+def rag_ingest_url(url: str, title: str | None = None,
+                   tags: list[str] | None = None) -> dict:
+    return _post("/api/rag/documents", {
+        "url": url,
+        "title": title,
+        "tags": tags or [],
+    })
+
+
+def rag_ingest_file(path: str, title: str | None = None,
+                    tags: list[str] | None = None) -> dict:
+    """POST /api/rag/files — multipart upload; tags go as a comma-joined form field."""
+    p = Path(path)
+    data: dict = {}
+    if title:
+        data["title"] = title
+    if tags:
+        data["tags"] = ",".join(tags)
+    try:
+        with open(p, "rb") as fh:
+            r = httpx.post(f"{API}/api/rag/files", data=data,
+                           files={"file": (p.name, fh)}, timeout=60)
+            r.raise_for_status()
+            return r.json()
+    except Exception as exc:
+        raise BackendError(f"request failed: {exc}") from exc
+
+
+def rag_search(query: str, k: int | None = None,
+               tags: list[str] | None = None) -> list[dict]:
+    body: dict = {"query": query, "tags": tags or []}
+    if k is not None:
+        body["k"] = k
+    return _post("/api/rag/search", body)["results"]

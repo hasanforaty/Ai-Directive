@@ -32,8 +32,12 @@ API = backend.API
 app = typer.Typer(add_completion=False, help="AI Directive terminal client.")
 memory_app = typer.Typer(help="Manage Second Mind memory notes.")
 gateway_app = typer.Typer(help="Manage Connection Control API gateway routes.")
+workflows_app = typer.Typer(help="Run and inspect workflows.")
+rag_app = typer.Typer(help="Manage the Knowledge/RAG corpus.")
 app.add_typer(memory_app, name="memory")
 app.add_typer(gateway_app, name="gateway")
+app.add_typer(workflows_app, name="workflows")
+app.add_typer(rag_app, name="rag")
 console = Console()
 
 EDIT_SYSTEM = (
@@ -650,6 +654,129 @@ def memory_reject(proposal_id: int) -> None:
     except backend.BackendError as exc:
         _exit_on_error(exc)
     console.print(f"[dim]rejected proposal {proposal['id']}[/]")
+
+
+@workflows_app.command("list")
+def workflows_list() -> None:
+    """List saved workflows."""
+    try:
+        rows = backend.list_workflows()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not rows:
+        console.print("[dim]no workflows saved[/]")
+        return
+    for row in rows:
+        try:
+            wf = backend.get_workflow(row["id"])
+            step_count = len(wf.get("steps") or [])
+        except backend.BackendError:
+            step_count = "?"
+        schedule = row.get("schedule") or "manual"
+        console.print(
+            f"[bold]{row['id']}[/] {row['name']} "
+            f"[dim]schedule={schedule} steps={step_count}[/]"
+        )
+
+
+@workflows_app.command("run")
+def workflows_run(
+    wid: int,
+    allow_mutating_tools: bool = typer.Option(
+        False, "--allow-mutating-tools", help="Allow steps that call mutating tools."
+    ),
+) -> None:
+    """Start a workflow run and watch its step progress until it finishes."""
+    from . import workflows as workflows_runner
+
+    row = workflows_runner.run_workflow(wid, allow_mutating_tools=allow_mutating_tools, console=console)
+    if row.get("status") not in ("ok", "done"):
+        raise typer.Exit(1)
+
+
+@workflows_app.command("watch")
+def workflows_watch(run_id: int) -> None:
+    """Poll an existing run id and render its progress until it finishes."""
+    from . import workflows as workflows_runner
+
+    row = workflows_runner.watch_run(run_id, console=console)
+    if row.get("status") not in ("ok", "done"):
+        raise typer.Exit(1)
+
+
+@rag_app.command("list")
+def rag_list() -> None:
+    """List ingested Knowledge/RAG documents."""
+    try:
+        data = backend.list_rag_documents()
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    documents = data.get("documents") or []
+    stale = data.get("stale_documents", 0)
+    if not documents:
+        console.print("[dim]no documents ingested[/]")
+    for doc in documents:
+        tags = ", ".join(doc.get("tags") or [])
+        console.print(
+            f"[bold]{doc['id']}[/] {doc['title']} "
+            f"[dim]chunks={doc.get('chunks', 0)} tags={tags or '-'}[/]"
+        )
+    if stale:
+        console.print(f"[yellow]{stale} document(s) on a stale embedding scheme — run a reindex.[/]")
+
+
+@rag_app.command("ingest")
+def rag_ingest(
+    text: str = typer.Option(None, "--text", help="Ingest raw text."),
+    file: Path = typer.Option(None, "--file", help="Ingest a local file."),
+    url: str = typer.Option(None, "--url", help="Fetch and ingest a URL."),
+    title: str = typer.Option(None, "--title", help="Document title."),
+    tags: str = typer.Option(None, "--tags", help="Comma-separated tags."),
+) -> None:
+    """Ingest a document into the Knowledge/RAG corpus from text, a file, or a URL."""
+    sources = [s for s in (text, file, url) if s]
+    if len(sources) != 1:
+        console.print("[red]provide exactly one of --text, --file, or --url[/]")
+        raise typer.Exit(1)
+    tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    try:
+        if file:
+            if not file.is_file():
+                console.print(f"[red]not found:[/] {file}")
+                raise typer.Exit(1)
+            result = backend.rag_ingest_file(str(file), title=title, tags=tag_list)
+        elif url:
+            result = backend.rag_ingest_url(url, title=title, tags=tag_list)
+        else:
+            result = backend.rag_ingest_text(text, title=title, tags=tag_list)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    console.print(
+        f"[green]ingested[/] {result.get('id')} {result.get('title')} "
+        f"[dim]chunks={result.get('chunks', 0)}[/]"
+    )
+
+
+@rag_app.command("search")
+def rag_search(
+    query: str,
+    k: int = typer.Option(None, "--k", help="Number of results to return."),
+    tags: str = typer.Option(None, "--tags", help="Comma-separated tags to scope the search."),
+) -> None:
+    """Search the Knowledge/RAG corpus."""
+    tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    try:
+        results = backend.rag_search(query, k=k, tags=tag_list or None)
+    except backend.BackendError as exc:
+        _exit_on_error(exc)
+    if not results:
+        console.print("[dim]no matches[/]")
+        return
+    for hit in results:
+        console.print(
+            f"[bold]{hit.get('citation', hit.get('doc_id'))}[/] "
+            f"[dim]score={hit.get('score')}[/]\n{(hit.get('text') or '')[:400]}\n"
+        )
 
 
 @app.command()

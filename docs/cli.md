@@ -2,7 +2,7 @@
 covers: cli/**
 directive: If you add a CLI command or change how it talks to the backend,
            update this file in the same change.
-last-verified: 2026-07-01
+last-verified: 2026-07-03
 -->
 
 # aidir CLI
@@ -18,7 +18,11 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   `context_compact`, gateway helpers for Connection Control route list/create,
   test, rotate, delete, and event reads, and the memory helpers for note/proposal
   list, search, add, delete, apply, and reject, including app/project memory
-  scope fields). Raises `BackendError` (never exits) so the REPL can recover;
+  scope fields, plus workflow helpers — `list_workflows`, `get_workflow`,
+  `run_workflow`, `get_run`, `cancel_run` — and Knowledge/RAG helpers —
+  `list_rag_documents`, `rag_ingest_text`, `rag_ingest_url`, `rag_ingest_file`
+  (multipart, tags comma-joined into a form field), and `rag_search`). Raises
+  `BackendError` (never exits) so the REPL can recover;
   the one-shot commands catch it and exit.
   `stream_events` parses the `/api/complete` SSE stream (fast connect timeout, no
   read timeout); the caller may raise `KeyboardInterrupt` to cancel mid-stream.
@@ -50,6 +54,12 @@ endpoint, so it shares the model hub without its own model logic. It offers both
   Malformed, non-text, or absent diff data falls back to the compact argument
   summary. Used by `/agent` and `/team`; `resume_agent` polls a locally remembered
   `sid` without starting a new backend run.
+- **`workflows.py`** — workflow-run-in-terminal: `run_workflow(wid, …)` calls
+  `POST /api/workflows/{wid}/run`, then polls `GET /api/runs/{run_id}` and
+  prints the growing `log[]` append-only (same style as `agent.py`); `watch_run`
+  polls an existing run id without starting one. Ctrl-C cancels the run
+  server-side via `POST /api/runs/{run_id}/cancel`. Terminal statuses are
+  `ok`/`error`/`cancelled`; only `ok` yields exit code 0.
 - **`approval_policy.py`** — small local JSON allow/ask/deny policy for repeated
   CLI approval prompts. Rules are keyed by action/tool name plus whether the CLI
   knows the run is workspace-scoped. Missing or corrupted files default to ask
@@ -98,6 +108,29 @@ endpoint, so it shares the model hub without its own model logic. It offers both
 - **`aidir approvals --reset`** — clear the local approval policy.
 - **`aidir memory list/search/add/forget/proposals/apply/reject`** — manage
   Second Mind notes and reviewed proposals through the backend.
+- **`aidir workflows list`** — list saved workflows (`GET /api/workflows`) with
+  id, name, schedule (or `manual`), and step count (fetched per workflow via
+  `GET /api/workflows/{wid}`).
+- **`aidir workflows run <wid> [--allow-mutating-tools]`** — start a run
+  (`POST /api/workflows/{wid}/run`) and watch step progress until it finishes.
+  The backend rejects workflows with mutating tool steps unless
+  `--allow-mutating-tools` is passed. Ctrl-C cancels the run; exit code is 0
+  only when the run ends `ok`.
+  Example: `aidir workflows run 3 --allow-mutating-tools`.
+- **`aidir workflows watch <run_id>`** — poll an existing run
+  (`GET /api/runs/{run_id}`) with the same append-only step rendering, without
+  starting a new one.
+- **`aidir rag list`** — list ingested Knowledge documents
+  (`GET /api/rag/documents`) with chunk counts and tags, plus a warning line
+  when `stale_documents` reports documents on a stale embedding scheme.
+- **`aidir rag ingest (--text TEXT | --file PATH | --url URL) [--title T]
+  [--tags a,b]`** — ingest a document into the Knowledge corpus. Text and URL
+  go through `POST /api/rag/documents`; files upload as multipart via
+  `POST /api/rag/files`. Exactly one source is required.
+  Example: `aidir rag ingest --file notes.md --title "Release notes" --tags release,docs`.
+- **`aidir rag search <query> [--k N] [--tags a,b]`** — search the corpus
+  (`POST /api/rag/search`); prints ranked results with citation, score, and a
+  text excerpt. Example: `aidir rag search "ZX-991" --k 5 --tags specs`.
 - **`aidir gateway list`** — list Connection Control API gateway routes and
   exposed aliases without showing secret tokens.
 - **`aidir gateway create <name> --alias <alias> --model <model_id>`** — create
@@ -189,7 +222,8 @@ Session: `/status` (model · pattern · panel · agent config) · `/clear` · `/
 ## Conventions
 The CLI must not reimplement orchestration — route everything through the backend
 (`/api/complete` for completions, `/api/models` for discovery, `/api/agent/*` for
-agent runs). Add HTTP calls to `backend.py`, new slash commands to `commands.py`
+agent runs, `/api/workflows/*` + `/api/runs/*` for workflow runs, `/api/rag/*`
+for the Knowledge corpus). Add HTTP calls to `backend.py`, new slash commands to `commands.py`
 (+ `COMMANDS` for completion), one-shot commands as Typer `@app.command()`s, and
 local-only resumability metadata to `session_index.py`. Document new commands here.
 Tests: `cd cli && uv run pytest` (pure logic — no backend/TTY needed).
