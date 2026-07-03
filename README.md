@@ -181,6 +181,13 @@ is actually needed — and then runs the same launcher. Re-running it is safe;
 every step is idempotent. *(New and not yet exercised on many machines — if a
 step fails, the window stays open with the error.)*
 
+To stop everything the app started — backend, frontend, the bundled SearXNG
+and sandbox containers — and unload Ollama's models to free RAM, double-click
+`Stop AI Directive.command` (macOS) / `Stop AI Directive.bat` (Windows), or run
+`python3 scripts/stop.py`. The Ollama daemon itself stays running (it's a
+shared service); add `--with-ollama` to stop it too. Foreign processes and
+containers on the same ports are never touched.
+
 ### Option C: local dev with hot reload
 
 ```bash

@@ -172,7 +172,11 @@ native Ollama when available, starts FastAPI + Vite, and opens the browser
 without requiring Docker. On Windows, `AI Directive.bat` →
 `scripts/install-windows.ps1` bootstraps the prerequisites first (Python, uv,
 Node, Ollama via winget; elevation only for the install phase) and then hands
-off to the same launcher. Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI,
+off to the same launcher. `scripts/stop.py` (wrapped by `Stop AI
+Directive.command` / `.bat`) is the counterpart: it stops the app's own
+backend/frontend processes (matched by command line, never foreign servers),
+stops the bundled SearXNG/sandbox containers, and unloads Ollama models —
+`--with-ollama` also stops the daemon. Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI,
 and starts SearXNG when Docker is available). Docker: a multi-stage image builds
 the React app and serves it + the API from one FastAPI origin; `docker-compose.yml`
 bundles Ollama (GPU override for the RTX 4060). The agent sandbox needs Docker;
