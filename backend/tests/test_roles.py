@@ -139,7 +139,37 @@ def test_role_catalog_lists_reviewed_entries():
     keys = {e["key"] for e in entries}
     assert {"security_reviewer", "frontend_reviewer", "qa_debugger"} <= keys
     assert {"api_contract_reviewer", "provider_routing_reviewer", "rag_curator", "release_checker"} <= keys
+    assert {"optimist", "skeptic", "devils_advocate", "pragmatist"} <= keys
     assert all(e["source_url"].startswith("https://github.com/") for e in entries)
+
+
+def test_stance_personas_catalog_entries():
+    """Verify the four debate stance personas are in the catalog."""
+    entries = role_catalog.list_entries()
+    stance_keys = {e["key"] for e in entries if e.get("category") == "debate"}
+    assert {"optimist", "skeptic", "devils_advocate", "pragmatist"} <= stance_keys
+    for key in ["optimist", "skeptic", "devils_advocate", "pragmatist"]:
+        entry = next(e for e in entries if e["key"] == key)
+        assert entry["tools"] == []
+        assert "debate" in entry["description"].lower() or "stance" in entry["description"].lower()
+
+
+def test_stance_personas_load_from_catalog_files(tmp_path: Path, monkeypatch):
+    """Verify the four debate stance personas can be loaded from their catalog files."""
+    stance_roles = {"optimist", "skeptic", "devils_advocate", "pragmatist"}
+    roles_dir = tmp_path / "agent-roles"
+    monkeypatch.setattr(config, "AGENT_ROLES_DIR", roles_dir)
+
+    # Install each stance persona and verify it loads correctly
+    for key in stance_roles:
+        loaded = role_catalog.install(key, target_dir=roles_dir)
+        assert key in loaded, f"Role '{key}' not found after install"
+        role = loaded[key]
+        assert role.name == key
+        assert role.system, f"Role '{key}' has empty system prompt"
+        assert len(role.system) > 50, f"Role '{key}' system prompt too short"
+        assert role.tools == []
+        assert "You are" in role.system or "you are" in role.system
 
 
 def test_role_catalog_api_install_roundtrip(tmp_path: Path, monkeypatch):

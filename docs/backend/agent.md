@@ -1,8 +1,8 @@
 <!-- AI-DOC
-covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, mcp_client.py, mcp_catalog.py
+covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, agents/role_catalog.py, backend/agents/role_catalog/**/*.md, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-07-02
+last-verified: 2026-07-03
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -280,7 +280,8 @@ curated role catalog (`agents/role_catalog.py` + `agents/role_catalog/*.md`)
 is a reviewed seed library exposed through `/api/agent/roles/catalog`; installing
 one copies its markdown into `AIDIR_AGENT_ROLES_DIR` and reloads `ROLES`. The
 starter set covers security, frontend, QA/debug, docs, prompts, product, API
-contracts, provider routing, RAG curation, and release readiness.
+contracts, provider routing, RAG curation, release readiness, and debate stances
+(optimist, skeptic, devil's advocate, pragmatist) for council-seat viewpoint diversity.
 External GitHub roles use the same quarantined `import_review.py` preview/install
 flow described in the Skills section, with warnings for unknown or mutating tool
 requests before the user approves install. The
