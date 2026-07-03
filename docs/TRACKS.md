@@ -199,7 +199,14 @@ optimist vs skeptic personas → visibly different member answers.
    before investing.
 5. **Slim run polling** (P-A5 remainder): `GET /api/agent/{sid}?since=<step>`
    summary variant; the full log payload grows with the run.
-6. **Debate reload hydration** (pre-existing, found during Track 4 review):
+6. **Agent auto-mode + rag_search dead end** (live-sweep finding, 2026-07-04):
+   selecting ONLY rag_search for an auto-mode agent run hits the
+   sensitive-read gate, and small models then flail to the step limit.
+   Security posture is intentional (Round 12) — the OWNER should decide
+   whether an explicitly user-selected sensitive tool counts as a narrowed
+   safe context (auto-allowlist) or whether the UI should require approve
+   mode for such runs. Don't change the gate unilaterally.
+7. **Debate reload hydration** (pre-existing, found during Track 4 review):
    `db._hydrate_message` builds the reload panel only for `pattern ==
    "council"`, so persisted debate turns reload without their member panel.
    Small fix: accept debate too (same meta shape).
