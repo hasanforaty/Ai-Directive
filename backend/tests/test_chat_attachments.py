@@ -724,3 +724,21 @@ def test_duplicate_member_panel_persists_both_seats(tmp_path: Path, monkeypatch)
     assert {seat: m["text"] for seat, m in council["members"].items()} == {
         "m": "answer one", "m #2": "answer two",
     }
+
+
+def test_persona_replaces_concise_profile_as_single_system_message(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    capture = CapturePattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pid: capture)
+    monkeypatch.setattr(main, "_response_profile", lambda: "concise")
+    conv = db.create_conversation(kind="chat")
+    db.update_conversation_settings(conv["id"], system_prompt="Answer in ALL CAPS.")
+
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "hello",
+    })
+    assert res.status_code == 200
+    system_msgs = [m for m in capture.request.messages if m["role"] == "system"]
+    assert len(system_msgs) == 1                                  # never stacked
+    assert "ALL CAPS" in system_msgs[0]["content"]                # persona wins
+    assert main.CONCISE_SYSTEM_MESSAGE not in system_msgs[0]["content"]  # profile replaced

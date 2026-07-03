@@ -106,6 +106,21 @@ def _apply_response_profile(messages: list[dict]) -> list[dict]:
     return [{"role": "system", "content": CONCISE_SYSTEM_MESSAGE}, *messages]
 
 
+def _apply_system_prompts(messages: list[dict], conv: dict) -> list[dict]:
+    """A per-conversation persona REPLACES the global response profile.
+
+    Small local models can't serve two masters: stacking or even merging the
+    concise-style instruction with a persona makes them drop the persona
+    (reproduced live at temperature 0 against qwen2.5-coder-7b — persona alone
+    is followed 100%, persona+concise in any arrangement is ignored). The
+    profile is a global default; the user's explicit per-conversation
+    instruction outranks it."""
+    persona = str(conv.get("system_prompt") or "").strip()
+    if not persona:
+        return _apply_response_profile(messages)
+    return [{"role": "system", "content": persona}, *messages]
+
+
 def _compact_jsonish(value, limit: int = 600) -> str:
     if value is None:
         return ""
@@ -4920,7 +4935,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
-        history = _apply_response_profile(_apply_conversation_prompt(history, conv))
+        history = _apply_system_prompts(history, conv)
         try:
             budgeted = prompt_budget.fit_messages(body.judge or body.model_id, history, window=win)
         except prompt_budget.PromptBudgetError as exc:
@@ -4941,7 +4956,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         )
         if history and history[-1]["role"] == "user":
             history[-1] = {**history[-1], "content": structured.user_content(grounded_content, image_paths)}
-        history = _apply_response_profile(_apply_conversation_prompt(history, conv))
+        history = _apply_system_prompts(history, conv)
         try:
             budgeted = prompt_budget.fit_messages(body.model_id, history)
         except prompt_budget.PromptBudgetError as exc:
