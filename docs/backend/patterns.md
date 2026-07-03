@@ -3,7 +3,7 @@ covers: backend/app/patterns/*.py
 directive: If you add/change a pattern or the Pattern interface, update this file
            in the same change (the contract, the pattern list, the "how to add
            one" steps). Register new patterns in patterns/__init__.py.
-last-verified: 2026-07-02
+last-verified: 2026-07-03
 -->
 
 # Patterns
@@ -38,7 +38,8 @@ caught provider exceptions through `model_runtime.provider_error_text()` before
 yielding `error`, so known gateway/auth failures become actionable user-facing
 messages.
 
-`base.py` also holds the fan-out round helpers council and group chat share:
+`base.py` also holds the fan-out round helpers council, group chat, and debate
+share:
 - `seat_labels(model_ids)` — a unique event-source label per member **seat**
   (duplicates get `" #2"`, `" #3"`, …), so picking the same model twice keeps
   two separate answer streams instead of interleaving into one corrupted
@@ -48,19 +49,48 @@ messages.
   cold-loading member is cancelled (closing its provider stream) and an `error`
   event is queued for its seat, so the round's finished-count still adds up and
   the judge proceeds with the answers received.
-Both patterns also cancel still-running member tasks in a `finally` when their
+All three also cancel still-running member tasks in a `finally` when their
 generator is closed early (e.g. `/api/complete` closes the stream on client
 disconnect), so an abandoned round stops generating instead of orphaning tasks.
 
-Fan-out is additionally **RAM-aware**: before starting a round, council/group
-ask `model_runtime.fanout_fits_in_memory(model_ids)` whether the panel's
+Fan-out is additionally **RAM-aware**: before starting a round, council/group/
+debate ask `model_runtime.fanout_fits_in_memory(model_ids)` whether the panel's
 distinct local Ollama models can co-reside in host RAM (installed sizes ×1.25
 overhead vs 70% of RAM; cloud/remote/duplicate ids cost nothing; unknown sizes
 fail open to concurrent). When they don't fit, the round emits
 `status {phase:"members_sequential"}` and runs members one at a time instead
 of letting concurrent loads evict each other into a swap storm.
-Debate/self-MoA fan out through `research_common` and do not use these helpers
-yet.
+
+**debate.py** adopts the same guards for its parallel answer phase: seats key
+the answers (and, in turn, the critiques and judge panel — a duplicated member
+id no longer collapses two streams into one), each member is wrapped in
+`guard_member`, waves run sequentially when `fanout_fits_in_memory` says no,
+and still-running member tasks are cancelled in a `finally` when the stream is
+closed early. The critique phase is inherently sequential (one critique call
+per seat) and needs no wave logic, but it reads/writes the seat-keyed
+`answers` and each critique call goes through
+`research_common.complete_text_guarded`: a member that hangs while critiquing
+is cut off after `config.MEMBER_TIMEOUT_SECONDS` with an `error` event for its
+seat, its critique recorded as `""` (shown as "(no critique)" in the judge
+panel), and the debate still reaches the judge. The judge call itself is
+unguarded — parity with council, whose judge is also unguarded. The
+non-streaming `run_debate` helper (used by the `multi_agent_debate` tool) also
+keys `answers`/`critiques` by seat for the same duplicate-member correctness,
+and guards every member answer/critique call the same way (`""` on timeout;
+judge unguarded) so one hung model can't wedge the workflow/tool path — even
+though its one-call-at-a-time shape carries no RAM fan-out risk.
+
+**self_moa.py** only ever loads one model, so `fanout_fits_in_memory` would
+trivially say "fits" — the pattern skips that check entirely (see the comment
+in `SelfMoAPattern.stream`) rather than call it for no reason. Candidates still
+get the same per-call cut-off as streamed fan-out members: `stream()` runs
+each candidate as a cancellable task guarded by
+`research_common.complete_text_guarded` (a `complete_text` wrapped in
+`config.MEMBER_TIMEOUT_SECONDS`, mirroring `guard_member`'s semantics for a
+value-returning, non-streaming call), so a hung/cold-loading candidate can't
+block the aggregate step forever, and an early-closed generator cancels the
+in-flight candidate task in a `finally`. `run_self_moa` (the `self_moa_prompt`
+tool) uses the same guarded helper per candidate.
 
 ## Registry (`__init__.py`)
 `PATTERNS = {p.id: p for p in [SingleChatPattern(), CouncilPattern(),
@@ -104,15 +134,22 @@ SelfRefinePattern(), DebatePattern(), SelfMoAPattern()]}`. `get_pattern(id)` /
 - **self_refine.py** — one model drafts, critiques, and revises. Intermediate
   draft/critique artifacts are emitted as status metadata while the revised
   answer is streamed as the user-facing response.
-- **debate.py** — selected members answer in parallel, critique the panel, and
-  then a judge streams the final verdict. It uses the same `members`/`judge`
-  request options as council but adds an explicit critique phase.
+- **debate.py** — selected members answer in parallel (seat-tagged and
+  member-guarded like council/group, RAM-aware waves), critique the panel
+  (sequential, seat-keyed, each critique call timeout-guarded), and then a
+  judge streams the final verdict. It uses the same `members`/`judge` request
+  options as council but adds an explicit critique phase.
 - **self_moa.py** — one selected model produces several independent candidate
-  answers, then an aggregator prompt streams the final answer from source
-  `aggregator`. `candidate_count` is clamped to 2-6; the default is three
-  candidates plus one aggregate call.
+  answers (each guarded by the same per-call timeout fan-out members get, run
+  as a cancellable task), then an aggregator prompt streams the final answer
+  from source `aggregator`. `candidate_count` is clamped to 2-6; the default is
+  three candidates plus one aggregate call. No RAM-fit check — every candidate
+  loads the same one model.
 - **research_common.py** — shared stream/collect helpers for research-backed
-  patterns and matching tools.
+  patterns and matching tools: `stream_model`/`complete_text` plus
+  `complete_text_guarded` (a `complete_text` wrapped in
+  `config.MEMBER_TIMEOUT_SECONDS`, used by self-MoA's candidate calls and
+  debate's critique/tool-path member calls).
 
 ## How to add a pattern
 1. New file `patterns/<id>.py` with a `Pattern` subclass; `stream()` yields
