@@ -43,6 +43,7 @@ from pydantic import BaseModel
 from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
+from .patterns.base import seat_labels
 from .providers import huggingface, ollama, ollama_library
 
 
@@ -5119,12 +5120,16 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             # for any grounded turn, store the sources so they reload with the message.
             meta_obj: dict = {"status": "done"}
             if body.pattern_id in MEMBER_JUDGE_PATTERNS and body.members:
+                # Panels stream/persist per SEAT (duplicate member ids get
+                # ' #2', ' #3' seats), so key the stored panel by seat too —
+                # keying by raw id silently dropped duplicate seats' answers.
+                member_seats = seat_labels(body.members)
                 meta_obj = {
                     **meta_obj,
                     "pattern": body.pattern_id,
-                    "memberOrder": body.members,
+                    "memberOrder": member_seats,
                     "judgeId": body.judge,
-                    "members": {m: by_source.get(m, "") for m in body.members},
+                    "members": {seat: by_source.get(seat, "") for seat in member_seats},
                     **({"memberRoles": body.member_roles} if body.member_roles else {}),
                 }
             if ground_sources:

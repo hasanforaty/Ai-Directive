@@ -693,3 +693,34 @@ def test_conversation_settings_apply_to_chat(tmp_path: Path, monkeypatch):
     # Validation
     bad = TestClient(main.app).put(f"/api/conversations/{conv['id']}", json={"temperature": 9})
     assert bad.status_code == 400
+
+
+class SeatPanelPattern:
+    """Council-shaped stream where a duplicated member answers on two seats."""
+
+    async def stream(self, req):
+        yield StreamEvent("token", source="m", text="answer one")
+        yield StreamEvent("done", source="m")
+        yield StreamEvent("token", source="m #2", text="answer two")
+        yield StreamEvent("done", source="m #2")
+        yield StreamEvent("token", source="judge", text="verdict")
+        yield StreamEvent("done", source="judge")
+
+
+def test_duplicate_member_panel_persists_both_seats(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "get_pattern", lambda _pid: SeatPanelPattern())
+    conv = db.create_conversation(kind="council")
+
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "q",
+        "pattern_id": "council", "members": ["m", "m"], "judge": "m",
+    })
+    assert res.status_code == 200
+
+    msgs = db.get_conversation(conv["id"])["messages"]
+    council = msgs[-1]["council"]           # hydrated from persisted meta
+    assert council["memberOrder"] == ["m", "m #2"]
+    assert {seat: m["text"] for seat, m in council["members"].items()} == {
+        "m": "answer one", "m #2": "answer two",
+    }

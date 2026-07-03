@@ -1243,12 +1243,23 @@ export default function App() {
 
 // --- council helpers --------------------------------------------------------
 
+// Mirror of the backend's patterns/base.seat_labels: duplicate member ids get
+// ' #2', ' #3' seat suffixes so each seat keeps its own stream in the panel.
+function seatLabels(ids: string[]): string[] {
+  const counts: Record<string, number> = {}
+  return ids.map((id) => {
+    counts[id] = (counts[id] ?? 0) + 1
+    return counts[id] === 1 ? id : `${id} #${counts[id]}`
+  })
+}
+
 function blankCouncil(members: string[], judge: string, roles: Record<string, string> = {}): CouncilState {
+  const seats = seatLabels(members)
   return {
     phase: 'members',
-    memberOrder: members,
+    memberOrder: seats,
     judgeId: judge,
-    members: Object.fromEntries(members.map((m) => [m, { text: '', status: 'streaming' as const, role: roles[m] || undefined }])),
+    members: Object.fromEntries(seats.map((seat, i) => [seat, { text: '', status: 'streaming' as const, role: roles[members[i]] || undefined }])),
     judge: { text: '', status: 'streaming' },
   }
 }
