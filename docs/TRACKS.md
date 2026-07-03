@@ -203,6 +203,12 @@ optimist vs skeptic personas → visibly different member answers.
    for `/v1/chat/completions` council/workflow routes.
 9. **Collapsed-rail tooltips** (UX-4 remainder): icon-only conversation rows
    at narrow widths are indistinguishable — add tooltips/titles.
+10. **Release installer**: the .bat/.command launchers bootstrap a git
+    checkout; a real release wants a signed installer (Inno Setup/MSIX on
+    Windows, notarized .dmg or Homebrew cask on macOS) or a desktop shell
+    (Tauri) bundling the built frontend + backend. Prereq: decide whether
+    releases vendor Python/Node or keep the winget bootstrap. Owner-level
+    decision — design before building.
 
 # Parked on purpose (don't pick these up without new evidence)
 

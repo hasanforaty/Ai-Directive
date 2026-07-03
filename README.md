@@ -181,6 +181,14 @@ is actually needed — and then runs the same launcher. Re-running it is safe;
 every step is idempotent. *(New and not yet exercised on many machines — if a
 step fails, the window stays open with the error.)*
 
+Want everything, including web search and the agent code sandbox? Use
+**`AI Directive (full).bat`** instead — it additionally installs Docker
+Desktop, starts it, waits for the engine, and launches with the bundled
+SearXNG. Docker Desktop's very first install may require a reboot (WSL2) and a
+one-time license acceptance; the script detects that, explains it, starts the
+app without web search for that session, and a plain re-run afterwards
+finishes the job.
+
 To stop everything the app started — backend, frontend, the bundled SearXNG
 and sandbox containers — and unload Ollama's models to free RAM, double-click
 `Stop AI Directive.command` (macOS) / `Stop AI Directive.bat` (Windows), or run

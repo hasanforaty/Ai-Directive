@@ -10,12 +10,19 @@
 #      (uv sync / npm install), starts Ollama + backend + frontend, and opens
 #      the browser. Re-running is safe — every step is idempotent.
 #
+# -WithDocker ("AI Directive (full).bat") additionally installs Docker Desktop,
+# starts it, waits for the engine, and launches with bundled SearXNG web search
+# and the agent code sandbox enabled. Docker Desktop's first run may require a
+# reboot (WSL2) and a one-time license acceptance — the script detects both and
+# says exactly what to do; a plain re-run afterwards continues hands-off.
+#
 # NOTE for maintainers: authored on macOS and syntax-reviewed only — see
 # docs/TRACKS.md before changing; verify on a real Windows machine.
 
 param(
     [switch]$InstallOnly,   # internal: the elevated child only installs, then exits
-    [switch]$SkipInstall    # skip prerequisite checks entirely and just launch
+    [switch]$SkipInstall,   # skip prerequisite checks entirely and just launch
+    [switch]$WithDocker     # also install/start Docker Desktop + bundled web search
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,7 +68,28 @@ function Get-MissingPrerequisites {
     if (-not (Get-Command "ollama" -ErrorAction SilentlyContinue)) {
         $missing += @{ Name = "Ollama (local models; installs GPU support automatically)"; WingetId = "Ollama.Ollama" }
     }
+    if ($WithDocker -and -not (Get-Command "docker" -ErrorAction SilentlyContinue)) {
+        $missing += @{ Name = "Docker Desktop (web search + agent sandbox)"; WingetId = "Docker.DockerDesktop" }
+    }
     return $missing
+}
+
+function Wait-ForDockerEngine([int]$timeoutSeconds = 120) {
+    # Docker Desktop starts slowly; poll `docker info` until the engine answers.
+    $exe = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+    docker info *> $null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if (Test-Path $exe) {
+        Write-Step "Starting Docker Desktop (first run may show a license dialog)"
+        Start-Process -FilePath $exe | Out-Null
+    }
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 5
+        docker info *> $null
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
 }
 
 function Install-Prerequisites($missing) {
@@ -100,9 +128,11 @@ if (-not $SkipInstall) {
         } else {
             # Elevate ONLY the install phase; the app itself runs unelevated.
             Write-Step "Requesting administrator access to install the missing tools"
+            $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass",
+                           "-File", "`"$PSCommandPath`"", "-InstallOnly")
+            if ($WithDocker) { $childArgs += "-WithDocker" }
             $child = Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -PassThru `
-                -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass",
-                                "-File", "`"$PSCommandPath`"", "-InstallOnly")
+                -ArgumentList $childArgs
             if ($child.ExitCode -ne 0) {
                 Write-Error "the elevated install step failed — see the elevated window for details"
                 exit 1
@@ -119,9 +149,25 @@ if (-not $SkipInstall) {
     if ($InstallOnly) { exit 0 }
 }
 
-# --- 2. hand off to the cross-platform launcher --------------------------------
+# --- 2. optional Docker phase ---------------------------------------------------
+
+$launchArgs = @()
+if ($WithDocker) {
+    if (Wait-ForDockerEngine) {
+        Write-Ok "Docker engine is running — web search + agent sandbox enabled"
+        $launchArgs += "--with-search"
+    } else {
+        Write-Warn2 "Docker Desktop is installed but the engine didn't come up."
+        Write-Warn2 "Most common causes: a pending reboot (WSL2 was just enabled) or the"
+        Write-Warn2 "one-time license dialog waiting in the Docker Desktop window."
+        Write-Warn2 "Fix that, then double-click the launcher again — everything else is done."
+        Write-Warn2 "Starting WITHOUT web search for now."
+    }
+}
+
+# --- 3. hand off to the cross-platform launcher --------------------------------
 
 Write-Step "Starting AI Directive (dependencies install on first run — this can take a few minutes)"
 Set-Location $RepoRoot
-python "scripts\launch.py" @args
+python "scripts\launch.py" @launchArgs @args
 exit $LASTEXITCODE
