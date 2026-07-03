@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-06-30
+last-verified: 2026-07-03
 -->
 
 # Architecture
@@ -169,7 +169,10 @@ build/run workspaces under `./workspaces/<session id>`. Full schema in
 
 Local first-run: `python3 scripts/launch.py` installs missing app deps, starts
 native Ollama when available, starts FastAPI + Vite, and opens the browser
-without requiring Docker. Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI,
+without requiring Docker. On Windows, `AI Directive.bat` →
+`scripts/install-windows.ps1` bootstraps the prerequisites first (Python, uv,
+Node, Ollama via winget; elevation only for the install phase) and then hands
+off to the same launcher. Local dev: `./dev.sh` (Vite proxies `/api` to FastAPI,
 and starts SearXNG when Docker is available). Docker: a multi-stage image builds
 the React app and serves it + the API from one FastAPI origin; `docker-compose.yml`
 bundles Ollama (GPU override for the RTX 4060). The agent sandbox needs Docker;

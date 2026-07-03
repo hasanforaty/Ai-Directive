@@ -174,6 +174,13 @@ python3 scripts/launch.py --search-url http://localhost:8888
 
 On macOS you can also double-click `AI Directive.command`.
 
+On **Windows**, double-click `AI Directive.bat` (or right-click → *Run as
+administrator*). It checks for Python, uv, Node.js, and Ollama, installs
+whatever is missing through winget — asking for elevation only when an install
+is actually needed — and then runs the same launcher. Re-running it is safe;
+every step is idempotent. *(New and not yet exercised on many machines — if a
+step fails, the window stays open with the error.)*
+
 ### Option C: local dev with hot reload
 
 ```bash
