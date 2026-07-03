@@ -399,6 +399,10 @@ class ChatBody(BaseModel):
     # Regenerate: retry the latest answer. The trailing assistant message is
     # replaced; no new user message is persisted (content = the last user turn).
     regenerate: bool = False
+    # Edit the last user message: like regenerate, but the last user row's
+    # content is UPDATED to `content` first (no new user row). v1 edits text
+    # only — attachments on the edited turn are dropped.
+    edit_last: bool = False
     # Agentic chat: opt-in ReAct loop for normal Chat, limited to read-only tools.
     tool_calling: bool = False
     tool_mode: str = "read_only"
@@ -4772,13 +4776,23 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     # the model; reject it before any side effects.
     if not body.content.strip() and not body.attachments:
         raise HTTPException(400, "message is empty")
-    if body.regenerate:
+    if body.regenerate or body.edit_last:
+        verb = "edit" if body.edit_last else "regenerate"
         if body.pattern_id == "group_chat":
-            raise HTTPException(400, "regenerate is not available for group chat")
+            raise HTTPException(400, f"{verb} is not available for group chat")
+        if body.edit_last and body.attachments:
+            raise HTTPException(400, "edit_last does not support attachments")
         msgs = conv["messages"]
         last_user_idx = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=-1)
         if last_user_idx < 0:
-            raise HTTPException(400, "nothing to regenerate yet")
+            raise HTTPException(400, f"nothing to {verb} yet")
+        if body.edit_last:
+            # Replace the last user turn's text in place (update_message keeps
+            # messages_fts in sync). v1 edits text only: attachments that were
+            # on the original turn are dropped (meta cleared to "{}" — never
+            # NULL-out via "null", _attachment_ids_from_meta expects a dict);
+            # the orphaned files age out via the retention cleanup.
+            db.update_message(msgs[last_user_idx]["id"], content=body.content, meta="{}")
         # Drop the old answer(s); the run below writes the replacement in place.
         for m in msgs[last_user_idx + 1:]:
             db.delete_message(m["id"])
@@ -4809,7 +4823,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         })
     first_exchange = False
     title_placeholder = body.content[:60]
-    if not body.regenerate:
+    if not (body.regenerate or body.edit_last):
         db.add_message(body.conversation_id, "user", body.content, body.model_id, meta=user_meta)
         # Placeholder title from the first user message; replaced by a model-
         # written title once the first answer lands (config.AUTO_TITLES).
@@ -4829,7 +4843,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         # Follow-ups ("what about the second one?") retrieve nothing verbatim;
         # rewrite them into standalone queries from the prior turns (fail-open).
         retrieval_query = body.content
-        rewrite_history = conv["messages"][:-1] if body.regenerate else conv["messages"]
+        rewrite_history = conv["messages"][:-1] if (body.regenerate or body.edit_last) else conv["messages"]
         if (body.use_web or body.use_docs) and rewrite_history:
             retrieval_query = await grounding.rewrite_query(body.model_id, rewrite_history, body.content)
         block, ground_sources = await grounding.gather(

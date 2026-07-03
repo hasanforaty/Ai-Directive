@@ -737,6 +737,7 @@ export const api = {
       tool_mode?: 'read_only'
       tool_calling_max_steps?: number
       regenerate?: boolean
+      edit_last?: boolean
     },
     onEvent: (ev: StreamEvent) => void,
     signal?: AbortSignal,
