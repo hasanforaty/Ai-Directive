@@ -874,3 +874,301 @@ def test_ask_approval_fallback_input_deny(monkeypatch):
     monkeypatch.setitem(sys.modules, "questionary", None)
     monkeypatch.setattr("builtins.input", lambda _prompt: "d")
     assert agent._ask_approval("run_command", {"command": "echo ok"}, _console()) == "always deny this tool"
+
+
+# --- workflows CLI -------------------------------------------------------------
+
+def test_workflows_list_command(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_workflows", lambda: [
+        {"id": 1, "name": "Daily digest", "schedule": "0 8 * * *"},
+        {"id": 2, "name": "Summarize URL", "schedule": None},
+    ])
+    monkeypatch.setattr(backend, "get_workflow", lambda wid: {
+        "id": wid, "steps": [{"type": "ai"}] * (3 if wid == 1 else 2),
+    })
+
+    result = CliRunner().invoke(app, ["workflows", "list"])
+
+    assert result.exit_code == 0
+    assert "Daily digest" in result.output
+    assert "0 8 * * *" in result.output
+    assert "steps=3" in result.output
+    assert "schedule=manual" in result.output
+    assert "steps=2" in result.output
+
+
+def test_workflows_run_polls_to_done(monkeypatch):
+    from aidir import workflows
+    from aidir.main import app
+
+    seen = {}
+
+    def fake_run_workflow(wid, allow_mutating_tools=False, allow_host_generated_code=False):
+        seen["wid"] = wid
+        seen["allow_mutating_tools"] = allow_mutating_tools
+        return {"id": 9, "status": "running", "log": [
+            {"label": "fetch", "type": "web", "status": "running", "input": None},
+        ]}
+
+    polls = iter([
+        {"id": 9, "status": "running", "log": [
+            {"label": "fetch", "type": "web", "status": "done", "output": "page text"},
+            {"label": "summarize", "type": "ai", "status": "running", "input": "page text"},
+        ]},
+        {"id": 9, "status": "ok", "log": [
+            {"label": "fetch", "type": "web", "status": "done", "output": "page text"},
+            {"label": "summarize", "type": "ai", "status": "done", "output": "summary"},
+        ]},
+    ])
+
+    monkeypatch.setattr(backend, "run_workflow", fake_run_workflow)
+    monkeypatch.setattr(backend, "get_run", lambda _rid: next(polls))
+    monkeypatch.setattr(workflows.time, "sleep", lambda _s: None)
+
+    result = CliRunner().invoke(app, ["workflows", "run", "3", "--allow-mutating-tools"])
+
+    assert result.exit_code == 0
+    assert seen == {"wid": 3, "allow_mutating_tools": True}
+    assert "run #9" in result.output
+    assert result.output.count("fetch") == 1                  # append-only rendering
+    assert result.output.count("summarize") == 1
+    assert "output: summary" in result.output
+    assert "done" in result.output
+
+
+def test_workflows_run_error_exits_nonzero(monkeypatch):
+    from aidir import workflows
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "run_workflow", lambda *_a, **_k: {
+        "id": 4, "status": "error", "error": "step blew up",
+        "log": [{"label": "fetch", "type": "web", "status": "error", "error": "step blew up"}],
+    })
+    monkeypatch.setattr(workflows.time, "sleep", lambda _s: None)
+
+    result = CliRunner().invoke(app, ["workflows", "run", "1"])
+
+    assert result.exit_code == 1
+    assert "step blew up" in result.output
+
+
+def test_workflows_watch_existing_run(monkeypatch):
+    from aidir import workflows
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "get_run", lambda rid: {
+        "id": rid, "status": "ok",
+        "log": [{"label": "summarize", "type": "ai", "status": "done", "output": "summary"}],
+    })
+    monkeypatch.setattr(workflows.time, "sleep", lambda _s: None)
+
+    result = CliRunner().invoke(app, ["workflows", "watch", "9"])
+
+    assert result.exit_code == 0
+    assert "watching run #9" in result.output
+    assert "summarize" in result.output
+
+
+def test_workflows_run_ctrl_c_cancels(monkeypatch):
+    from aidir import workflows
+
+    cancels = []
+    polls = iter([
+        KeyboardInterrupt(),
+        {"id": 5, "status": "cancelled", "log": [], "error": "cancelled by user"},
+    ])
+
+    def fake_get_run(_rid):
+        item = next(polls)
+        if isinstance(item, KeyboardInterrupt):
+            raise item
+        return item
+
+    monkeypatch.setattr(workflows.backend, "get_run", fake_get_run)
+    monkeypatch.setattr(workflows.backend, "cancel_run", lambda rid: cancels.append(rid))
+    monkeypatch.setattr(workflows.time, "sleep", lambda _s: None)
+    console = _console()
+
+    row = workflows._poll_run(5, {"id": 5, "status": "running", "log": []}, console)
+
+    assert cancels == [5]
+    assert row["status"] == "cancelled"
+    assert "canceled" in console.file.getvalue()
+
+
+def test_backend_run_workflow_posts_flags(monkeypatch):
+    seen = {}
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def json(self): return {"id": 1, "status": "running", "log": []}
+
+    def fake_post(url, json=None, timeout=None):
+        seen.update({"url": url, "json": json})
+        return FakeResponse()
+
+    monkeypatch.setattr(backend.httpx, "post", fake_post)
+
+    backend.run_workflow(7, allow_mutating_tools=True)
+
+    assert seen["url"].endswith("/api/workflows/7/run")
+    assert seen["json"] == {"allow_mutating_tools": True, "allow_host_generated_code": False}
+
+
+# --- Knowledge/RAG CLI ----------------------------------------------------------
+
+def test_rag_list_command_shows_tags_and_stale_count(monkeypatch):
+    from aidir.main import app
+
+    monkeypatch.setattr(backend, "list_rag_documents", lambda: {
+        "documents": [
+            {"id": 2, "title": "Release notes", "chunks": 5, "tags": ["release", "docs"]},
+            {"id": 1, "title": "Old spec", "chunks": 3, "tags": []},
+        ],
+        "stale_documents": 1,
+    })
+
+    result = CliRunner().invoke(app, ["rag", "list"])
+
+    assert result.exit_code == 0
+    assert "Release notes" in result.output
+    assert "release, docs" in result.output
+    assert "chunks=5" in result.output
+    assert "1 document(s) on a stale embedding scheme" in result.output
+
+
+def test_rag_ingest_text_command(monkeypatch):
+    from aidir.main import app
+
+    seen = {}
+
+    def fake_ingest(text, title=None, tags=None):
+        seen.update({"text": text, "title": title, "tags": tags})
+        return {"id": 11, "title": title or "Note", "chunks": 2, "dims": 768}
+
+    monkeypatch.setattr(backend, "rag_ingest_text", fake_ingest)
+
+    result = CliRunner().invoke(app, [
+        "rag", "ingest", "--text", "hello corpus",
+        "--title", "Note", "--tags", "a, b",
+    ])
+
+    assert result.exit_code == 0
+    assert seen == {"text": "hello corpus", "title": "Note", "tags": ["a", "b"]}
+    assert "ingested" in result.output
+    assert "chunks=2" in result.output
+
+
+def test_rag_ingest_file_command(monkeypatch, tmp_path: Path):
+    from aidir.main import app
+
+    doc = tmp_path / "spec.txt"
+    doc.write_text("file body")
+    seen = {}
+
+    def fake_ingest_file(path, title=None, tags=None):
+        seen.update({"path": path, "title": title, "tags": tags})
+        return {"id": 12, "title": "spec", "chunks": 1, "dims": 768}
+
+    monkeypatch.setattr(backend, "rag_ingest_file", fake_ingest_file)
+
+    result = CliRunner().invoke(app, ["rag", "ingest", "--file", str(doc), "--tags", "specs"])
+
+    assert result.exit_code == 0
+    assert seen == {"path": str(doc), "title": None, "tags": ["specs"]}
+    assert "ingested" in result.output
+
+
+def test_rag_ingest_requires_exactly_one_source():
+    from aidir.main import app
+
+    none = CliRunner().invoke(app, ["rag", "ingest"])
+    both = CliRunner().invoke(app, ["rag", "ingest", "--text", "x", "--url", "http://e.com"])
+
+    assert none.exit_code == 1
+    assert both.exit_code == 1
+    assert "exactly one of" in none.output
+    assert "exactly one of" in both.output
+
+
+def test_rag_search_command(monkeypatch):
+    from aidir.main import app
+
+    seen = {}
+
+    def fake_search(query, k=None, tags=None):
+        seen.update({"query": query, "k": k, "tags": tags})
+        return [
+            {"citation": "spec.txt chunk 2", "score": 0.91, "text": "the ZX-991 needle"},
+            {"citation": "notes chunk 1", "score": 0.42, "text": "background info"},
+        ]
+
+    monkeypatch.setattr(backend, "rag_search", fake_search)
+
+    result = CliRunner().invoke(app, [
+        "rag", "search", "needle", "--k", "5", "--tags", "specs",
+    ])
+
+    assert result.exit_code == 0
+    assert seen == {"query": "needle", "k": 5, "tags": ["specs"]}
+    assert "spec.txt chunk 2" in result.output
+    assert "score=0.91" in result.output
+    assert "the ZX-991 needle" in result.output
+
+
+def test_backend_rag_ingest_file_sends_multipart(monkeypatch, tmp_path: Path):
+    doc = tmp_path / "spec.txt"
+    doc.write_text("file body")
+    seen = {}
+
+    class FakeResponse:
+        def raise_for_status(self): pass
+        def json(self): return {"id": 1, "title": "spec", "chunks": 1}
+
+    def fake_post(url, data=None, files=None, timeout=None):
+        seen.update({"url": url, "data": data, "files": files})
+        return FakeResponse()
+
+    monkeypatch.setattr(backend.httpx, "post", fake_post)
+
+    backend.rag_ingest_file(str(doc), title="Spec", tags=["a", "b"])
+
+    assert seen["url"].endswith("/api/rag/files")
+    assert seen["data"] == {"title": "Spec", "tags": "a,b"}
+    assert seen["files"]["file"][0] == "spec.txt"
+
+
+# --- backend-down error handling ------------------------------------------------
+
+def test_rag_list_backend_down_exits_with_friendly_error(monkeypatch):
+    from aidir.main import app
+
+    def fake_list():
+        raise backend.BackendError("cannot reach backend at http://localhost:8000 (connect timeout)")
+
+    monkeypatch.setattr(backend, "list_rag_documents", fake_list)
+
+    result = CliRunner().invoke(app, ["rag", "list"])
+
+    assert result.exit_code == 1
+    flat = " ".join(result.output.split())
+    assert "cannot reach backend" in flat
+    assert "Is the app running?" in flat
+
+
+def test_workflows_list_backend_down_exits_with_friendly_error(monkeypatch):
+    from aidir.main import app
+
+    def fake_list():
+        raise backend.BackendError("cannot reach backend at http://localhost:8000 (connect timeout)")
+
+    monkeypatch.setattr(backend, "list_workflows", fake_list)
+
+    result = CliRunner().invoke(app, ["workflows", "list"])
+
+    assert result.exit_code == 1
+    flat = " ".join(result.output.split())
+    assert "cannot reach backend" in flat
+    assert "Is the app running?" in flat
