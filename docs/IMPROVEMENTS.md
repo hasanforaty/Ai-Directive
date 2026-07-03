@@ -212,7 +212,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
 
 ## Feature improvements & gaps
 
-- ~~**F-1 · No stop / regenerate / edit-message in chat**~~ **MOSTLY FIXED** — Stop in `cad0ba4`, Regenerate in `964dd73`; message edit/branch still open · feature · Chat
+- ~~**F-1 · No stop / regenerate / edit-message in chat**~~ **FIXED** — Stop `cad0ba4`, Regenerate `964dd73`, Edit `7f5d1b7`; only branching remains (separate design) · feature · Chat
   header + [api.ts](../frontend/src/api.ts) (`streamChat` has no
   AbortSignal; only agent/workflow have cancel endpoints) · **Observed:**
   once Send is pressed there is no way to stop a 14 s (or 10 min, see P-M1)
@@ -251,7 +251,7 @@ and `STABILIZATION_REAL_USECASE_REPORT.md` to avoid re-reporting known items.
   small popover in the chat header; validate params per provider so LiteLLM
   doesn't silently drop them. · **Effort:** M · **Impact:** basic control
   users expect; also enables "persona chat" cheaply.
-- **F-5 · CLI lacks workflows and Knowledge/RAG** · gap · `cli/` ·
+- ~~**F-5 · CLI lacks workflows and Knowledge/RAG**~~ **FIXED** in `1f8287b` · gap · `cli/` ·
   `aidir --help` shows chat/council/group/agent/team/memory/gateway/sessions
   — but no `workflows` (list/run/watch) and no `rag`/`knowledge`
   (ingest/search) despite both having stable APIs. **Fix:** thin wrappers

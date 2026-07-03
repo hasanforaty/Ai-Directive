@@ -81,6 +81,16 @@ measurements lives in [IMPROVEMENTS.md](IMPROVEMENTS.md); this file is the
   /api/conversations/search`, "In messages" UI), local vision-model tagging +
   image warning (image path verified end to end with a real PNG),
   per-conversation system prompt + temperature (schema v10, Persona popover).
+- **Track 4** (2026-07-04, orchestrated multi-agent build with approve-loops):
+  message edit `7f5d1b7` (edit_last on ChatBody + inline edit UI), CLI parity
+  `1f8287b` (aidir workflows list/run/watch + rag list/ingest/search), debate/
+  self-MoA guards `2fffa49` (seats, timeouts incl. critique phase, RAM waves,
+  early-close cancel; complete_text_guarded in research_common), stance
+  personas `2d9779d` (optimist/skeptic/devils_advocate/pragmatist in the
+  catalog), review-panel fix `4843a25` (panels persisted/rendered by seat).
+  Process notes: 2 of 4 submissions rejected once each (fabricated source_url;
+  unguarded critique phase) and fixed on resubmit; adversarial review panel
+  found the seat-persistence gap.
 - **Track 3** (2026-07-03): RAG retrieval eval `a91ffcf` (evals/rag_eval.py,
   hermetic + --live, gate verified to catch broken ranking), workflow starter
   templates `94cc936` (workflow_templates.py, read-only tools only,
@@ -182,21 +192,17 @@ optimist vs skeptic personas → visibly different member answers.
    IMPROVEMENTS.md): react-virtual over `ChatView` items; move streaming
    state out of App root so token paints stop re-rendering NavRail/
    ConversationList. Do after measuring — throttled paints may be enough.
-2. **Message edit + branch** (F-1 remainder): edit rewinds like Regenerate
-   but replaces the user turn text (backend: same delete-trailing approach +
-   update the user row). Branching needs a `parent_conversation_id` design —
-   write a mini-design first.
+2. **Conversation branching** (F-1 last piece; edit shipped in Track 4):
+   needs a `parent_conversation_id` design — write a mini-design first.
 3. **Async SQLite** (P-A4): wrap `db._cursor` call sites in `asyncio.to_thread`
    starting with the chat persist + polled endpoints. Latent today; measure
    before investing.
-4. **CLI parity** (F-5): `aidir workflows list/run/watch` + `aidir rag
-   ingest/search` — thin wrappers over existing endpoints; reuse the agent
-   poll renderer in `cli/aidir/agent.py`.
 5. **Slim run polling** (P-A5 remainder): `GET /api/agent/{sid}?since=<step>`
    summary variant; the full log payload grows with the run.
-6. **Guard debate/self-MoA fan-outs**: adopt `seat_labels` + `guard_member` +
-   `fanout_fits_in_memory` in `debate.py`/`self_moa.py` (noted as not-yet in
-   patterns.md).
+6. **Debate reload hydration** (pre-existing, found during Track 4 review):
+   `db._hydrate_message` builds the reload panel only for `pattern ==
+   "council"`, so persisted debate turns reload without their member panel.
+   Small fix: accept debate too (same meta shape).
 7. **Default model choice** (UX-8): prefer a warm chat model / last-used
    instead of first-alphabetical (today that's the vision model).
 8. **Gateway progress streaming** (F-8): optional member/step events as SSE
