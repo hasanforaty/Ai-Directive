@@ -140,7 +140,13 @@ async def resolve_template(template_id: str) -> dict | None:
     models = [m for m in await registry.list_models() if m.get("available") and m.get("chat", True)]
     if not models:
         raise ValueError("no chat model is available to fill the template — pull or enable one first")
-    chosen = next((m for m in models if m.get("type") == "local"), models[0])["id"]
+    # Prefer a local GENERALIST: vision models are specialists and often the
+    # heaviest local model installed — auto-resolving to one silently costs
+    # RAM and answer quality on text pipelines.
+    chosen = next(
+        (m for m in models if m.get("type") == "local" and not m.get("vision")),
+        next((m for m in models if m.get("type") == "local"), models[0]),
+    )["id"]
     for step in template["steps"]:
         if step.get("config", {}).get("model_id") == AUTO_MODEL:
             step["config"]["model_id"] = chosen

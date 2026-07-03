@@ -32,6 +32,7 @@ def test_templates_use_only_registered_readonly_tools():
 async def test_resolve_prefers_local_chat_models(monkeypatch):
     _fake_models(monkeypatch, [
         {"id": "gpt-4o", "type": "cloud", "available": True, "chat": True},
+        {"id": "ollama/vision-vl", "type": "local", "available": True, "chat": True, "vision": True},
         {"id": "ollama/small", "type": "local", "available": True, "chat": True},
         {"id": "ollama/embed", "type": "local", "available": True, "chat": False},
     ])
