@@ -70,7 +70,7 @@ poll** (POST starts a task and returns a record; the client polls a GET).
 | POST | `/api/mcp/install` | `{key, env?, trust_confirmed:true}` adds a catalog server to the config as disabled (400 without explicit trust confirmation or required env value, 409 if already configured), resyncs without starting the disabled server → `{servers,total_tools}` |
 | DELETE | `/api/mcp/servers/{name}` | remove a server from the MCP config, resync → `{servers,total_tools}` |
 | GET | `/api/settings` | view settings, provider key status, and response profile |
-| PUT | `/api/settings` | set the Ollama host, `response_profile`, and the runtime RAG models `rag_embed_model`/`rag_rerank_model`/`rag_context_model` ('' clears back to env defaults; GET returns the effective values) (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`) |
+| PUT | `/api/settings` | set the Ollama host, `response_profile`, and the runtime RAG models `rag_embed_model`/`rag_rerank_model`/`rag_context_model` ('' clears back to env defaults; GET returns the effective values) (`balanced` default, `concise` adds a short style instruction to chat + `/api/complete`; a per-conversation `system_prompt` REPLACES the profile for that conversation) |
 | PUT | `/api/settings/provider-keys/{provider}` | save an encrypted cloud-provider API key |
 | DELETE | `/api/settings/provider-keys/{provider}` | remove an encrypted cloud-provider API key |
 | POST | `/api/settings/provider-profiles` | `{profile}` install a validated declarative OpenAI-compatible provider profile JSON; rejected if schema/version/id/base URL/auth/model rows are unsafe or invalid |
@@ -183,7 +183,7 @@ Real-usecase smoke checklist:
 | POST | `/api/conversations` | create a conversation |
 | GET | `/api/conversations/search` | full-text search across message content: `?q=&kind?=&limit?=` → `{results:[{conversation_id,title,kind,created_at,message_id,snippet,rank}]}` (FTS5 BM25, one row per conversation, `[match]`-marked snippet) |
 | GET | `/api/conversations/{cid}` | fetch a conversation with messages |
-| PUT | `/api/conversations/{cid}` | set/clear per-conversation behavior `{system_prompt?, temperature?}` (temperature 0–2; empty/null clears; system prompt prepends to every turn, temperature applies to single-chat model calls) |
+| PUT | `/api/conversations/{cid}` | set/clear per-conversation behavior `{system_prompt?, temperature?}` (temperature 0–2; empty/null clears; the system prompt prepends to every turn AND replaces the global `response_profile` for this conversation — small models drop personas when both are present; temperature applies to single-chat model calls) |
 | DELETE | `/api/conversations/{cid}` | delete a conversation |
 | POST | `/api/chat/attachments` | multipart file upload for chat attachments; returns `{attachment:{id,name,size,type,kind}}` |
 | GET | `/api/chat/attachments/{aid}/content` | serve one uploaded attachment by id, path-confined, for reloadable previews |
