@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import {
   AlertTriangle, BookOpen, CheckCircle2, Columns2, Download, File, FileImage, FileText, Globe, Loader2,
-  MessagesSquare, Paperclip, RefreshCw, SendHorizontal, Square, Users, Wrench, X,
+  MessagesSquare, Paperclip, Pencil, RefreshCw, SendHorizontal, Square, Users, Wrench, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,8 @@ interface Props {
   onSend: (text: string, attachments?: ChatAttachment[]) => void
   onStop?: () => void
   onRegenerate?: () => void
+  /** Rerun the turn with the last user message replaced by `text` (edit_last). */
+  onEditLast?: (text: string) => void
   /** Whether the selected model can see images (undefined = unknown). */
   modelSupportsVision?: boolean
   toolsControl?: ReactNode
@@ -340,6 +342,7 @@ export function ChatView({
   onSend,
   onStop,
   onRegenerate,
+  onEditLast,
   modelSupportsVision,
   toolsControl,
   queuedMessages = [],
@@ -363,6 +366,21 @@ export function ChatView({
   const waitingOnAttachments = attachments.some((a) => a.status !== 'ready')
   const queuedCount = queuedMessages.length
   const hasActiveError = activeTurnHasError(messages)
+  const lastUserIdx = messages.findLastIndex((message) => message.role === 'user')
+
+  // Inline "edit the last user message": Save reruns the turn with the new
+  // text via onEditLast (v1 edits text only — attachments are dropped).
+  const [editingLast, setEditingLast] = useState(false)
+  const [editDraft, setEditDraft] = useState('')
+  useEffect(() => {
+    setEditingLast(false)
+  }, [conversation?.id, streaming])
+  function saveEdit() {
+    const text = editDraft.trim()
+    if (!text || !onEditLast) return
+    setEditingLast(false)
+    onEditLast(text)
+  }
 
   // Cold model loads mean seconds of dead air with no tokens; after 5s of
   // streaming with no assistant text yet, say why instead of staying silent.
@@ -535,6 +553,31 @@ export function ChatView({
               <div className="mb-1 text-xs lowercase text-muted-foreground">{label}</div>
               {m.council ? (
                 <CouncilMessage council={m.council} />
+              ) : isUser && editingLast && i === lastUserIdx ? (
+                <div className="rounded-xl bg-[var(--user)] px-3.5 py-3">
+                  <Textarea
+                    value={editDraft}
+                    onChange={(e) => setEditDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        saveEdit()
+                      }
+                      if (e.key === 'Escape') setEditingLast(false)
+                    }}
+                    autoFocus
+                    aria-label="Edit your message"
+                    className="min-h-16 bg-background/60"
+                  />
+                  <div className="mt-2 flex items-center justify-end gap-1.5">
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setEditingLast(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="button" size="sm" className="h-7 px-2 text-xs" onClick={saveEdit} disabled={!editDraft.trim()}>
+                      Save
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 <div
                   className={cn(
@@ -563,6 +606,24 @@ export function ChatView({
                   >
                     <RefreshCw className="size-3.5" />
                     Regenerate
+                  </Button>
+                </div>
+              )}
+              {onEditLast && !streaming && isUser && i === lastUserIdx && !editingLast && (
+                <div className="mt-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditDraft(m.content)
+                      setEditingLast(true)
+                    }}
+                    className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    aria-label="Edit your last message"
+                  >
+                    <Pencil className="size-3.5" />
+                    Edit
                   </Button>
                 </div>
               )}

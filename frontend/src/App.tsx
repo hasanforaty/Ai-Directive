@@ -820,6 +820,10 @@ export default function App() {
     void send(lastUser.content, [], { regenerate: true })
   }
 
+  function editLastUserMessage(text: string) {
+    void send(text, [], { editLast: true })
+  }
+
   // Streaming delivers 30-50 tokens/sec; re-rendering the whole transcript per
   // token wastes most of that work. Coalesce token paints to ~20fps and flush
   // exactly on structural events so the final state is never stale.
@@ -855,16 +859,17 @@ export default function App() {
   const primaryModel = panelPattern ? judge
     : pattern === 'group_chat' ? (participants[0] ?? modelId) : modelId
 
-  async function send(text: string, attachments: ChatAttachment[] = [], opts: { regenerate?: boolean } = {}) {
+  async function send(text: string, attachments: ChatAttachment[] = [], opts: { regenerate?: boolean; editLast?: boolean } = {}) {
     if (!canSend) return
-    if (opts.regenerate && (streaming || pattern === 'group_chat')) return
+    const rewind = Boolean(opts.regenerate || opts.editLast)
+    if (rewind && (streaming || pattern === 'group_chat')) return
     if (streaming) {
       setQueue([...queuedRef.current, { id: queuedIdRef.current++, content: text, attachments }])
       return
     }
 
     let conv = activeRef.current
-    if (opts.regenerate && (!conv || conv.id < 0)) return
+    if (rewind && (!conv || conv.id < 0)) return
     if (!conv || conv.id < 0) {
       conv = await api.createConversation(primaryModel, convKind)
       conv.messages = []
@@ -872,12 +877,14 @@ export default function App() {
     }
     let history = conv.messages ?? []
     let userMsg: Message = { role: 'user', content: text, attachments: attachments.length ? attachments : undefined }
-    if (opts.regenerate) {
-      // Rewind to the last user turn: it stays as-is, the old answer is
-      // replaced (the backend deletes and rewrites it in place).
+    if (rewind) {
+      // Rewind to the last user turn: regenerate keeps it as-is, editLast
+      // replaces it with the new text (v1 edits text only — attachments on
+      // the edited turn are dropped). Either way the old answer is replaced
+      // (the backend deletes and rewrites it in place).
       const lastUserIdx = history.map((m) => m.role).lastIndexOf('user')
       if (lastUserIdx < 0) return
-      userMsg = history[lastUserIdx]
+      userMsg = opts.editLast ? { role: 'user', content: text } : history[lastUserIdx]
       history = history.slice(0, lastUserIdx)
     }
     const runId = ++streamRunRef.current
@@ -1012,6 +1019,7 @@ export default function App() {
         compact_now: compactNext || undefined,
         compact_model: compactModel.trim() || undefined,
         regenerate: opts.regenerate || undefined,
+        edit_last: opts.editLast || undefined,
         tool_calling: toolCallingAvailable && toolCalling || undefined,
         tool_mode: toolCallingAvailable && toolCalling ? 'read_only' : undefined,
         tool_calling_max_steps: toolCallingAvailable && toolCalling ? toolCallingMaxSteps : undefined,
@@ -1209,6 +1217,7 @@ export default function App() {
               onSend={send}
               onStop={stopStreaming}
               onRegenerate={pattern !== 'group_chat' ? regenerateLast : undefined}
+              onEditLast={pattern !== 'group_chat' ? editLastUserMessage : undefined}
               modelSupportsVision={(() => {
                 const m = models.find((x) => x.id === primaryModel)
                 if (!m) return undefined

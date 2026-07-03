@@ -545,6 +545,54 @@ def test_regenerate_rejected_for_group_and_empty(tmp_path: Path, monkeypatch):
     assert res.status_code == 400
 
 
+def test_edit_last_replaces_user_turn_in_place(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    pattern = AnswerPattern("all about quokkas")
+    monkeypatch.setattr(main, "get_pattern", lambda _pid: pattern)
+
+    conv = db.create_conversation(kind="chat")
+    user_row = db.add_message(conv["id"], "user", "tell me about mangosteens", "m")
+    db.add_message(conv["id"], "assistant", "all about mangosteens", "m")
+
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"],
+        "model_id": "some-model",
+        "content": "tell me about quokkas",
+        "edit_last": True,
+    })
+    assert res.status_code == 200
+
+    msgs = db.get_conversation(conv["id"])["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]   # same shape, no extra rows
+    assert msgs[0]["id"] == user_row["id"]                      # user row updated in place
+    assert msgs[0]["content"] == "tell me about quokkas"
+    assert msgs[-1]["content"] == "all about quokkas"           # replacement answer persisted
+    # The model saw only the edited turn — never the old text or the old answer.
+    sent = " ".join(str(m.get("content")) for m in pattern.request.messages)
+    assert "quokkas" in sent
+    assert "mangosteens" not in sent
+    # Full-text search follows the edit: new text found, old text gone.
+    assert any(hit["conversation_id"] == conv["id"] for hit in db.search_conversations("quokkas"))
+    assert not db.search_conversations("mangosteens")
+
+
+def test_edit_last_rejected_for_group_and_empty(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    conv = db.create_conversation(kind="group")
+    db.add_message(conv["id"], "user", "hello", "m")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": conv["id"], "model_id": "m", "content": "edited",
+        "pattern_id": "group_chat", "participants": ["m"], "edit_last": True,
+    })
+    assert res.status_code == 400
+
+    empty = db.create_conversation(kind="chat")
+    res = TestClient(main.app).post("/api/chat", json={
+        "conversation_id": empty["id"], "model_id": "m", "content": "edited", "edit_last": True,
+    })
+    assert res.status_code == 400
+
+
 async def test_auto_title_renames_first_exchange(tmp_path: Path, monkeypatch):
     from types import SimpleNamespace
     from app import model_runtime
