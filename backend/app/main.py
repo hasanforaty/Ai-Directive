@@ -145,7 +145,8 @@ def _agentic_chat_tools(body: "ChatBody") -> list[str]:
             allowed.append(name)
     for name, tool in tools.REGISTRY.items():
         if name.startswith("mcp__") and not tool.mutates:
-            allowed.append(name)
+            if body.mcp_tools is None or name in body.mcp_tools:
+                allowed.append(name)
     return sorted(set(allowed))
 
 
@@ -423,6 +424,12 @@ class ChatBody(BaseModel):
     tool_calling: bool = False
     tool_mode: str = "read_only"
     tool_calling_max_steps: int = 4
+    # Optional subset of read-only MCP tool names to expose to the agent loop.
+    # None (absent) = all registered read-only MCP tools (default, backward
+    # compatible). A list narrows to that subset; it can never widen — names
+    # that aren't registered, non-MCP, or mutating are simply ignored because
+    # _agentic_chat_tools filters the registry first and intersects after.
+    mcp_tools: list[str] | None = None
 
 
 class CompleteBody(BaseModel):

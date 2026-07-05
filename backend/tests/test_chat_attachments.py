@@ -334,6 +334,89 @@ def test_agentic_chat_streams_and_persists_tool_calls(tmp_path: Path, monkeypatc
     assert assistant["tool_calls"][0]["status"] == "done"
 
 
+def test_agentic_chat_mcp_tool_subset(tmp_path: Path, monkeypatch):
+    _prepare_chat_db(tmp_path, monkeypatch)
+    agent = FakeAgentPattern()
+    monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: agent)
+    monkeypatch.setattr(grounding, "gather", _async_gather("", []))
+    monkeypatch.setattr(grounding, "web_failure_message", lambda _sources: None)
+
+    main.tools.register(main.tools.Tool(
+        name="mcp__srv__readonly", description="d",
+        input_schema={"type": "object"}, run=lambda p, c: {}, mutates=False,
+    ))
+    main.tools.register(main.tools.Tool(
+        name="mcp__srv__mutating", description="d",
+        input_schema={"type": "object"}, run=lambda p, c: {}, mutates=True,
+    ))
+    try:
+        conv = db.create_conversation()
+
+        # mcp_tools absent -> current behavior: all read-only mcp tools included.
+        res = TestClient(main.app).post("/api/chat", json={
+            "conversation_id": conv["id"],
+            "model_id": "model-a",
+            "content": "Use a tool.",
+            "tool_calling": True,
+            "tool_mode": "read_only",
+        })
+        assert res.status_code == 200
+        assert "mcp__srv__readonly" in agent.request.options["tools"]
+
+        # explicit subset -> only that tool included.
+        conv2 = db.create_conversation()
+        res = TestClient(main.app).post("/api/chat", json={
+            "conversation_id": conv2["id"],
+            "model_id": "model-a",
+            "content": "Use a tool.",
+            "tool_calling": True,
+            "tool_mode": "read_only",
+            "mcp_tools": ["mcp__srv__readonly"],
+        })
+        assert res.status_code == 200
+        allowed = agent.request.options["tools"]
+        mcp_allowed = [n for n in allowed if n.startswith("mcp__")]
+        assert mcp_allowed == ["mcp__srv__readonly"]
+
+        # empty list -> no mcp tools at all, but web_search still available.
+        conv3 = db.create_conversation()
+        res = TestClient(main.app).post("/api/chat", json={
+            "conversation_id": conv3["id"],
+            "model_id": "model-a",
+            "content": "Use a tool.",
+            "tool_calling": True,
+            "tool_mode": "read_only",
+            "use_web": True,
+            "mcp_tools": [],
+        })
+        assert res.status_code == 200
+        allowed = agent.request.options["tools"]
+        assert not any(n.startswith("mcp__") for n in allowed)
+        assert "web_search" in allowed
+
+        # security: mutating tool name + bogus name in the subset must have NO
+        # effect — the registry filter (mcp__* and not mutates) runs first, so
+        # neither can be smuggled in. Narrow-never-widen.
+        conv4 = db.create_conversation()
+        res = TestClient(main.app).post("/api/chat", json={
+            "conversation_id": conv4["id"],
+            "model_id": "model-a",
+            "content": "Use a tool.",
+            "tool_calling": True,
+            "tool_mode": "read_only",
+            "use_web": True,
+            "mcp_tools": ["mcp__srv__mutating", "mcp__fake__nonexistent"],
+        })
+        assert res.status_code == 200
+        allowed = agent.request.options["tools"]
+        assert "mcp__srv__mutating" not in allowed
+        assert "mcp__fake__nonexistent" not in allowed
+        assert not any(n.startswith("mcp__") for n in allowed)
+    finally:
+        main.tools.REGISTRY.pop("mcp__srv__readonly", None)
+        main.tools.REGISTRY.pop("mcp__srv__mutating", None)
+
+
 def test_chat_persists_stream_errors(tmp_path: Path, monkeypatch):
     _prepare_chat_db(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "get_pattern", lambda _pattern_id: ErrorPattern())

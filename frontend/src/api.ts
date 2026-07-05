@@ -736,6 +736,7 @@ export const api = {
       tool_calling?: boolean
       tool_mode?: 'read_only'
       tool_calling_max_steps?: number
+      mcp_tools?: string[]
       regenerate?: boolean
       edit_last?: boolean
     },
