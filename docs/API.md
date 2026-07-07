@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-07-03
+last-verified: 2026-07-05
 -->
 
 # HTTP / SSE API
@@ -195,7 +195,7 @@ judge?, member_roles?, participants?, attachments?, use_web?, use_docs?, use_mem
 doc_tags?, memory_tags?, memory_scope?, memory_project_path?, fetch_urls?,
 memory_mode?, memory_turns?, compact_now?, compact_model?,
 allow_paid_compaction?, tool_calling?, tool_mode?, tool_calling_max_steps?,
-regenerate?, edit_last?}` where
+mcp_tools?, regenerate?, edit_last?}` where
 `attachments` is a list of uploaded attachment ids from
 `/api/chat/attachments`. `memory_mode` is `auto` (default rolling summary),
 `last_n` (only the last `memory_turns` stored messages), or `off` (current turn
@@ -211,11 +211,15 @@ turn through the agent pattern with a bounded step cap (`tool_calling_max_steps`
 clamped server-side) and read-only tools from the enabled Chat Tools switches:
 web search/fetch when `use_web` is on,
 `rag_search` when `use_docs` is on, `memory_search` when `use_memory` is on, and
-registered read-only MCP tools. Chat tool calling uses optional tool policy:
-the model may answer directly with `finish` when a tool is not useful, so the
-toggle grants access rather than forcing a call. Mutating tools are not
-available in this chat slice, and image attachments are rejected for agentic
-chat until multimodal tool planning is designed.
+registered read-only MCP tools. `mcp_tools` optionally narrows that last set to
+a specific list of MCP tool names: omitted/`None` keeps all registered
+read-only MCP tools (default), `[]` disables MCP tools for the turn, and an
+explicit list is intersected against the registry so it can only narrow, never
+widen (mutating or unregistered names are simply dropped). Chat tool calling
+uses optional tool policy: the model may answer directly with `finish` when a
+tool is not useful, so the toggle grants access rather than forcing a call.
+Mutating tools are not available in this chat slice, and image attachments are
+rejected for agentic chat until multimodal tool planning is designed.
 
 The event stream carries `{type, source, text, data}` per `StreamEvent`; before
 tokens it emits `status {phase:"context_budget", ...}` with the final prompt

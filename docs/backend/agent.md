@@ -2,7 +2,7 @@
 covers: backend/app/patterns/agent.py, tools.py, sandbox.py, skills.py, skill_catalog.py, import_review.py, backend/skills/**/*.md, backend/skill_catalog/**/*.md, agents/roles.py, agents/role_catalog.py, backend/agents/role_catalog/**/*.md, mcp_client.py, mcp_catalog.py
 directive: If you change the agent loop, the tool registry, the sandbox, the
            delegation roles, or MCP integration, update this file in the same change.
-last-verified: 2026-07-03
+last-verified: 2026-07-05
 -->
 
 # Agent loop, tools, and sandbox (Phase 4)
@@ -53,8 +53,13 @@ single-chat turns. That chat surface builds a conversation-shaped `goal`, caps
 steps below the standalone agent default, and sets `tool_policy="optional"` so
 tools are available but not mandatory. It supplies only enabled read-only tools:
 web tools when Web Search is on, `rag_search` when Documents is on,
-`memory_search` when Second Mind is on, plus registered read-only MCP tools. The
-chat route transforms action/observation events into compact `tool_calls` status
+`memory_search` when Second Mind is on, plus registered read-only MCP tools. An
+optional `mcp_tools: list[str] | None` on `ChatBody` narrows that last set to a
+caller-chosen subset of MCP tool names — `None` (absent) keeps the default of
+all read-only MCP tools, `[]` disables MCP tools entirely, and an explicit list
+is intersected against the registry, so it can only narrow, never widen (a
+mutating or unregistered tool name in the list has no effect). The chat route
+transforms action/observation events into compact `tool_calls` status
 snapshots and persists the final trace with the assistant message. Mutating
 tools, approve-mode controls, Council/Group, and image attachment planning
 remain follow-up work.

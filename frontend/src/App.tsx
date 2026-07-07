@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { useDownloads } from './downloadStore'
-import type { AgentRole, ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent } from './types'
+import type { AgentRole, ChatAttachment, Conversation, CouncilState, Message, Model, StreamEvent, ToolSpec } from './types'
 import { NavRail } from './components/NavRail'
 import type { View } from './components/NavRail'
 import { ConversationList } from './components/ConversationList'
@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Checkbox } from '@/components/ui/checkbox'
 import { FirstRunBanner } from './components/FirstRunBanner'
 import { ModelSelector } from './components/ModelSelector'
 
@@ -210,6 +211,9 @@ function ChatToolsPopover({
   toolCallingMaxSteps,
   setToolCallingMaxSteps,
   toolCallingAvailable,
+  mcpTools,
+  mcpToolSelection,
+  setMcpToolSelection,
   models,
 }: {
   useDocs: boolean
@@ -236,6 +240,9 @@ function ChatToolsPopover({
   toolCallingMaxSteps: number
   setToolCallingMaxSteps: (value: number) => void
   toolCallingAvailable: boolean
+  mcpTools: ToolSpec[]
+  mcpToolSelection: string[] | null
+  setMcpToolSelection: (value: string[] | null) => void
   models: Model[]
 }) {
   const [panel, setPanel] = useState<'main' | 'documents' | 'web-fetch' | 'memory' | 'compacting' | 'agentic-tools'>('main')
@@ -248,6 +255,14 @@ function ChatToolsPopover({
     setSelectedDocTags(selectedDocTags.includes(tag)
       ? selectedDocTags.filter((item) => item !== tag)
       : [...selectedDocTags, tag])
+  }
+  const mcpToolNames = mcpTools.map((t) => t.name)
+  const isMcpToolChecked = (name: string) => mcpToolSelection === null || mcpToolSelection.includes(name)
+  const toggleMcpTool = (name: string) => {
+    const current = mcpToolSelection ?? mcpToolNames
+    const next = current.includes(name) ? current.filter((n) => n !== name) : [...current, name]
+    // All checked again -> collapse back to "all" (undefined on the wire).
+    setMcpToolSelection(mcpToolNames.every((n) => next.includes(n)) ? null : next)
   }
   const addFetchUrls = () => {
     const urls = normalizeUrls(urlInput)
@@ -505,6 +520,28 @@ function ChatToolsPopover({
                 className="h-8"
               />
             </div>
+            {mcpTools.length > 0 && (
+              <div className="space-y-1 px-2">
+                <label className="text-xs font-medium text-muted-foreground">MCP tools</label>
+                <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+                  {mcpTools.map((tool) => (
+                    <label
+                      key={tool.name}
+                      className={`flex items-center gap-2 rounded-md px-1.5 py-1.5 text-sm ${toolCallingAvailable ? 'cursor-pointer hover:bg-accent' : ''}`}
+                    >
+                      <Checkbox
+                        checked={isMcpToolChecked(tool.name)}
+                        disabled={!toolCallingAvailable}
+                        onCheckedChange={() => toggleMcpTool(tool.name)}
+                      />
+                      <span className="min-w-0 truncate">
+                        {tool.server ? `${tool.server} → ${tool.name}` : tool.name}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="rounded-md border border-dashed border-border p-2">
               {[
                 { label: 'Fusion', detail: 'Multi-model consensus inside Chat', icon: Sparkles },
@@ -682,6 +719,11 @@ export default function App() {
   const [compactModel, setCompactModel] = useState('')
   const [toolCalling, setToolCalling] = useState(false)
   const [toolCallingMaxSteps, setToolCallingMaxStepsState] = useState(4)
+  const [mcpTools, setMcpTools] = useState<ToolSpec[]>([])
+  // null = all available read-only MCP tools enabled (default, sent as
+  // `mcp_tools: undefined` so newly-added servers stay on). A list is the
+  // explicit checked subset, which may be empty.
+  const [mcpToolSelection, setMcpToolSelection] = useState<string[] | null>(null)
   const [chatMode, setChatMode] = useState<ChatMode>('single_chat')
   const [panelMode, setPanelMode] = useState<PanelMode>('council')
   const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([])
@@ -705,6 +747,15 @@ export default function App() {
     void refreshModels()
     void refreshConversations()
     void refreshRagTags()
+    api.tools()
+      .then((specs) => {
+        const readOnlyMcp = specs.filter((t) => t.source === 'mcp' && !t.mutates)
+        setMcpTools(readOnlyMcp)
+        setMcpToolSelection((current) => current === null
+          ? null
+          : current.filter((name) => readOnlyMcp.some((t) => t.name === name)))
+      })
+      .catch(() => setMcpTools([]))
   }, [])
   useEffect(() => { activeRef.current = active }, [active])
   useEffect(() => { viewRef.current = view }, [view])
@@ -1023,6 +1074,7 @@ export default function App() {
         tool_calling: toolCallingAvailable && toolCalling || undefined,
         tool_mode: toolCallingAvailable && toolCalling ? 'read_only' : undefined,
         tool_calling_max_steps: toolCallingAvailable && toolCalling ? toolCallingMaxSteps : undefined,
+        mcp_tools: toolCallingAvailable && toolCalling ? mcpToolSelection ?? undefined : undefined,
       }
     }
     const attachmentIds = attachments.map((a) => a.server_id).filter((id): id is string => Boolean(id))
@@ -1093,6 +1145,9 @@ export default function App() {
       toolCallingMaxSteps={toolCallingMaxSteps}
       setToolCallingMaxSteps={setToolCallingMaxSteps}
       toolCallingAvailable={toolCallingAvailable}
+      mcpTools={mcpTools}
+      mcpToolSelection={mcpToolSelection}
+      setMcpToolSelection={setMcpToolSelection}
       models={chatModels}
     />
   )

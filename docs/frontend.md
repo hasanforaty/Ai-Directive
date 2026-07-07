@@ -3,7 +3,7 @@ covers: frontend/src/**
 directive: If you add a page/component, change the API client, the shared types,
            or the app's state/navigation model, update this file in the same
            change. Keep the component table accurate.
-last-verified: 2026-07-03
+last-verified: 2026-07-05
 -->
 
 # Frontend
@@ -45,11 +45,19 @@ in `index.css`.
   contracts. It is disabled outside single-chat mode. Knowledge, Web Fetch, Chat
   memory, Context compacting, and Agentic tools use drill-in rows in the popover;
   compacting model selection uses the shared searchable `ModelSelector` instead
-  of a free-text input. These values are passed to `streamChat` as
-  `use_docs`/`use_web`/`fetch_urls`, `memory_mode`/`memory_turns`, and
-  `compact_now`/`compact_model`, plus `tool_calling`, `tool_mode:"read_only"`,
-  and `tool_calling_max_steps` when available; memory preferences are stored in
-  `localStorage`.
+  of a free-text input. When the read-only tool loop is on, the Agentic tools
+  drill-in also fetches `GET /api/tools` (`api.tools()`) and, if at least one
+  registered read-only MCP tool exists, renders a flat checklist of them
+  (`server → tool`, all checked by default) below the max-steps control so the
+  user can narrow which MCP tools the turn may call; nothing renders if no
+  read-only MCP tools are registered. The checklist selection is ephemeral React
+  state (`mcpToolSelection`, ready to reduce back to "all" — sent as
+  `undefined` — once every available tool is checked again). These values are
+  passed to `streamChat` as `use_docs`/`use_web`/`fetch_urls`,
+  `memory_mode`/`memory_turns`, and `compact_now`/`compact_model`, plus
+  `tool_calling`, `tool_mode:"read_only"`, `tool_calling_max_steps`, and
+  `mcp_tools` (an explicit checked-subset array, or omitted for "all") when
+  available; memory preferences are stored in `localStorage`.
   The `status {phase:"sources"}` event is captured onto the assistant message's
   `sources` for the `SourcesStrip` (or onto every Group participant reply for
   that room round). `status {phase:"tool_calls"}` updates the assistant
