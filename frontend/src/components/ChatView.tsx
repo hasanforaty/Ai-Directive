@@ -13,6 +13,7 @@ import { api } from '../api'
 import { CouncilMessage } from './CouncilMessage'
 import { Collapsible } from './Collapsible'
 import { CitationSourcesProvider } from './Markdown'
+import { ReadAloudButton } from './ReadAloudButton'
 
 interface Props {
   conversation: Conversation | null
@@ -594,6 +595,9 @@ export function ChatView({
               <SourcesStrip sources={m.sources} />
               <ToolTraceStrip toolCalls={m.tool_calls} />
               <UsageStrip usage={m.usage} />
+              {!isUser && !isError && !m.council && !m.pending && m.content?.trim() && !(streaming && i === messages.length - 1) && (
+                <ReadAloudButton text={m.content} />
+              )}
               {onRegenerate && !streaming && !m.pending && !isUser && i === messages.length - 1 && (
                 <div className="mt-1.5">
                   <Button

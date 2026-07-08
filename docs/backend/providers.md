@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-07-02
+last-verified: 2026-07-08
 -->
 
 # Providers
@@ -77,6 +77,20 @@ starter routes are supplied as JSON profiles in `provider-profiles/`; once
 imported, their model ids are `custom/<provider>/<model>`. Keep duplicate
 upstream models as separate stable ids unless the routing/cost semantics are
 identical.
+
+## comfyui.py — the local voice runtime
+Drives a local **ComfyUI** sidecar (github.com/Comfy-Org/ComfyUI, default
+`:8188`) — the runtime for Qwen3-TTS voice synthesis — the same way `ollama.py`
+drives Ollama: async, defensive, plain dicts, never raising into status paths.
+`is_reachable()`; `object_info()` / `has_node()` / `input_fields()` /
+`combo_options()` introspect installed nodes and their input schema (used to
+read the real speaker list and feature-detect a `seed` input); `queue_prompt()`
+POSTs an api-format graph; `get_history()` + `audio_outputs()` report completion
+and produced-file refs; `fetch_output()` streams a file via `/view`.
+`comfyui_base()` resolves a UI-saved `comfyui_base` setting over
+`config.COMFYUI_BASE`. The base is operator-configured (a local service), so it
+is scheme-validated but not run through the model-facing SSRF guard. The TTS
+seam that uses this client is in [tts.md](tts.md).
 
 ## Adding a provider
 Prefer a declarative provider profile JSON for OpenAI-compatible gateways. Add a

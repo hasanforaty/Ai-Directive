@@ -141,6 +141,39 @@ CHAT_ATTACHMENTS_DIR = Path(
 )
 CHAT_ATTACHMENT_RETENTION_DAYS = int(os.getenv("AIDIR_CHAT_ATTACHMENT_RETENTION_DAYS", "30"))
 
+# --- voice (text-to-speech) -------------------------------------------------
+# A separate modality from chat: a TTS model returns audio, not tokens, so voice
+# is its own subsystem (see app/tts.py) rather than a chat Pattern. OFF by
+# default (opt-in) so local-first stays zero-config and no GPU is touched unless
+# explicitly asked for.
+VOICE_ENABLED = os.getenv("AIDIR_VOICE_ENABLED", "0").strip().lower() not in {"0", "false", "no", ""}
+# Which synthesis backend the seam dispatches to. "comfyui" drives a local
+# ComfyUI + ComfyUI-Qwen-TTS sidecar (open-weights Qwen3-TTS); "dashscope" is a
+# reserved slot for the hosted qwen3-tts-flash API and is not wired yet.
+VOICE_BACKEND = os.getenv("AIDIR_VOICE_BACKEND", "comfyui")
+# The local ComfyUI sidecar (github.com/Comfy-Org/ComfyUI) that runs the models.
+# Default is a stock local ComfyUI; point at your own instance from the env. A
+# UI-saved "comfyui_base" setting overrides this at runtime (see providers/comfyui).
+COMFYUI_BASE = os.getenv("AIDIR_COMFYUI_BASE", "http://localhost:8188").rstrip("/")
+# Which Qwen3-TTS size the workflow templates request where they expose a
+# `model_choice` (0.6B is fast; VoiceDesign needs 1.7B). Substituted into templates.
+VOICE_MODEL = os.getenv("AIDIR_VOICE_MODEL", "0.6B")
+# The ComfyUI node that writes the final audio file. SaveAudio emits FLAC by
+# default; SaveAudioMP3 / SaveAudioWAV also work. The served MIME follows the
+# file extension ComfyUI reports, so this only needs to name an installed node.
+VOICE_SAVE_NODE = os.getenv("AIDIR_VOICE_SAVE_NODE", "SaveAudio")
+# Hard cap (s) on one synthesis. Generous because the FIRST call may download the
+# model weights from Hugging Face; steady-state synthesis is a few seconds.
+VOICE_TIMEOUT = float(os.getenv("AIDIR_VOICE_TIMEOUT", "240"))
+# Fallback preset speaker names for the picker when the node can't be
+# introspected. The real list is read live from ComfyUI's /object_info for the
+# CustomVoiceNode; these only seed the UI when the sidecar is unreachable.
+VOICE_PRESETS = [v.strip() for v in os.getenv(
+    "AIDIR_VOICE_PRESETS", "Cherry,Ethan,Chelsie,Serena").split(",") if v.strip()]
+# Where produced audio files are written before being streamed to the browser.
+# Ephemeral: safe to delete between runs (audio is cheap to re-synthesize).
+VOICE_OUTPUT_DIR = Path(os.getenv("AIDIR_VOICE_OUTPUT_DIR", str(BACKEND_DIR / "data" / "tts")))
+
 # --- remote node serving ----------------------------------------------------
 # When AIDIR_NODE_TOKEN is set, this app can act as a stateless remote inference
 # node for another trusted AI Directive controller. The controller owns context,

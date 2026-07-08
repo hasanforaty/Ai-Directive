@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-07-03
+last-verified: 2026-07-08
 -->
 
 # Architecture
@@ -32,7 +32,8 @@ FastAPI (backend/app/main.py)
       ├── mcp_client.py    external MCP tool discovery and calls
       ├── diagnostics.py   first-run/dev service health status
       ├── secret_store.py  env-keyed encryption for saved provider API keys
-      └── providers/       Ollama, OpenRouter, Hugging Face, library scraping
+      ├── tts.py           voice (text-to-speech): a separate modality via a local ComfyUI sidecar
+      └── providers/       Ollama, OpenRouter, Hugging Face, library scraping, ComfyUI (voice)
       │
       ▼
 LiteLLM ──► Ollama local/cloud + OpenAI/Anthropic/Gemini + OpenRouter/custom profiles
@@ -64,6 +65,12 @@ Second Mind memory, web search/fetch, and limits. The compatibility endpoints
 return OpenAI-style `/v1/chat/completions` or Anthropic-style `/v1/messages`
 responses while gateway audit rows store only redacted status, latency, usage,
 and source summaries.
+
+Voice (text-to-speech) is a **separate modality**: a TTS model returns audio,
+not tokens, so it lives off the SSE token contract in `tts.py`, reached by
+`/api/tts` and backed by a swappable runtime (a local ComfyUI + ComfyUI-Qwen-TTS
+sidecar today; a hosted API slot reserved). Off by default. See
+[docs/backend/tts.md](backend/tts.md).
 
 ## The core idea: a pattern is a plugin
 

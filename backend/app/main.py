@@ -40,11 +40,15 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, usage, workflow
+from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, tts, usage, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .patterns.base import seat_labels
 from .providers import huggingface, ollama, ollama_library
+
+# Served MIME per audio extension ComfyUI may produce (SaveAudio → flac default).
+_AUDIO_MIME = {"flac": "audio/flac", "wav": "audio/wav", "mp3": "audio/mpeg",
+               "ogg": "audio/ogg", "opus": "audio/opus", "m4a": "audio/mp4"}
 
 
 def _host_ram_gb() -> float:
@@ -584,6 +588,12 @@ class AgentRunBody(BaseModel):
     use_memory: bool = False                 # prepend explicit Second Mind recall to the goal
     memory_tags: list[str] = []
     memory_scope: str = "app"
+
+
+class TtsRequestBody(BaseModel):
+    text: str
+    voice: str | None = None                 # preset speaker; defaults to config.VOICE_PRESETS[0]
+    seed: int | None = None                  # optional; applied + echoed when the node supports it
 
 
 class MemoryNoteBody(BaseModel):
@@ -3560,6 +3570,53 @@ async def agent_cancel(sid: int) -> dict:
 def agent_delete(sid: int) -> dict:
     db.delete_agent_session(sid)
     return {"ok": True}
+
+
+# --- voice (text-to-speech) -------------------------------------------------
+# A separate modality: a TTS model returns audio, not tokens, so voice is off
+# the SSE token contract. Synthesis runs as a background job (seconds, plus a
+# model download on the first call) that the UI polls, then streams the file.
+# See app/tts.py + docs/backend/tts.md.
+
+@app.get("/api/tts/status")
+async def tts_status() -> dict:
+    """Is voice usable? (enabled, sidecar reachable, node installed, voices)."""
+    return await tts.status()
+
+
+@app.get("/api/tts/voices")
+async def tts_voices() -> dict:
+    if not tts.enabled():
+        return {"voices": []}
+    return {"voices": await tts.available_voices()}
+
+
+@app.post("/api/tts")
+async def tts_start(body: TtsRequestBody) -> dict:
+    """Start synthesising `text`; the UI polls GET /api/tts/jobs/{id}."""
+    if not tts.enabled():
+        raise HTTPException(404, "voice is not enabled")
+    try:
+        return tts.start_job(body.text, body.voice or tts.default_voice(), body.seed)
+    except tts.TtsError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/tts/jobs/{jid}")
+def tts_job(jid: str) -> dict:
+    job = tts.get_job(jid)
+    if job is None:
+        raise HTTPException(404, "tts job not found")
+    return job
+
+
+@app.get("/api/tts/audio/{jid}")
+def tts_audio(jid: str) -> FileResponse:
+    got = tts.job_audio(jid)
+    if got is None:
+        raise HTTPException(404, "audio not ready")
+    path, ext = got
+    return FileResponse(str(path), media_type=_AUDIO_MIME.get(ext, "application/octet-stream"))
 
 
 def _pull_error(raw: str, name: str) -> str:

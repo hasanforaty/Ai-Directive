@@ -3,13 +3,23 @@ covers: docs/ROADMAP.md, README.md roadmap section, cross-session planning
 directive: Keep this roadmap current when priorities, phase boundaries, or
            cross-AI ownership rules change. Update README's public roadmap when
            user-visible milestones move.
-last-verified: 2026-07-01
+last-verified: 2026-07-08
 -->
 
 # Roadmap And Work Order
 
 This is the active coordination plan for the next phases. It is intentionally
 more operational than `docs/STATUS.md`, which is historical background.
+
+## Voice (text-to-speech) — active track
+
+A new modality (audio out), separate from chat. **Phase 0** (read-aloud, preset
+voices, ComfyUI backend, swappable `/api/tts` seam, forward-compatible
+`voice`+`seed` contract) is implemented on branch `voice/comfyui-tts`. Next is
+**Phase 1** (voice bank + seed → addressable `voice_id`s, voice design). Full
+phasing, the ComfyUI sidecar setup, and the safety stance (cloned voices are
+first-party only and never exported over the API) live in
+[docs/backend/tts.md](backend/tts.md).
 
 ## Current Baseline
 

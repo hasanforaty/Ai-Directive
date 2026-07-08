@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-07-05
+last-verified: 2026-07-08
 -->
 
 # HTTP / SSE API
@@ -279,3 +279,22 @@ the role pipeline (planner→coder→reviewer→tester) instead of a single agen
 row is created, then copied into the workspace before the run and prime the
 agent with the `data_analyst` role (pandas analysis + charts). `team` or
 `data_files` both force a workspace. See docs/backend/agent.md.
+
+## Voice (text-to-speech)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/tts/status` | is voice usable: `{enabled, reachable, backend, base, node_installed, voices:[{id,label,kind}]}` (voices read live from ComfyUI's `/object_info`, else config presets) |
+| GET | `/api/tts/voices` | preset speakers `{voices:[{id,label,kind}]}` (`[]` when voice is disabled) |
+| POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` → the pending job record. 404 when voice is disabled |
+| GET | `/api/tts/jobs/{jid}` | poll one job: `{id, status:pending\|running\|done\|error, voice, seed, error, audio_url}` |
+| GET | `/api/tts/audio/{jid}` | stream a finished job's audio file (MIME follows the produced extension) |
+
+Voice is a **separate modality** from chat — a TTS model returns audio, not
+tokens — so it lives off the SSE token contract in its own subsystem
+(`app/tts.py`), dispatching to a swappable backend (`comfyui` now; `dashscope`
+reserved). OFF by default (`AIDIR_VOICE_ENABLED=1` to opt in); synthesis runs on
+a local ComfyUI + ComfyUI-Qwen-TTS sidecar. Audio is ephemeral (a bounded
+in-memory job registry; files under a scratch dir). `seed` is echoed as the
+effective seed for reproducibility, applied only when the node exposes one.
+Cloned voices (a later phase) are first-party only and never exported here. See
+docs/backend/tts.md.

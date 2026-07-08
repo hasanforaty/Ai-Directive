@@ -765,6 +765,31 @@ export interface AgentStep {
   usage?: UsageTelemetry
 }
 
+// --- voice (text-to-speech) ---
+export interface TtsVoice {
+  id: string
+  label: string
+  kind: string        // 'preset' now; 'designed' | 'cloned' arrive in later phases
+}
+
+export interface TtsStatus {
+  enabled: boolean
+  reachable: boolean
+  backend: string
+  base: string
+  node_installed: boolean
+  voices: TtsVoice[]
+}
+
+export interface TtsJob {
+  id: string
+  status: 'pending' | 'running' | 'done' | 'error'
+  voice: string | null
+  seed: number | null   // echoed effective seed (null when unused/unsupported)
+  error: string | null
+  audio_url: string | null
+}
+
 export interface AgentSession {
   id: number
   goal: string

@@ -1,0 +1,18 @@
+{
+  "_comment": "ComfyUI api-format graph for Qwen3-TTS preset (custom-voice) read-aloud. Sentinel strings (__TEXT__/__SPEAKER__/__MODEL__) are replaced by app/tts.py before queueing — do NOT hand-edit them away. If your installed ComfyUI-Qwen-TTS / ComfyUI exposes different input names or a different save node, adjust the inputs here to match /object_info; the code substitutes by value, not by position.",
+  "custom_voice": {
+    "class_type": "CustomVoiceNode",
+    "inputs": {
+      "text": "__TEXT__",
+      "speaker": "__SPEAKER__",
+      "unload_model_after_generate": true
+    }
+  },
+  "save_audio": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": ["custom_voice", 0],
+      "filename_prefix": "aidir_tts"
+    }
+  }
+}

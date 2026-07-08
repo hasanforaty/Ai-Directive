@@ -1,0 +1,92 @@
+<!-- AI-DOC
+covers: backend/app/tts.py, backend/app/tts_workflows/*.json
+directive: If you change the TTS seam, a backend, the job lifecycle, the voice
+           model, or a workflow template, update THIS doc in the same change and
+           bump last-verified. The ComfyUI HTTP client lives in providers.md;
+           the endpoints live in API.md.
+last-verified: 2026-07-08
+-->
+
+# Voice (text-to-speech)
+
+Voice is a **separate modality** from chat. A TTS model returns a *waveform*,
+not tokens, so it does not fit the `Pattern` → `StreamEvent(token)` → SSE
+contract. Instead it lives in its own small subsystem (`app/tts.py`) reached by
+dedicated endpoints (see [API.md](../API.md) → *Voice*). OFF by default
+(`AIDIR_VOICE_ENABLED=1` to opt in), so local-first stays zero-config and no GPU
+is touched unless asked.
+
+## The swappable seam
+`synthesize(text, voice, seed) -> (bytes, ext, effective_seed)` dispatches on
+`config.VOICE_BACKEND`:
+
+- **`comfyui`** — a local ComfyUI + ComfyUI-Qwen-TTS sidecar running the
+  open-weights Qwen3-TTS models. Private, GPU, the default and only wired backend.
+- **`dashscope`** — a reserved slot for Alibaba's hosted `qwen3-tts-flash` via
+  the LiteLLM speech API. The seam is shaped for it; it raises "not implemented".
+
+Because the seam is the only thing the API/UI know about, swapping or adding a
+runtime never changes the contract.
+
+## Background job lifecycle
+Synthesis takes seconds (and, on the very first call, a Hugging Face model
+download), so a request does not block:
+
+1. `start_job(text, voice, seed)` registers a job and launches an `asyncio`
+   task, returning the `pending` record. The UI polls `GET /api/tts/jobs/{id}`.
+2. The task runs `synthesize`, writes the audio under `VOICE_OUTPUT_DIR`, and
+   flips the job to `done` (with `audio_url`) or `error`.
+3. `GET /api/tts/audio/{id}` streams the file; MIME follows the extension.
+
+Audio is **ephemeral**: the job registry is bounded in-memory (`_JOB_LIMIT`,
+oldest finished pruned, files unlinked) and nothing is persisted. Saved *voices*
+(design/cloning) are a later phase with their own table.
+
+## ComfyUI workflow templates
+`tts_workflows/*.json` are ComfyUI **api-format** graphs with sentinel strings
+(`__TEXT__`, `__SPEAKER__`, `__MODEL__`). `_graph()` loads a template,
+substitutes by **value** (not string interpolation, so quotes/newlines in the
+text can't corrupt the JSON), and drops `_`-prefixed comment keys before
+queueing. Phase 0 ships `custom_voice.json` (preset "read-aloud"). If an
+installed node exposes different input names, adjust the template to match
+`/object_info`; the code substitutes by value, not position.
+
+## Voices and seed
+- **Voices** (`available_voices`) are read **live** from the node's `speaker`
+  combo via ComfyUI `/object_info`, falling back to `config.VOICE_PRESETS` only
+  when the sidecar is unreachable — so we never hard-code speaker names that
+  might not match the installed model.
+- **`seed`** is feature-detected: applied only when the node exposes a `seed`
+  input, and the *effective* seed is echoed in the job for reproducibility
+  (best-effort — neural TTS on GPU is not guaranteed bit-exact). `voice` is a
+  stable id; together `voice`+`seed` are the reproducible handle.
+
+## Running the sidecar (setup)
+Voice needs a ComfyUI process with the Qwen-TTS node. This is a heavy, GPU,
+self-contained environment and **must stay in its own venv/container** — it pins
+`transformers==4.57.3` (incompatible with ≥5.0), which must never leak into the
+backend's `uv` env. Point the app at it with `AIDIR_COMFYUI_BASE`
+(default `http://localhost:8188`) or the UI `comfyui_base` setting.
+
+1. Install ComfyUI (github.com/Comfy-Org/ComfyUI) and run it on `:8188`.
+2. Install the `ComfyUI-Qwen-TTS` custom node (github.com/flybirdxx/ComfyUI-Qwen-TTS)
+   and its deps (`transformers==4.57.3`, torch/torchaudio, librosa, accelerate).
+3. First synthesis downloads the chosen Qwen3-TTS size into
+   `ComfyUI/models/qwen-tts/`; ~8 GB VRAM (share with Ollama via the node's
+   `unload_model_after_generate`, which the template sets true).
+
+A bundled, opt-in Docker image for the sidecar is a follow-up; today the app
+talks to a ComfyUI you run.
+
+## Roadmap (this is Phase 0)
+| Phase | Adds |
+|---|---|
+| **0 — read-aloud** *(here)* | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
+| 1 — voice bank + seed | `tts_voices` table → addressable `voice_id`s; **voice design** |
+| 2 — cloning | reference-audio upload, consent-gated; cloned voices flagged **sensitive**, never exported |
+| 3 — model management | curated download/remove catalog for the Qwen3-TTS variants |
+| 4 — TTS gateway | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list, rate limits, content-free audit |
+
+**Safety stance:** cloned voices are derived from a real person's voice — they
+are first-party only, and their embedding is never returned/exported over the
+API. Enforced from Phase 2 onward.
