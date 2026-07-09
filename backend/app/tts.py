@@ -85,29 +85,29 @@ def _graph(name: str, subs: dict[str, object]) -> dict:
     return {k: v for k, v in filled.items() if not k.startswith("_")}
 
 
-def _custom_voice_graph(text: str, voice: str) -> dict:
+def _custom_voice_graph(text: str, voice: str, save_node: str | None = None) -> dict:
     return _graph("custom_voice", {
         "__TEXT__": text,
         "__SPEAKER__": voice,
         "__MODEL__": config.VOICE_MODEL,
-        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
+        "__SAVE_NODE__": save_node or config.VOICE_SAVE_NODE,
     })
 
 
-def _voice_design_graph(text: str, instruct: str) -> dict:
+def _voice_design_graph(text: str, instruct: str, save_node: str | None = None) -> dict:
     return _graph("voice_design", {
         "__TEXT__": text, "__INSTRUCT__": instruct,
-        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
+        "__SAVE_NODE__": save_node or config.VOICE_SAVE_NODE,
     })
 
 
-def _voice_clone_graph(text: str, ref_filename: str, ref_text: str) -> dict:
+def _voice_clone_graph(text: str, ref_filename: str, ref_text: str, save_node: str | None = None) -> dict:
     return _graph("voice_clone", {
         "__TEXT__": text,
         "__REF_FILENAME__": ref_filename,
         "__REF_TEXT__": ref_text,
         "__MODEL__": config.VOICE_MODEL,
-        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
+        "__SAVE_NODE__": save_node or config.VOICE_SAVE_NODE,
     })
 
 
@@ -136,23 +136,27 @@ def _resolve_voice(voice: str) -> dict:
 
 # --- backends ---------------------------------------------------------------
 
-async def synthesize(text: str, voice: str, seed: int | None = None) -> tuple[bytes, str, int | None]:
+async def synthesize(text: str, voice: str, seed: int | None = None,
+                     save_node: str | None = None) -> tuple[bytes, str, int | None]:
     """Backend dispatch. Returns (audio_bytes, file_extension, effective_seed).
 
     ``effective_seed`` is the seed actually applied (echoed for reproducibility),
     or None when no seed was requested or the backend/node can't honour one.
+    ``save_node`` overrides the ComfyUI save node (e.g. SaveAudioMP3 vs SaveAudio)
+    so a caller can pick an output format; None uses ``config.VOICE_SAVE_NODE``.
     """
     backend = config.VOICE_BACKEND
     if backend == "comfyui":
-        return await _comfyui_synthesize(text, voice, seed)
+        return await _comfyui_synthesize(text, voice, seed, save_node)
     raise TtsError(f"voice backend '{backend}' is not implemented yet")
 
 
-async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[bytes, str, int | None]:
+async def _comfyui_synthesize(text: str, voice: str, seed: int | None,
+                              save_node: str | None = None) -> tuple[bytes, str, int | None]:
     spec = _resolve_voice(voice)
     kind = spec["kind"]
     if kind == "designed":
-        graph, node_key, node_class = _voice_design_graph(text, spec["instruct"]), "voice_design", _NODE_DESIGN
+        graph, node_key, node_class = _voice_design_graph(text, spec["instruct"], save_node), "voice_design", _NODE_DESIGN
         # A saved designed voice can carry its own seed; an explicit request wins.
         seed = seed if seed is not None else spec.get("seed")
     elif kind == "cloned":
@@ -161,11 +165,11 @@ async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[
             raise TtsError("cloned voice reference audio is missing")
         # Push the reference clip into ComfyUI's input dir, then LoadAudio it.
         ref_name = await comfyui.upload_audio(Path(ref_path).name, Path(ref_path).read_bytes())
-        graph = _voice_clone_graph(text, ref_name, spec["ref_text"])
+        graph = _voice_clone_graph(text, ref_name, spec["ref_text"], save_node)
         node_key, node_class = "voice_clone", _NODE_CLONE
         seed = seed if seed is not None else spec.get("seed")
     else:
-        graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"]), "custom_voice", _NODE_CUSTOM
+        graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"], save_node), "custom_voice", _NODE_CUSTOM
     effective_seed: int | None = None
     # Seed handling is feature-detected: only send it if this node build accepts
     # one, so we never break setups whose node has no seed input.

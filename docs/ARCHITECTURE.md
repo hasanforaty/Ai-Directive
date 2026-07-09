@@ -3,7 +3,7 @@ covers: backend/app/**, frontend/src/**, the overall system
 directive: This is the map. If you add a subsystem, a new top-level data flow,
            or change how the layers talk, update this file in the same change.
            For module-level detail, update the specific doc instead (see index).
-last-verified: 2026-07-08
+last-verified: 2026-07-09
 -->
 
 # Architecture
@@ -60,10 +60,11 @@ as visible, untrusted context.
 Connection Control API gateway routes let external provider-compatible clients
 call AI Directive without learning the internal provider or orchestration. A
 stored route maps one hashed bearer token and exposed alias to `chat`,
-`council`, `group`, or `workflow`; route config can opt into Knowledge tags,
-Second Mind memory, web search/fetch, and limits. The compatibility endpoints
-return OpenAI-style `/v1/chat/completions` or Anthropic-style `/v1/messages`
-responses while gateway audit rows store only redacted status, latency, usage,
+`council`, `group`, `workflow`, or `tts`; route config can opt into Knowledge
+tags, Second Mind memory, web search/fetch, and limits. The compatibility
+endpoints return OpenAI-style `/v1/chat/completions`, Anthropic-style
+`/v1/messages`, or OpenAI-style `/v1/audio/speech` audio (for `tts` routes)
+while gateway audit rows store only redacted status, latency, usage,
 and source summaries.
 
 Voice (text-to-speech) is a **separate modality**: a TTS model returns audio,
@@ -150,8 +151,8 @@ Agent and workflow runs can take minutes, so they don't block the request:
 
 ## Request flow — Connection Control gateway
 
-1. An external app calls `/v1/models`, `/v1/chat/completions`, or `/v1/messages`
-   with a gateway token and exposed model alias.
+1. An external app calls `/v1/models`, `/v1/chat/completions`, `/v1/messages`, or
+   `/v1/audio/speech` (`tts` routes) with a gateway token and exposed model alias.
 2. `gateway.py` verifies the PBKDF2 token hash, enabled flag, API style, and
    alias; plaintext tokens are only shown during create/rotation.
 3. `main.py` enforces route limits, converts provider-style messages into AI
