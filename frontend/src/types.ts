@@ -793,6 +793,31 @@ export interface TtsJob {
   audio_url: string | null
 }
 
+export interface VoiceModel {
+  repo: string
+  label: string
+  size_gb: number
+  feature: string
+  required?: boolean
+  installed: boolean
+  size_bytes: number
+  downloading: boolean
+}
+
+export interface VoiceModelsResponse {
+  available: boolean       // false when ComfyUI models dir isn't locally manageable
+  root: string | null
+  models: VoiceModel[]
+}
+
+export interface VoiceModelJob {
+  id: string
+  repo: string
+  status: 'pending' | 'running' | 'done' | 'error'
+  error: string | null
+  downloaded_bytes: number
+}
+
 export interface AgentSession {
   id: number
   goal: string

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { TtsStatus, TtsVoice } from '../types'
 import { api } from '../api'
+import { VoiceModelsPanel } from './VoiceModelsPanel'
 
 const SAMPLE = 'The quick brown fox jumps over the lazy dog.'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -156,6 +157,9 @@ export function VoicesPage() {
                 </div>
               )}
             </div>
+
+            {/* Manage the Qwen3-TTS models the sidecar loads */}
+            <VoiceModelsPanel />
 
             {/* Create a designed voice */}
             <div className="mb-6 rounded-lg border border-border bg-card p-4">

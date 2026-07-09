@@ -1,5 +1,5 @@
 <!-- AI-DOC
-covers: backend/app/tts.py, backend/app/tts_workflows/*.json
+covers: backend/app/tts.py, backend/app/voice_models.py, backend/app/tts_workflows/*.json
 directive: If you change the TTS seam, a backend, the job lifecycle, the voice
            model, or a workflow template, update THIS doc in the same change and
            bump last-verified. The ComfyUI HTTP client lives in providers.md;
@@ -136,13 +136,26 @@ synthesis, served OpenAI-style at `POST /v1/audio/speech` (`main.openai_audio_sp
 `max_calls_per_window` rate-limits. The audit event is **content-free** — byte
 count, format, voice id, seed; never the input text. See [API.md](../API.md).
 
-## Roadmap (Phases 0–2 + 4 done; 3 pending)
+## Voice model management (`voice_models.py`)
+Download/remove the Qwen3-TTS models the sidecar loads, from the app —
+`GET/POST/DELETE /api/tts/models*` (see [API.md](../API.md)). Works only when the
+backend can reach ComfyUI's `models` dir on the **local** filesystem
+(`config.COMFYUI_MODELS_DIR`, else `~/ComfyUI/models`); `available()` is False
+otherwise (ComfyUI remote → manage there; the node also auto-downloads on first
+use). `CATALOG` is the Qwen3-TTS family (repo id, label, size, feature);
+`list_models()` adds `installed` (dir has real files, no `.incomplete`) +
+`size_bytes`. `start_download()` runs `huggingface_hub.snapshot_download` into
+`<models>/qwen-tts/<repo-name>` off the event loop as a polled background job;
+auth is ambient (`HF_TOKEN` / `hf auth login` — authenticated pulls avoid the
+unauthenticated rate-limit stalls). `remove()` deletes a model's folder.
+
+## Roadmap (Phases 0–4 done)
 | Phase | Adds |
 |---|---|
 | 0 — read-aloud | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
 | 1 — voice bank | `tts_voices` table → addressable ids (`preset:`/`designed:`); **voice design** (seed shipped in Phase 0) |
 | 2 — cloning | reference-audio upload (consent-gated), `voice_clone.json`; cloned voices flagged **sensitive**, reference audio never exported |
-| 3 — model management | curated download/remove catalog for the Qwen3-TTS variants *(pending)* |
+| **3 — model management** *(done)* | in-app download/remove catalog for the Qwen3-TTS variants (`voice_models.py`, local ComfyUI only) |
 | **4 — TTS gateway** *(done)* | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list (`voices`/`default_voice`/`allow_cloned`), rate/size limits, content-free audit |
 
 **Safety stance:** cloned voices are derived from a real person's voice — they
