@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-07-08
+last-verified: 2026-07-09
 -->
 
 # Backend core modules
@@ -271,7 +271,9 @@ memory during chat; proposals must be applied.
 
 **Voice (TTS) knobs.** `VOICE_ENABLED` (opt-in, off by default), `VOICE_BACKEND`
 (`comfyui` now; `dashscope` reserved), `COMFYUI_BASE`, `VOICE_MODEL`,
-`VOICE_SAVE_NODE`, `VOICE_TIMEOUT`, `VOICE_PRESETS`, and `VOICE_OUTPUT_DIR`
+`VOICE_SAVE_NODE`, `VOICE_TIMEOUT`, `VOICE_PRESETS` (default = the real
+CustomVoiceNode speakers), `VOICE_OUTPUT_DIR` (ephemeral produced audio), and —
+for cloning — `VOICE_ASSETS_DIR` (persistent reference clips) + `VOICE_MAX_REF_BYTES`
 configure the separate voice modality — a distinct subsystem, not a chat model.
 See [tts.md](tts.md) and [providers.md](providers.md).
 

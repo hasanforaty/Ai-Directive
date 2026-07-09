@@ -3609,6 +3609,27 @@ async def tts_create_voice(body: DesignedVoiceBody) -> dict:
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.post("/api/tts/voices/clone")
+async def tts_clone_voice(
+    name: str = Form(...),
+    ref_text: str = Form(""),
+    consent: bool = Form(False),
+    seed: int | None = Form(None),
+    audio: UploadFile = File(...),
+) -> dict:
+    """Clone a voice from an uploaded reference clip — consent-gated, sensitive.
+
+    The reference audio is stored first-party and never exported over the API.
+    """
+    if not tts.enabled():
+        raise HTTPException(404, "voice is not enabled")
+    data = await audio.read()
+    try:
+        return tts.create_cloned_voice(name, data, audio.filename or "ref.wav", ref_text, consent, seed)
+    except tts.TtsError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.delete("/api/tts/voices/{voice_id}")
 def tts_delete_voice(voice_id: str) -> dict:
     """Delete a saved designed/cloned voice (presets are not deletable)."""

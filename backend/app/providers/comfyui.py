@@ -167,3 +167,26 @@ async def fetch_output(ref: dict) -> bytes:
         resp = await client.get(f"{base}/view?{params}")
         resp.raise_for_status()
         return resp.content
+
+
+async def upload_audio(filename: str, data: bytes) -> str:
+    """Upload a reference clip into ComfyUI's input dir; return the name a
+    ``LoadAudio`` node can reference. ComfyUI's ``/upload/image`` endpoint stores
+    any file type into ``input/`` (the field is called ``image`` for legacy
+    reasons). Raises ComfyUIError so the caller can surface a clean message.
+    """
+    base = comfyui_base()
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{base}/upload/image",
+                files={"image": (filename, data, "application/octet-stream")},
+                data={"type": "input", "overwrite": "true"},
+            )
+            resp.raise_for_status()
+            body = resp.json()
+    except Exception as exc:
+        raise ComfyUIError(f"ComfyUI reference-audio upload failed: {exc}") from exc
+    name = body.get("name") or filename
+    subfolder = body.get("subfolder") or ""
+    return f"{subfolder}/{name}" if subfolder else name

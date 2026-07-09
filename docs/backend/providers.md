@@ -2,7 +2,7 @@
 covers: backend/app/providers/*.py
 directive: If you add a provider or change how models are listed/pulled/imported
            /discovered, update this file in the same change.
-last-verified: 2026-07-08
+last-verified: 2026-07-09
 -->
 
 # Providers
@@ -86,8 +86,10 @@ drives Ollama: async, defensive, plain dicts, never raising into status paths.
 `combo_options()` introspect installed nodes and their input schema (used to
 read the real speaker list and feature-detect a `seed` input); `queue_prompt()`
 POSTs an api-format graph; `get_history()` + `audio_outputs()` report completion
-and produced-file refs; `fetch_output()` streams a file via `/view`.
-`comfyui_base()` resolves a UI-saved `comfyui_base` setting over
+and produced-file refs; `fetch_output()` streams a file via `/view`;
+`upload_audio()` pushes a reference clip into ComfyUI's input dir (via
+`/upload/image`, which stores any file type) for a `LoadAudio` node to read —
+used by voice cloning. `comfyui_base()` resolves a UI-saved `comfyui_base` setting over
 `config.COMFYUI_BASE`. The base is operator-configured (a local service), so it
 is scheme-validated but not run through the model-facing SSRF guard. The TTS
 seam that uses this client is in [tts.md](tts.md).

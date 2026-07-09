@@ -21,6 +21,13 @@ export function VoicesPage() {
   const [error, setError] = useState('')
   const [previewing, setPreviewing] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  // clone-a-voice form
+  const [cloneName, setCloneName] = useState('')
+  const [cloneRefText, setCloneRefText] = useState('')
+  const [cloneSeed, setCloneSeed] = useState('')
+  const [cloneConsent, setCloneConsent] = useState(false)
+  const [cloneBusy, setCloneBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement | null>(null)
 
   async function refresh() {
     const [st, list] = await Promise.all([api.ttsStatus(), api.ttsVoices().catch(() => [])])
@@ -46,6 +53,25 @@ export function VoicesPage() {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function cloneVoice() {
+    setError('')
+    const file = fileRef.current?.files?.[0]
+    if (!file) { setError('choose a reference audio file first'); return }
+    setCloneBusy(true)
+    try {
+      const seedNum = cloneSeed.trim() ? Number(cloneSeed.trim()) : undefined
+      if (seedNum !== undefined && !Number.isFinite(seedNum)) throw new Error('seed must be a number')
+      await api.ttsCloneVoice(file, cloneName.trim(), cloneRefText.trim(), cloneConsent, seedNum)
+      setCloneName(''); setCloneRefText(''); setCloneSeed(''); setCloneConsent(false)
+      if (fileRef.current) fileRef.current.value = ''
+      await refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setCloneBusy(false)
     }
   }
 
@@ -161,6 +187,60 @@ export function VoicesPage() {
                   <Button type="button" size="sm" className="gap-1.5" onClick={createVoice} disabled={!canCreate}>
                     {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
                     Save voice
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Clone a voice from a recording (consent-gated, sensitive) */}
+            <div className="mb-6 rounded-lg border border-border bg-card p-4">
+              <div className="mb-1 flex items-center gap-2 text-sm font-medium">
+                Clone a voice
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-400">sensitive</span>
+              </div>
+              <p className="mb-2 text-xs text-muted-foreground">
+                Upload a short, clean recording (a few seconds). Cloned voices are stored
+                first-party and never exported over the API.
+              </p>
+              <div className="grid gap-2">
+                <input
+                  value={cloneName}
+                  onChange={(e) => setCloneName(e.target.value)}
+                  placeholder="Name (e.g. My Voice)"
+                  aria-label="Cloned voice name"
+                  className="h-9 rounded-md border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="audio/*"
+                  aria-label="Reference audio"
+                  className="text-xs text-muted-foreground file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:text-foreground"
+                />
+                <Textarea
+                  value={cloneRefText}
+                  onChange={(e) => setCloneRefText(e.target.value)}
+                  placeholder="Transcript of the recording (recommended for better quality)"
+                  aria-label="Reference transcript"
+                  className="min-h-16 bg-background text-sm"
+                />
+                <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                  <input type="checkbox" checked={cloneConsent} onChange={(e) => setCloneConsent(e.target.checked)} className="mt-0.5" />
+                  <span>I confirm I have the right and consent to clone this voice.</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={cloneSeed}
+                    onChange={(e) => setCloneSeed(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="Seed (optional)"
+                    aria-label="Clone seed"
+                    className="h-9 w-40 rounded-md border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <Button type="button" size="sm" className="gap-1.5" onClick={cloneVoice}
+                    disabled={cloneBusy || !cloneName.trim() || !cloneConsent || !status.reachable}>
+                    {cloneBusy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                    Clone voice
                   </Button>
                 </div>
               </div>

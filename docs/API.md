@@ -2,7 +2,7 @@
 covers: backend/app/main.py (all @app routes)
 directive: If you add, remove, or change an endpoint (path, method, body, or
            response shape), update this table in the same change.
-last-verified: 2026-07-08
+last-verified: 2026-07-09
 -->
 
 # HTTP / SSE API
@@ -286,8 +286,9 @@ agent with the `data_analyst` role (pandas analysis + charts). `team` or
 | GET | `/api/tts/status` | is voice usable: `{enabled, reachable, backend, base, node_installed, voices:[{id,label,kind}]}` (voices read live from ComfyUI's `/object_info`, else config presets) |
 | GET | `/api/tts/voices` | selectable voices `{voices:[{id,label,kind,...}]}` — node presets (`preset:<speaker>`) + saved designed/cloned voices; `[]` when voice is disabled |
 | POST | `/api/tts/voices` | save a designed voice `{name, instruct, seed?}` → the voice `{id:"designed:<n>",label,kind,instruct,seed,sensitive}`. 404 when disabled, 400 on missing name/description |
-| DELETE | `/api/tts/voices/{voice_id}` | delete a saved `designed:`/`cloned:` voice (presets are not deletable) → `{ok}` |
-| POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` where `voice` is a voice id (`preset:<speaker>` \| `designed:<id>`, defaults to first preset) → the pending job record. 404 when voice is disabled |
+| POST | `/api/tts/voices/clone` | **multipart** clone a voice: `audio` file + `name`, `ref_text`, `consent` (must be true), `seed?` → `{id:"cloned:<n>",…,sensitive:true}`. Reference audio is stored first-party and never exported. 400 without consent / name / audio, or when the clip exceeds the size cap |
+| DELETE | `/api/tts/voices/{voice_id}` | delete a saved `designed:`/`cloned:` voice (presets are not deletable; a cloned voice's reference audio is removed too) → `{ok}` |
+| POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` where `voice` is a voice id (`preset:<speaker>` \| `designed:<id>` \| `cloned:<id>`, defaults to first preset) → the pending job record. 404 when voice is disabled |
 | GET | `/api/tts/jobs/{jid}` | poll one job: `{id, status:pending\|running\|done\|error, voice, seed, error, audio_url}` |
 | GET | `/api/tts/audio/{jid}` | stream a finished job's audio file (MIME follows the produced extension) |
 

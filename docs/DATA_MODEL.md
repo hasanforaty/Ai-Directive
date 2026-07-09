@@ -185,10 +185,11 @@ treats it the same way. If multi-agent needs parent/child links, add a
 `parent_id` column here.
 
 ### tts_voices
-The voice bank for the TTS modality (Phase 1). One row per **saved** voice:
+The voice bank for the TTS modality (Phases 1–2). One row per **saved** voice:
 `name`, `kind` (`designed` | `cloned`), `instruct` (designed: the voice
-description), `model` (Qwen3-TTS size hint), `seed` (optional, for reproducible
-renders), `asset_path` (cloned only, Phase 2: the saved speaker embedding),
+description; cloned: the reference transcript), `model` (Qwen3-TTS size hint),
+`seed` (optional, for reproducible renders), `asset_path` (cloned only: the
+stored reference-audio clip under `VOICE_ASSETS_DIR` — never exported),
 `sensitive` (1 for cloned voices — never exported over the API), `created_at`.
 Presets are **not** stored here — they come live from the ComfyUI node. Voices
 are addressed by id elsewhere as `designed:<id>` / `cloned:<id>` (`preset:<name>`

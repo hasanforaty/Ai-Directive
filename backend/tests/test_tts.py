@@ -2,6 +2,7 @@
 job lifecycle — all with the ComfyUI sidecar mocked (no network, no GPU)."""
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -15,7 +16,8 @@ def voice_on(monkeypatch, tmp_path):
     monkeypatch.setattr(tts.config, "VOICE_ENABLED", True)
     monkeypatch.setattr(tts.config, "VOICE_BACKEND", "comfyui")
     monkeypatch.setattr(tts.config, "VOICE_OUTPUT_DIR", tmp_path / "audio")
-    monkeypatch.setattr(tts.config, "VOICE_PRESETS", ["Cherry", "Ethan"])
+    monkeypatch.setattr(tts.config, "VOICE_ASSETS_DIR", tmp_path / "assets")
+    monkeypatch.setattr(tts.config, "VOICE_PRESETS", ["Ryan", "Serena"])
     # comfyui_base() reads a UI setting from SQLite; pin it so status() never
     # depends on DB state (mirrors how the ollama tests monkeypatch ollama_host()).
     monkeypatch.setattr(comfyui, "comfyui_base", lambda: "http://localhost:8188")
@@ -45,11 +47,15 @@ async def _wait_for(jid, statuses={"done", "error"}, timeout=3.0):
 # --- workflow assembly ------------------------------------------------------
 
 def test_custom_voice_graph_substitutes_and_strips_comment():
-    graph = tts._custom_voice_graph('He said "hi"\nthen left', "Ethan")
+    graph = tts._custom_voice_graph('He said "hi"\nthen left', "Ryan")
     assert not any(k.startswith("_") for k in graph)          # comment key dropped
     inputs = graph["custom_voice"]["inputs"]
     assert inputs["text"] == 'He said "hi"\nthen left'         # quotes/newlines intact
-    assert inputs["speaker"] == "Ethan"
+    assert inputs["speaker"] == "Ryan"
+    # every required node input is present (else ComfyUI rejects the prompt)
+    assert inputs["model_choice"] == tts.config.VOICE_MODEL
+    assert inputs["device"] == "auto" and inputs["precision"] == "bf16" and inputs["language"] == "Auto"
+    assert graph["save_audio"]["class_type"] == tts.config.VOICE_SAVE_NODE
     assert graph["save_audio"]["inputs"]["audio"] == ["custom_voice", 0]
 
 
@@ -80,7 +86,7 @@ async def test_status_prefers_live_node_voices(monkeypatch, voice_on):
 async def test_available_voices_falls_back_to_presets(monkeypatch, voice_on):
     monkeypatch.setattr(comfyui, "object_info", lambda *_a, **_k: _async({}))
     voices = await tts.available_voices()
-    assert [v["id"] for v in voices] == ["Cherry", "Ethan"]
+    assert [v["id"] for v in voices] == ["Ryan", "Serena"]
 
 
 # --- job lifecycle ----------------------------------------------------------
@@ -210,6 +216,57 @@ def test_resolve_voice_variants(voice_on):
         tts._resolve_voice("designed:999")     # unknown id
     with pytest.raises(tts.TtsError):
         tts._resolve_voice("cloned:1")         # Phase 2, not yet synthesizable
+
+
+# --- voice cloning (Phase 2) ------------------------------------------------
+
+def test_clone_requires_consent(voice_on):
+    with pytest.raises(tts.TtsError):
+        tts.create_cloned_voice("Alex", b"WAV", "a.wav", "hi", consent=False)
+
+
+def test_clone_rejects_oversized_audio(monkeypatch, voice_on):
+    monkeypatch.setattr(tts.config, "VOICE_MAX_REF_BYTES", 4)
+    with pytest.raises(tts.TtsError):
+        tts.create_cloned_voice("Alex", b"toolong", "a.wav", "hi", consent=True)
+
+
+def test_clone_create_is_sensitive_and_hides_biometric(voice_on):
+    v = tts.create_cloned_voice("Alex", b"WAVDATA", "alex.wav", "hello there", consent=True)
+    assert v["id"] == "cloned:1" and v["kind"] == "cloned" and v["sensitive"] is True
+    assert "asset_path" not in v                      # the reference path is never exported
+    row = db.get_tts_voice(1)
+    assert Path(row["asset_path"]).read_bytes() == b"WAVDATA" and row["instruct"] == "hello there"
+
+
+async def test_clone_synthesize_uploads_ref_and_uses_clone_template(monkeypatch, voice_on):
+    tts.create_cloned_voice("Alex", b"WAVDATA", "alex.wav", "hello there", consent=True)
+    captured = {}
+
+    def _queue(graph, _cid):
+        captured["graph"] = graph
+        return _async("pid-c")
+
+    monkeypatch.setattr(comfyui, "upload_audio", lambda _n, _d: _async("alex.wav"))
+    monkeypatch.setattr(comfyui, "queue_prompt", _queue)
+    monkeypatch.setattr(comfyui, "get_history", lambda _pid: _async(
+        {"pid-c": {"outputs": {"save_audio": {"audio": [{"filename": "x.wav"}]}},
+                   "status": {"completed": True}}}))
+    monkeypatch.setattr(comfyui, "fetch_output", lambda _ref: _async(b"C"))
+
+    job = await _wait_for(tts.start_job("read this aloud", "cloned:1")["id"])
+    assert job["status"] == "done"
+    clone = captured["graph"]["voice_clone"]["inputs"]
+    assert clone["target_text"] == "read this aloud" and clone["ref_text"] == "hello there"
+    assert captured["graph"]["load_ref"]["inputs"]["audio"] == "alex.wav"
+
+
+def test_delete_cloned_removes_reference_asset(voice_on):
+    v = tts.create_cloned_voice("Alex", b"WAV", "a.wav", "hi", consent=True)
+    asset = Path(db.get_tts_voice(1)["asset_path"])
+    assert asset.exists()
+    tts.delete_voice(v["id"])
+    assert not asset.exists() and db.get_tts_voice(1) is None
 
 
 def _async(value):

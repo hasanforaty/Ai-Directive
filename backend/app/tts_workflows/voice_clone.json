@@ -1,0 +1,29 @@
+{
+  "_comment": "ComfyUI api-format graph for Qwen3-TTS voice CLONING — LoadAudio (a reference clip we upload to ComfyUI's input dir) → VoiceCloneNode (Base model) → SaveAudio. Sentinels (__TEXT__ target text, __REF_FILENAME__ uploaded clip, __REF_TEXT__ its transcript, __MODEL__, __SAVE_NODE__) are replaced by app/tts.py. LoadAudio/SaveAudio are ComfyUI core nodes.",
+  "load_ref": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "__REF_FILENAME__"
+    }
+  },
+  "voice_clone": {
+    "class_type": "VoiceCloneNode",
+    "inputs": {
+      "target_text": "__TEXT__",
+      "ref_audio": ["load_ref", 0],
+      "ref_text": "__REF_TEXT__",
+      "model_choice": "__MODEL__",
+      "device": "auto",
+      "precision": "bf16",
+      "language": "Auto",
+      "unload_model_after_generate": true
+    }
+  },
+  "save_audio": {
+    "class_type": "__SAVE_NODE__",
+    "inputs": {
+      "audio": ["voice_clone", 0],
+      "filename_prefix": "aidir_tts"
+    }
+  }
+}

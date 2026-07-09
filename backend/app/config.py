@@ -167,12 +167,20 @@ VOICE_SAVE_NODE = os.getenv("AIDIR_VOICE_SAVE_NODE", "SaveAudio")
 VOICE_TIMEOUT = float(os.getenv("AIDIR_VOICE_TIMEOUT", "240"))
 # Fallback preset speaker names for the picker when the node can't be
 # introspected. The real list is read live from ComfyUI's /object_info for the
-# CustomVoiceNode; these only seed the UI when the sidecar is unreachable.
+# CustomVoiceNode; these only seed the UI when the sidecar is unreachable. The
+# defaults are the ComfyUI-Qwen-TTS CustomVoiceNode speakers.
 VOICE_PRESETS = [v.strip() for v in os.getenv(
-    "AIDIR_VOICE_PRESETS", "Cherry,Ethan,Chelsie,Serena").split(",") if v.strip()]
+    "AIDIR_VOICE_PRESETS",
+    "Aiden,Dylan,Eric,Ono_anna,Ryan,Serena,Sohee,Uncle_fu,Vivian").split(",") if v.strip()]
 # Where produced audio files are written before being streamed to the browser.
 # Ephemeral: safe to delete between runs (audio is cheap to re-synthesize).
 VOICE_OUTPUT_DIR = Path(os.getenv("AIDIR_VOICE_OUTPUT_DIR", str(BACKEND_DIR / "data" / "tts")))
+# Persistent store for cloned-voice reference audio (Phase 2). Unlike produced
+# audio this is kept — it *is* the voice. A cloned voice is derived from a real
+# person's recording, so these files are sensitive and never exported over the API.
+VOICE_ASSETS_DIR = Path(os.getenv("AIDIR_VOICE_ASSETS_DIR", str(BACKEND_DIR / "data" / "voice-assets")))
+# Cap on an uploaded reference-audio clip (bytes). A few seconds of speech is plenty.
+VOICE_MAX_REF_BYTES = int(os.getenv("AIDIR_VOICE_MAX_REF_BYTES", str(20_000_000)))
 
 # --- remote node serving ----------------------------------------------------
 # When AIDIR_NODE_TOKEN is set, this app can act as a stateless remote inference

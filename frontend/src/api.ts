@@ -476,6 +476,15 @@ export const api = {
       body: JSON.stringify({ name, instruct, seed }),
     }))
   },
+  async ttsCloneVoice(file: File, name: string, refText: string, consent: boolean, seed?: number): Promise<TtsVoice> {
+    const form = new FormData()
+    form.append('audio', file)
+    form.append('name', name)
+    form.append('ref_text', refText)
+    form.append('consent', String(consent))
+    if (seed !== undefined) form.append('seed', String(seed))
+    return json<TtsVoice>(await fetch('/api/tts/voices/clone', { method: 'POST', body: form }))
+  },
   async ttsDeleteVoice(voiceId: string): Promise<void> {
     await fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' })
   },

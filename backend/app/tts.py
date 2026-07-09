@@ -82,19 +82,33 @@ def _custom_voice_graph(text: str, voice: str) -> dict:
         "__TEXT__": text,
         "__SPEAKER__": voice,
         "__MODEL__": config.VOICE_MODEL,
+        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
     })
 
 
 def _voice_design_graph(text: str, instruct: str) -> dict:
-    return _graph("voice_design", {"__TEXT__": text, "__INSTRUCT__": instruct})
+    return _graph("voice_design", {
+        "__TEXT__": text, "__INSTRUCT__": instruct,
+        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
+    })
+
+
+def _voice_clone_graph(text: str, ref_filename: str, ref_text: str) -> dict:
+    return _graph("voice_clone", {
+        "__TEXT__": text,
+        "__REF_FILENAME__": ref_filename,
+        "__REF_TEXT__": ref_text,
+        "__MODEL__": config.VOICE_MODEL,
+        "__SAVE_NODE__": config.VOICE_SAVE_NODE,
+    })
 
 
 def _resolve_voice(voice: str) -> dict:
     """Parse a voice id into a synthesis spec.
 
     ``preset:<speaker>`` (or a bare speaker name), ``designed:<db id>`` (a saved
-    described voice → its instruct + optional seed), or ``cloned:<db id>``
-    (Phase 2 — not synthesizable yet).
+    described voice → its instruct + optional seed), or ``cloned:<db id>`` (a
+    saved cloned voice → its reference audio path + transcript + optional seed).
     """
     voice = (voice or "").strip()
     kind, sep, rest = voice.partition(":")
@@ -104,7 +118,11 @@ def _resolve_voice(voice: str) -> dict:
             raise TtsError(f"designed voice '{voice}' not found")
         return {"kind": "designed", "instruct": row.get("instruct") or "", "seed": row.get("seed")}
     if sep and kind == "cloned":
-        raise TtsError("cloned voices aren't synthesizable yet (Phase 2)")
+        row = db.get_tts_voice(int(rest)) if rest.isdigit() else None
+        if not row or row["kind"] != "cloned":
+            raise TtsError(f"cloned voice '{voice}' not found")
+        return {"kind": "cloned", "ref_path": row.get("asset_path"),
+                "ref_text": row.get("instruct") or "", "seed": row.get("seed")}
     return {"kind": "preset", "speaker": rest if (sep and kind == "preset") else voice}
 
 
@@ -124,9 +142,19 @@ async def synthesize(text: str, voice: str, seed: int | None = None) -> tuple[by
 
 async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[bytes, str, int | None]:
     spec = _resolve_voice(voice)
-    if spec["kind"] == "designed":
+    kind = spec["kind"]
+    if kind == "designed":
         graph, node_key, node_class = _voice_design_graph(text, spec["instruct"]), "voice_design", "VoiceDesignNode"
         # A saved designed voice can carry its own seed; an explicit request wins.
+        seed = seed if seed is not None else spec.get("seed")
+    elif kind == "cloned":
+        ref_path = spec.get("ref_path")
+        if not ref_path or not Path(ref_path).exists():
+            raise TtsError("cloned voice reference audio is missing")
+        # Push the reference clip into ComfyUI's input dir, then LoadAudio it.
+        ref_name = await comfyui.upload_audio(Path(ref_path).name, Path(ref_path).read_bytes())
+        graph = _voice_clone_graph(text, ref_name, spec["ref_text"])
+        node_key, node_class = "voice_clone", "VoiceCloneNode"
         seed = seed if seed is not None else spec.get("seed")
     else:
         graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"]), "custom_voice", "CustomVoiceNode"
@@ -309,11 +337,46 @@ def create_designed_voice(name: str, instruct: str, seed: int | None = None) -> 
     return _public_voice(row)
 
 
+def create_cloned_voice(name: str, audio: bytes, filename: str, ref_text: str,
+                        consent: bool, seed: int | None = None) -> dict:
+    """Persist a cloned voice from a reference recording — **consent-gated**.
+
+    The reference clip *is* the voice and is derived from a real person, so the
+    row is flagged `sensitive` and its audio is never exported over the API (only
+    read internally to synthesize). Stored under `VOICE_ASSETS_DIR`; `instruct`
+    holds the reference transcript.
+    """
+    if not enabled():
+        raise TtsError("voice is disabled (set AIDIR_VOICE_ENABLED=1)")
+    if not consent:
+        raise TtsError("cloning requires confirming you have consent to use this voice")
+    name = (name or "").strip()
+    if not name:
+        raise TtsError("a cloned voice needs a name")
+    if not audio:
+        raise TtsError("a reference audio clip is required")
+    if len(audio) > config.VOICE_MAX_REF_BYTES:
+        raise TtsError(f"reference audio is too large (> {config.VOICE_MAX_REF_BYTES} bytes)")
+    config.VOICE_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    ext = (Path(filename or "").suffix or ".wav").lower()
+    asset = config.VOICE_ASSETS_DIR / f"{uuid.uuid4().hex}{ext}"
+    asset.write_bytes(audio)
+    row = db.create_tts_voice(name, "cloned", instruct=(ref_text or "").strip(),
+                              model=config.VOICE_MODEL, seed=seed,
+                              asset_path=str(asset), sensitive=True)
+    return _public_voice(row)
+
+
 def delete_voice(voice_id: str) -> None:
-    """Delete a saved voice by its prefixed id. Presets aren't deletable."""
+    """Delete a saved voice by its prefixed id. Presets aren't deletable; for a
+    cloned voice the stored reference audio is removed too."""
     kind, sep, rest = (voice_id or "").partition(":")
-    if sep and kind in {"designed", "cloned"} and rest.isdigit():
-        db.delete_tts_voice(int(rest))
+    if not (sep and kind in {"designed", "cloned"} and rest.isdigit()):
+        return
+    row = db.get_tts_voice(int(rest))
+    if row and row.get("asset_path"):
+        _cleanup_file(row["asset_path"])
+    db.delete_tts_voice(int(rest))
 
 
 async def status() -> dict:

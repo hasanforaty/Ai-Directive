@@ -40,19 +40,23 @@ download), so a request does not block:
 
 Audio is **ephemeral**: the job registry is bounded in-memory (`_JOB_LIMIT`,
 oldest finished pruned, files unlinked) and the audio is never persisted. Saved
-*voices* (designed now, cloned in Phase 2) persist in the `tts_voices` table —
-only the reusable voice definition, never the produced audio.
+*voices* (designed **and** cloned) persist in the `tts_voices` table — only the
+reusable voice definition (a description, or a reference clip under
+`VOICE_ASSETS_DIR`), never the produced audio.
 
 ## ComfyUI workflow templates
 `tts_workflows/*.json` are ComfyUI **api-format** graphs with sentinel strings
 (`__TEXT__`, `__SPEAKER__`, `__MODEL__`). `_graph()` loads a template,
 substitutes by **value** (not string interpolation, so quotes/newlines in the
 text can't corrupt the JSON), and drops `_`-prefixed comment keys before
-queueing. Templates: `custom_voice.json` (preset "read-aloud", `CustomVoiceNode`)
-and `voice_design.json` (described voice, `VoiceDesignNode`, 1.7B). `_resolve_voice`
-picks the template + node from the voice id. If an installed node exposes
-different input names, adjust the template to match `/object_info`; the code
-substitutes by value, not position.
+queueing. Templates: `custom_voice.json` (preset "read-aloud", `CustomVoiceNode`),
+`voice_design.json` (described voice, `VoiceDesignNode`, 1.7B), and
+`voice_clone.json` (`LoadAudio` → `VoiceCloneNode` → save). `_resolve_voice` picks
+the template + node from the voice id; `__SAVE_NODE__` is filled from
+`VOICE_SAVE_NODE`. Each template carries **all** of the node's required inputs
+(`model_choice`/`device`/`precision`/`language`) — ComfyUI rejects a prompt that
+omits any. If an installed node exposes different names, adjust the template to
+match `/object_info`; the code substitutes by value, not position.
 
 ## Voice ids and the voice bank
 A `voice` is addressed by a prefixed **id**, resolved by `_resolve_voice`:
@@ -63,11 +67,20 @@ A `voice` is addressed by a prefixed **id**, resolved by `_resolve_voice`:
   hard-code speaker names that might not match the installed model.
 - `designed:<id>` — a saved described voice from the `tts_voices` bank; synthesis
   uses `voice_design.json` with the stored `instruct` (+ optional saved seed).
-- `cloned:<id>` — Phase 2; raises "not synthesizable yet" today.
+- `cloned:<id>` — a saved cloned voice; synthesis uploads its stored reference
+  clip to ComfyUI (`comfyui.upload_audio`) and runs `voice_clone.json`
+  (`LoadAudio` → `VoiceCloneNode`) with the stored transcript.
 
-`list_voices` returns presets then saved voices; `create_designed_voice` /
-`delete_voice` manage the bank (presets aren't deletable). Cloned voices are
-flagged `sensitive` and never exported over the API.
+`list_voices` returns presets then saved voices; `create_designed_voice`,
+`create_cloned_voice`, and `delete_voice` manage the bank (presets aren't
+deletable; deleting a cloned voice also removes its reference clip).
+
+**Cloning (consent-gated).** `create_cloned_voice(name, audio, filename,
+ref_text, consent, seed)` refuses without `consent=True`, caps the clip at
+`VOICE_MAX_REF_BYTES`, stores it under `VOICE_ASSETS_DIR`, and writes a
+`kind='cloned'`, `sensitive=1` row (`instruct` = the transcript). The reference
+audio path is **never** included in any API response — `_public_voice` omits
+`asset_path` — so the biometric artifact stays first-party.
 
 **`seed`** is feature-detected: applied only when the node exposes a `seed`
 input, and the *effective* seed is echoed in the job for reproducibility
@@ -102,15 +115,17 @@ isolated venv, installs the node, and downloads the models. Otherwise, by hand:
 A bundled, opt-in Docker image for the sidecar is a follow-up; today the app
 talks to a ComfyUI you run.
 
-## Roadmap (Phases 0–1 done)
+## Roadmap (Phases 0–2 done)
 | Phase | Adds |
 |---|---|
 | 0 — read-aloud | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
-| **1 — voice bank** *(here)* | `tts_voices` table → addressable ids (`preset:`/`designed:`); **voice design** (seed shipped in Phase 0) |
-| 2 — cloning | reference-audio upload, consent-gated; cloned voices flagged **sensitive**, never exported |
+| 1 — voice bank | `tts_voices` table → addressable ids (`preset:`/`designed:`); **voice design** (seed shipped in Phase 0) |
+| **2 — cloning** *(here)* | reference-audio upload (consent-gated), `voice_clone.json`; cloned voices flagged **sensitive**, reference audio never exported |
 | 3 — model management | curated download/remove catalog for the Qwen3-TTS variants |
 | 4 — TTS gateway | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list, rate limits, content-free audit |
 
 **Safety stance:** cloned voices are derived from a real person's voice — they
-are first-party only, and their embedding is never returned/exported over the
-API. Enforced from Phase 2 onward.
+are first-party only. **Enforced now:** creation requires an explicit `consent`
+flag, the row is flagged `sensitive`, and the reference audio (`asset_path`) is
+never returned by any voice endpoint. When the Phase-4 gateway lands, cloned
+voices stay non-exportable unless an operator explicitly opts a route in.
