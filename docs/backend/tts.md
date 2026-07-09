@@ -82,12 +82,22 @@ self-contained environment and **must stay in its own venv/container** — it pi
 backend's `uv` env. Point the app at it with `AIDIR_COMFYUI_BASE`
 (default `http://localhost:8188`) or the UI `comfyui_base` setting.
 
-1. Install ComfyUI (github.com/Comfy-Org/ComfyUI) and run it on `:8188`.
+**One-shot setup:** `scripts/setup-comfyui-tts.sh` clones ComfyUI into an
+isolated venv, installs the node, and downloads the models. Otherwise, by hand:
+
+1. Install ComfyUI (github.com/comfyanonymous/ComfyUI) and run it on `:8188`.
 2. Install the `ComfyUI-Qwen-TTS` custom node (github.com/flybirdxx/ComfyUI-Qwen-TTS)
    and its deps (`transformers==4.57.3`, torch/torchaudio, librosa, accelerate).
-3. First synthesis downloads the chosen Qwen3-TTS size into
-   `ComfyUI/models/qwen-tts/`; ~8 GB VRAM (share with Ollama via the node's
-   `unload_model_after_generate`, which the template sets true).
+   On Apple Silicon, skip sageattention/flash-attn (CUDA-only; the node falls
+   back to sdpa) and launch with `PYTORCH_ENABLE_MPS_FALLBACK=1`.
+3. **Download the models with the node's own downloader** —
+   `python download_models.py` (in the node dir; `--small` for 0.6B, `--all` for
+   every repo). It writes to `ComfyUI/models/qwen-tts/Qwen/…`. Node → repo map
+   (`nodes.py` `HF_MODEL_MAP`): **Base** → `*-Base`, **VoiceDesign** →
+   `1.7B-VoiceDesign`, **CustomVoice** → `*-CustomVoice` (dedicated weights — our
+   read-aloud `CustomVoiceNode` needs these, *not* the Base repo). Tokenizer
+   always. ~8 GB VRAM per model; the templates set `unload_model_after_generate`
+   so it shares GPU/RAM with Ollama.
 
 A bundled, opt-in Docker image for the sidecar is a follow-up; today the app
 talks to a ComfyUI you run.
