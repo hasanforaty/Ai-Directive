@@ -277,8 +277,10 @@ memory during chat; proposals must be applied.
 (`comfyui` now; `dashscope` reserved), `COMFYUI_BASE`, `VOICE_MODEL`,
 `VOICE_SAVE_NODE`, `VOICE_TIMEOUT`, `VOICE_PRESETS` (default = the real
 CustomVoiceNode speakers), `VOICE_OUTPUT_DIR` (ephemeral produced audio), and —
-for cloning — `VOICE_ASSETS_DIR` (persistent reference clips) + `VOICE_MAX_REF_BYTES`
-configure the separate voice modality — a distinct subsystem, not a chat model.
+for cloning — `VOICE_ASSETS_DIR` (persistent reference clips) + `VOICE_MAX_REF_BYTES`,
+and — for in-app model management (`voice_models.py`) — `COMFYUI_MODELS_DIR` (local
+ComfyUI `models` dir; else `~/ComfyUI/models`) configure the separate voice
+modality — a distinct subsystem, not a chat model.
 See [tts.md](tts.md) and [providers.md](providers.md).
 
 ## registry.py — the model hub

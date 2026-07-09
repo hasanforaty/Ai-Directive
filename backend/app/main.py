@@ -40,7 +40,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, tts, usage, workflow
+from . import catalog, config, context, db, diagnostics, embeds, gateway, grounding, import_review, mcp_catalog, mcp_client, memory, model_runtime, observability, prompt_budget, provider_profiles, provider_smoke, registry, remote_nodes, secret_store, skill_catalog, skills, structured, tools, tts, usage, voice_models, workflow
 from .agents import role_catalog, roles as agent_roles
 from .patterns import ChatRequest, get_pattern, list_patterns
 from .patterns.base import seat_labels
@@ -610,6 +610,10 @@ class DesignedVoiceBody(BaseModel):
     name: str
     instruct: str                            # the voice description (VoiceDesignNode)
     seed: int | None = None                  # optional fixed seed for reproducible renders
+
+
+class VoiceModelDownloadBody(BaseModel):
+    repo: str                                # a Qwen3-TTS repo id from the voice_models catalog
 
 
 class MemoryNoteBody(BaseModel):
@@ -3760,6 +3764,43 @@ def tts_audio(jid: str) -> FileResponse:
         raise HTTPException(404, "audio not ready")
     path, ext = got
     return FileResponse(str(path), media_type=_AUDIO_MIME.get(ext, "application/octet-stream"))
+
+
+# --- voice model management (Phase 3) --------------------------------------
+# Download/remove the Qwen3-TTS models the ComfyUI sidecar loads, from the app.
+# Works only when ComfyUI's models dir is local (see voice_models.available()).
+
+@app.get("/api/tts/models")
+def tts_models() -> dict:
+    """Catalog of Qwen3-TTS models + install status (per voice_models)."""
+    return voice_models.list_models()
+
+
+@app.post("/api/tts/models/download")
+def tts_model_download(body: VoiceModelDownloadBody) -> dict:
+    """Start a background snapshot download; poll GET /api/tts/models/download/{id}."""
+    try:
+        return voice_models.start_download(body.repo)
+    except voice_models.VoiceModelError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/tts/models/download/{jid}")
+def tts_model_download_job(jid: str) -> dict:
+    job = voice_models.get_job(jid)
+    if job is None:
+        raise HTTPException(404, "download job not found")
+    return job
+
+
+@app.delete("/api/tts/models/{name}")
+def tts_model_remove(name: str) -> dict:
+    """Remove an installed model folder (accepts a repo id or its dir name)."""
+    try:
+        voice_models.remove(name)
+    except voice_models.VoiceModelError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
 
 
 def _pull_error(raw: str, name: str) -> str:

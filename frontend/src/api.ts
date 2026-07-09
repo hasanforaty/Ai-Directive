@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, TtsJob, TtsStatus, TtsVoice, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep, WorkflowTemplate } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, TtsJob, TtsStatus, TtsVoice, VoiceModelJob, VoiceModelsResponse, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep, WorkflowTemplate } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -487,6 +487,22 @@ export const api = {
   },
   async ttsDeleteVoice(voiceId: string): Promise<void> {
     await fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' })
+  },
+
+  // --- voice model management ---
+  async ttsModels(): Promise<VoiceModelsResponse> {
+    return json<VoiceModelsResponse>(await fetch('/api/tts/models'))
+  },
+  async ttsModelDownload(repo: string): Promise<VoiceModelJob> {
+    return json<VoiceModelJob>(await fetch('/api/tts/models/download', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo }),
+    }))
+  },
+  async ttsModelJob(id: string): Promise<VoiceModelJob> {
+    return json<VoiceModelJob>(await fetch(`/api/tts/models/download/${id}`))
+  },
+  async ttsModelRemove(dirName: string): Promise<void> {
+    await fetch(`/api/tts/models/${encodeURIComponent(dirName)}`, { method: 'DELETE' })
   },
 
   // --- reusable schemas ---

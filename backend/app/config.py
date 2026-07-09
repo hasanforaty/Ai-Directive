@@ -155,6 +155,11 @@ VOICE_BACKEND = os.getenv("AIDIR_VOICE_BACKEND", "comfyui")
 # Default is a stock local ComfyUI; point at your own instance from the env. A
 # UI-saved "comfyui_base" setting overrides this at runtime (see providers/comfyui).
 COMFYUI_BASE = os.getenv("AIDIR_COMFYUI_BASE", "http://localhost:8188").rstrip("/")
+# Path to ComfyUI's `models` directory on the LOCAL filesystem, for in-app voice
+# model management (download/remove Qwen3-TTS repos under `<dir>/qwen-tts/`).
+# Empty → fall back to ~/ComfyUI/models if it exists, else management is
+# unavailable (e.g. ComfyUI runs on another machine — manage there instead).
+COMFYUI_MODELS_DIR = os.getenv("AIDIR_COMFYUI_MODELS_DIR", "")
 # Which Qwen3-TTS size the workflow templates request where they expose a
 # `model_choice` (0.6B is fast; VoiceDesign needs 1.7B). Substituted into templates.
 VOICE_MODEL = os.getenv("AIDIR_VOICE_MODEL", "0.6B")

@@ -292,6 +292,10 @@ agent with the `data_analyst` role (pandas analysis + charts). `team` or
 | POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` where `voice` is a voice id (`preset:<speaker>` \| `designed:<id>` \| `cloned:<id>`, defaults to first preset) → the pending job record. 404 when voice is disabled |
 | GET | `/api/tts/jobs/{jid}` | poll one job: `{id, status:pending\|running\|done\|error, voice, seed, error, audio_url}` |
 | GET | `/api/tts/audio/{jid}` | stream a finished job's audio file (MIME follows the produced extension) |
+| GET | `/api/tts/models` | Qwen3-TTS model catalog + install status: `{available, root, models:[{repo,label,size_gb,feature,required?,installed,size_bytes,downloading}]}`. `available:false` when ComfyUI's models dir isn't locally reachable |
+| POST | `/api/tts/models/download` | start a background snapshot download `{repo}` → `{id,repo,status,error,downloaded_bytes}`; poll the job. 400 for unknown repo or when management is unavailable |
+| GET | `/api/tts/models/download/{jid}` | poll a download job (`downloaded_bytes` grows live) |
+| DELETE | `/api/tts/models/{name}` | remove an installed model folder (repo id or dir name) → `{ok}` |
 
 Voice is a **separate modality** from chat — a TTS model returns audio, not
 tokens — so it lives off the SSE token contract in its own subsystem
