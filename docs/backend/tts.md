@@ -49,10 +49,15 @@ reusable voice definition (a description, or a reference clip under
 (`__TEXT__`, `__SPEAKER__`, `__MODEL__`). `_graph()` loads a template,
 substitutes by **value** (not string interpolation, so quotes/newlines in the
 text can't corrupt the JSON), and drops `_`-prefixed comment keys before
-queueing. Templates: `custom_voice.json` (preset "read-aloud", `CustomVoiceNode`),
-`voice_design.json` (described voice, `VoiceDesignNode`, 1.7B), and
-`voice_clone.json` (`LoadAudio` → `VoiceCloneNode` → save). `_resolve_voice` picks
-the template + node from the voice id; `__SAVE_NODE__` is filled from
+queueing. Templates: `custom_voice.json` (preset "read-aloud"),
+`voice_design.json` (described voice, 1.7B), and `voice_clone.json` (`LoadAudio`
+→ clone → save). Each node's `class_type` is the node's **registered ComfyUI
+key** — `FB_Qwen3TTSCustomVoice` / `FB_Qwen3TTSVoiceDesign` /
+`FB_Qwen3TTSVoiceClone` (the `FB_` prefix, verified via `/object_info`, **not**
+the Python class names in the README). The same `FB_*` names are the constants
+`_NODE_CUSTOM/_NODE_DESIGN/_NODE_CLONE` used for node introspection (speakers,
+seed detection). `_resolve_voice` picks the template + node from the voice id;
+`__SAVE_NODE__` is filled from
 `VOICE_SAVE_NODE`. Each template carries **all** of the node's required inputs
 (`model_choice`/`device`/`precision`/`language`) — ComfyUI rejects a prompt that
 omits any. If an installed node exposes different names, adjust the template to
@@ -99,10 +104,15 @@ backend's `uv` env. Point the app at it with `AIDIR_COMFYUI_BASE`
 isolated venv, installs the node, and downloads the models. Otherwise, by hand:
 
 1. Install ComfyUI (github.com/comfyanonymous/ComfyUI) and run it on `:8188`.
-2. Install the `ComfyUI-Qwen-TTS` custom node (github.com/flybirdxx/ComfyUI-Qwen-TTS)
-   and its deps (`transformers==4.57.3`, torch/torchaudio, librosa, accelerate).
-   On Apple Silicon, skip sageattention/flash-attn (CUDA-only; the node falls
-   back to sdpa) and launch with `PYTORCH_ENABLE_MPS_FALLBACK=1`.
+2. Install the `ComfyUI-Qwen-TTS` custom node (github.com/flybirdxx/ComfyUI-Qwen-TTS).
+   Do **not** just `pip install -r` its requirements — on Apple Silicon that pulls
+   `onnxruntime-openvino` (Intel-only; the node imports plain `onnxruntime`) and an
+   unpinned `huggingface_hub`. Install explicitly: `transformers==4.57.3` +
+   `huggingface_hub>=0.34,<1.0` (transformers needs <1.0 — a stray `hf_hub` 1.x
+   upgrade crashes ComfyUI at import) + `librosa soundfile accelerate numpy scipy
+   safetensors einops tiktoken sentencepiece sox onnxruntime`, plus the **SoX
+   binary** (`brew install sox`, needed by pysox). Skip sageattention/flash-attn
+   (CUDA-only; falls back to sdpa) and launch with `PYTORCH_ENABLE_MPS_FALLBACK=1`.
 3. **Download the models with the node's own downloader** —
    `python download_models.py` (in the node dir; `--small` for 0.6B, `--all` for
    every repo). It writes to `ComfyUI/models/qwen-tts/Qwen/…`. Node → repo map

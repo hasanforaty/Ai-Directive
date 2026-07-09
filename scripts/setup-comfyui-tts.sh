@@ -58,7 +58,7 @@ log "Installing PyTorch + ComfyUI requirements"
 pip install torch torchaudio
 pip install -r requirements.txt
 
-# 4) Qwen-TTS custom node + its pinned deps
+# 4) Qwen-TTS custom node + its deps
 NODE_DIR="$COMFY_DIR/custom_nodes/ComfyUI-Qwen-TTS"
 if [ ! -d "$NODE_DIR/.git" ]; then
   log "Cloning ComfyUI-Qwen-TTS node"
@@ -67,16 +67,27 @@ else
   log "Qwen-TTS node present — updating"
   git -C "$NODE_DIR" pull --ff-only || true
 fi
-log "Installing node deps (transformers pin enforced LAST)"
-[ -f "$NODE_DIR/requirements.txt" ] && pip install -r "$NODE_DIR/requirements.txt" || true
-# The pin is REQUIRED. Do NOT install sageattention/flash-attn on Mac (CUDA-only;
-# the node auto-falls back to sdpa).
-pip install "transformers==4.57.3" librosa accelerate
+# The SoX binary is required by the node's pysox dependency (audio I/O at runtime).
+if ! command -v sox >/dev/null 2>&1; then
+  log "Installing the SoX binary"
+  command -v brew >/dev/null 2>&1 && brew install sox || echo "⚠ install SoX yourself (brew install sox)"
+fi
+# Install the node's runtime deps EXPLICITLY and Mac-correctly. We do NOT
+# `pip install -r requirements.txt` because it lists onnxruntime-openvino (Intel/
+# OpenVINO — wrong on Apple Silicon; the node just imports plain onnxruntime) and
+# an unpinned huggingface_hub. transformers 4.57.3 REQUIRES huggingface_hub<1.0,
+# so pin both. flash/sage-attn are CUDA-only — skip on Mac (falls back to sdpa).
+log "Installing node deps (Mac-correct, versions pinned)"
+pip install "transformers==4.57.3" "huggingface_hub>=0.34,<1.0" \
+  librosa soundfile accelerate numpy scipy safetensors einops tiktoken sentencepiece sox onnxruntime
 
-# 5) models — the node's OWN downloader (auto-detects ComfyUI/models/qwen-tts)
-log "Downloading Qwen3-TTS models ($MODEL_SET) — this is the big step"
-export HF_HUB_ENABLE_HF_TRANSFER=1
-pip install -U "huggingface_hub[hf_transfer]"
+# 5) models — the node's OWN downloader (auto-detects ComfyUI/models/qwen-tts).
+# Left un-accelerated for reliability: hf_transfer can silently hang on large
+# files over some networks, and its extra can bump huggingface_hub past 1.0
+# (breaking transformers). If your network is solid, opt in yourself:
+#   pip install hf_transfer && export HF_HUB_ENABLE_HF_TRANSFER=1
+# An HF token avoids unauthenticated rate-limit stalls:  hf auth login
+log "Downloading Qwen3-TTS models ($MODEL_SET) — the big step (a HF token avoids rate-limit stalls)"
 cd "$NODE_DIR"
 # shellcheck disable=SC2086
 python download_models.py $MODEL_SET

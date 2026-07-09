@@ -30,7 +30,7 @@ def voice_on(monkeypatch, tmp_path):
 
 
 def _object_info_with_speakers(*names):
-    return {"CustomVoiceNode": {"input": {"required": {"speaker": [list(names), {}]}}}}
+    return {"FB_Qwen3TTSCustomVoice": {"input": {"required": {"speaker": [list(names), {}]}}}}
 
 
 async def _wait_for(jid, statuses={"done", "error"}, timeout=3.0):
@@ -61,9 +61,9 @@ def test_custom_voice_graph_substitutes_and_strips_comment():
 
 def test_combo_options_parses_and_defends():
     info = _object_info_with_speakers("A", "B")
-    assert comfyui.combo_options(info, "CustomVoiceNode", "speaker") == ["A", "B"]
-    assert comfyui.combo_options({}, "CustomVoiceNode", "speaker") == []
-    assert comfyui.combo_options(info, "CustomVoiceNode", "missing") == []
+    assert comfyui.combo_options(info, "FB_Qwen3TTSCustomVoice", "speaker") == ["A", "B"]
+    assert comfyui.combo_options({}, "FB_Qwen3TTSCustomVoice", "speaker") == []
+    assert comfyui.combo_options(info, "FB_Qwen3TTSCustomVoice", "missing") == []
 
 
 # --- voices + status --------------------------------------------------------
@@ -111,8 +111,8 @@ async def test_job_success_flow(monkeypatch, voice_on):
 
 
 async def test_seed_applied_and_echoed_when_node_supports_it(monkeypatch, voice_on):
-    info = {"CustomVoiceNode": {"input": {"required": {"speaker": [["Ethan"], {}]},
-                                          "optional": {"seed": ["INT", {}]}}}}
+    info = {"FB_Qwen3TTSCustomVoice": {"input": {"required": {"speaker": [["Ethan"], {}]},
+                                                 "optional": {"seed": ["INT", {}]}}}}
     captured = {}
 
     def _queue(graph, _cid):

@@ -1,5 +1,5 @@
 {
-  "_comment": "ComfyUI api-format graph for Qwen3-TTS voice CLONING — LoadAudio (a reference clip we upload to ComfyUI's input dir) → VoiceCloneNode (Base model) → SaveAudio. Sentinels (__TEXT__ target text, __REF_FILENAME__ uploaded clip, __REF_TEXT__ its transcript, __MODEL__, __SAVE_NODE__) are replaced by app/tts.py. LoadAudio/SaveAudio are ComfyUI core nodes.",
+  "_comment": "ComfyUI api-format graph for Qwen3-TTS voice CLONING — LoadAudio (a reference clip we upload to ComfyUI's input dir) -> FB_Qwen3TTSVoiceClone (Base model) -> save. class_type keys are the registered FB_Qwen3TTS* / core (LoadAudio, SaveAudio) names, verified via /object_info. Sentinels (__TEXT__ target text, __REF_FILENAME__ uploaded clip, __REF_TEXT__ transcript, __MODEL__, __SAVE_NODE__) are replaced by app/tts.py.",
   "load_ref": {
     "class_type": "LoadAudio",
     "inputs": {
@@ -7,7 +7,7 @@
     }
   },
   "voice_clone": {
-    "class_type": "VoiceCloneNode",
+    "class_type": "FB_Qwen3TTSVoiceClone",
     "inputs": {
       "target_text": "__TEXT__",
       "ref_audio": ["load_ref", 0],

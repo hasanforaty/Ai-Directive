@@ -35,6 +35,14 @@ from .providers import comfyui
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "tts_workflows"
 
+# ComfyUI class_type keys the ComfyUI-Qwen-TTS node registers under. These are
+# the `FB_Qwen3TTS*` prefixed names (verified via /object_info) — NOT the Python
+# class names the node's README uses. They must match the template `class_type`s
+# and are what /object_info introspection (speakers, seed detection) queries.
+_NODE_CUSTOM = "FB_Qwen3TTSCustomVoice"
+_NODE_DESIGN = "FB_Qwen3TTSVoiceDesign"
+_NODE_CLONE = "FB_Qwen3TTSVoiceClone"
+
 # Bounded in-memory job registry. Voice jobs are short-lived and disposable, so
 # they never touch SQLite; the oldest finished ones are pruned past the cap.
 _JOBS: dict[str, dict] = {}
@@ -144,7 +152,7 @@ async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[
     spec = _resolve_voice(voice)
     kind = spec["kind"]
     if kind == "designed":
-        graph, node_key, node_class = _voice_design_graph(text, spec["instruct"]), "voice_design", "VoiceDesignNode"
+        graph, node_key, node_class = _voice_design_graph(text, spec["instruct"]), "voice_design", _NODE_DESIGN
         # A saved designed voice can carry its own seed; an explicit request wins.
         seed = seed if seed is not None else spec.get("seed")
     elif kind == "cloned":
@@ -154,10 +162,10 @@ async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[
         # Push the reference clip into ComfyUI's input dir, then LoadAudio it.
         ref_name = await comfyui.upload_audio(Path(ref_path).name, Path(ref_path).read_bytes())
         graph = _voice_clone_graph(text, ref_name, spec["ref_text"])
-        node_key, node_class = "voice_clone", "VoiceCloneNode"
+        node_key, node_class = "voice_clone", _NODE_CLONE
         seed = seed if seed is not None else spec.get("seed")
     else:
-        graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"]), "custom_voice", "CustomVoiceNode"
+        graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"]), "custom_voice", _NODE_CUSTOM
     effective_seed: int | None = None
     # Seed handling is feature-detected: only send it if this node build accepts
     # one, so we never break setups whose node has no seed input.
@@ -300,7 +308,7 @@ async def available_voices() -> list[dict]:
     unreachable, so the picker is never empty.
     """
     options = comfyui.combo_options(
-        await comfyui.object_info("CustomVoiceNode"), "CustomVoiceNode", "speaker"
+        await comfyui.object_info(_NODE_CUSTOM), _NODE_CUSTOM, "speaker"
     )
     names = options or config.VOICE_PRESETS
     return [{"id": n, "label": n, "kind": "preset"} for n in names]
@@ -385,7 +393,7 @@ async def status() -> dict:
         return {"enabled": False, "reachable": False, "backend": config.VOICE_BACKEND,
                 "base": comfyui.comfyui_base(), "node_installed": False, "voices": []}
     reachable = await comfyui.is_reachable()
-    node_installed = await comfyui.has_node("CustomVoiceNode") if reachable else False
+    node_installed = await comfyui.has_node(_NODE_CUSTOM) if reachable else False
     # Skip the node call when unreachable (its object_info would just time out);
     # presets fall back to config, and saved voices always come from the bank.
     presets = await available_voices() if reachable else [
