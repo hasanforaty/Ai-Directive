@@ -20,7 +20,7 @@ TOKEN_HASH_PREFIX = "pbkdf2_sha256"
 TOKEN_HASH_ITERATIONS = 120_000
 _ALIAS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{1,127}$")
 _ALLOWED_API_STYLES = {"openai", "anthropic", "both"}
-_ALLOWED_ROUTE_TYPES = {"chat", "council", "group", "workflow", "agent"}
+_ALLOWED_ROUTE_TYPES = {"chat", "council", "group", "workflow", "agent", "tts"}
 
 
 class GatewayConfigError(ValueError):
@@ -70,7 +70,7 @@ def validate_api_style(api_style: str) -> str:
 def validate_route_type(route_type: str) -> str:
     route = str(route_type or "").strip().lower()
     if route not in _ALLOWED_ROUTE_TYPES:
-        raise GatewayConfigError("route_type must be chat, council, group, workflow, or agent")
+        raise GatewayConfigError("route_type must be chat, council, group, workflow, agent, or tts")
     return route
 
 

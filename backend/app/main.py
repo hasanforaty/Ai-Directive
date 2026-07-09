@@ -518,6 +518,16 @@ class OpenAIChatCompletionBody(BaseModel):
     max_tokens: int | None = None
 
 
+class OpenAISpeechBody(BaseModel):
+    """Minimal OpenAI /v1/audio/speech compatibility body (TTS gateway routes)."""
+    model: str                                # the gateway alias
+    input: str                                # text to synthesize
+    voice: str | None = None                  # a voice id; falls back to route default
+    response_format: str | None = None        # mp3 | flac | wav (best-effort)
+    speed: float | None = None                # accepted for compatibility; not applied
+    seed: int | None = None                   # optional; echoed via X-Voice-Seed
+
+
 class GatewayConnectionBody(BaseModel):
     name: str
     api_style: str = "openai"
@@ -2019,6 +2029,93 @@ async def openai_chat_completions(request: Request, body: OpenAIChatCompletionBo
         usage=_gateway_event_usage(usage_obj, sources, verifier),
     )
     return _openai_completion_payload(model=body.model, text=text, usage_obj=usage_obj)
+
+
+# --- /v1/audio/speech (TTS gateway routes) ---------------------------------
+# OpenAI-compatible speech synthesis. A gateway connection with route_type "tts"
+# maps its alias to voice synthesis; route_config gates which voices it may use.
+# response_format picks the ComfyUI save node for formats whose node ships in
+# core (mp3/flac); others fall back to the configured default (flac).
+_SPEECH_SAVE_NODE = {"mp3": "SaveAudioMP3", "flac": "SaveAudio"}
+
+
+def _gateway_tts_voice(connection: dict, requested: str | None) -> str:
+    """Resolve + authorize a voice id for a tts route: enforce the allow-list and
+    the cloned-voice safety rule (cloned voices are never usable unless the route
+    explicitly opts in via `allow_cloned`)."""
+    route_config = connection.get("route_config") or {}
+    allow = _gateway_route_str_list(route_config, "voices")
+    default = str(route_config.get("default_voice") or "").strip() or (allow[0] if allow else "")
+    voice = (requested or "").strip() or default
+    if not voice:
+        raise ValueError("no voice specified and the route has no default_voice")
+    if voice.startswith("cloned:") and not route_config.get("allow_cloned"):
+        raise ValueError("cloned voices are not permitted on this route")
+    if allow:
+        if voice not in allow:
+            raise ValueError(f"voice '{voice}' is not allowed on this route")
+    elif not voice.startswith("preset:"):
+        # No explicit allow-list → presets only; designed/cloned need one.
+        raise ValueError("this route only permits preset voices; add a voices allow-list for designed/cloned voices")
+    return voice
+
+
+def _enforce_tts_gateway_limits(connection: dict, text: str) -> None:
+    max_bytes = _gateway_limit_int(connection, "max_request_bytes")
+    if max_bytes is not None and len(text.encode("utf-8")) > max_bytes:
+        raise ValueError("gateway limit exceeded: input text is too large")
+    max_calls = _gateway_limit_int(connection, "max_calls_per_window")
+    if max_calls is not None:
+        window_seconds = _gateway_limit_int(connection, "window_seconds") or 60
+        cutoff = time.time() - window_seconds
+        recent = [
+            e for e in db.list_api_connection_events(limit=max(max_calls + 5, 50), connection_id=connection.get("id"))
+            if e.get("created_at", 0) >= cutoff
+        ]
+        if len(recent) >= max_calls:
+            raise ValueError("gateway limit exceeded: call window exhausted")
+
+
+@app.post("/v1/audio/speech")
+async def openai_audio_speech(request: Request, body: OpenAISpeechBody):
+    """OpenAI-compatible text-to-speech backed by a gateway `tts` route."""
+    token = _openai_bearer_token(request)
+    if not token:
+        return _openai_error_response("Missing bearer token", 401, "authentication_error", "invalid_api_key")
+    connection = gateway.authenticate_token(token, api_style="openai", model_alias=body.model)
+    if connection is None:
+        return _openai_error_response("Invalid API key or model alias", 401, "authentication_error", "invalid_api_key")
+    if connection.get("route_type") != "tts":
+        return _openai_error_response("this route does not serve /v1/audio/speech", 400, "invalid_request_error")
+    if not tts.enabled():
+        return _openai_error_response("voice is not enabled on this server", 503, "api_error", "voice_disabled")
+    started_at = time.perf_counter()
+    text = (body.input or "").strip()
+    save_node = _SPEECH_SAVE_NODE.get((body.response_format or "").strip().lower())
+    try:
+        if not text:
+            raise ValueError("input text is empty")
+        voice = _gateway_tts_voice(connection, body.voice)
+        _enforce_tts_gateway_limits(connection, text)
+        data, ext, seed = await tts.synthesize(text, voice, body.seed, save_node)
+    except (ValueError, tts.TtsError) as exc:
+        is_bad_request = isinstance(exc, ValueError)
+        gateway.record_event(connection, status="error", error=str(exc),
+                             latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)), usage={})
+        return _openai_error_response(str(exc), 400 if is_bad_request else 502,
+                                      "invalid_request_error" if is_bad_request else "api_error")
+    except Exception as exc:
+        gateway.record_event(connection, status="error", error=str(exc),
+                             latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)), usage={})
+        return _openai_error_response(str(exc), 502, "api_error", "upstream_error")
+    # Content-free audit: byte count / format / voice id / seed — never the input text.
+    gateway.record_event(
+        connection, status="ok",
+        latency_ms=max(0, round((time.perf_counter() - started_at) * 1000)),
+        usage={"audio_bytes": len(data), "format": ext, "voice": voice, "seed": seed},
+    )
+    return Response(content=data, media_type=_AUDIO_MIME.get(ext, "application/octet-stream"),
+                    headers={"X-Voice-Id": voice, "X-Voice-Seed": "" if seed is None else str(seed)})
 
 
 @app.get("/api/gateway/connections")

@@ -125,17 +125,28 @@ isolated venv, installs the node, and downloads the models. Otherwise, by hand:
 A bundled, opt-in Docker image for the sidecar is a follow-up; today the app
 talks to a ComfyUI you run.
 
-## Roadmap (Phases 0–2 done)
+## TTS gateway (`/v1/audio/speech`)
+A Connection Control route with `route_type: "tts"` maps a token + alias to voice
+synthesis, served OpenAI-style at `POST /v1/audio/speech` (`main.openai_audio_speech`).
+`route_config` gates voices: a `voices` allow-list, a `default_voice`, and
+`allow_cloned` — `_gateway_tts_voice` refuses a `cloned:` voice unless
+`allow_cloned` is true, and with no allow-list permits only `preset:` voices.
+`response_format` `mp3`/`flac` picks the ComfyUI save node (passed as
+`synthesize(..., save_node=)`). `limits.max_request_bytes` caps the input;
+`max_calls_per_window` rate-limits. The audit event is **content-free** — byte
+count, format, voice id, seed; never the input text. See [API.md](../API.md).
+
+## Roadmap (Phases 0–2 + 4 done; 3 pending)
 | Phase | Adds |
 |---|---|
 | 0 — read-aloud | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
 | 1 — voice bank | `tts_voices` table → addressable ids (`preset:`/`designed:`); **voice design** (seed shipped in Phase 0) |
-| **2 — cloning** *(here)* | reference-audio upload (consent-gated), `voice_clone.json`; cloned voices flagged **sensitive**, reference audio never exported |
-| 3 — model management | curated download/remove catalog for the Qwen3-TTS variants |
-| 4 — TTS gateway | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list, rate limits, content-free audit |
+| 2 — cloning | reference-audio upload (consent-gated), `voice_clone.json`; cloned voices flagged **sensitive**, reference audio never exported |
+| 3 — model management | curated download/remove catalog for the Qwen3-TTS variants *(pending)* |
+| **4 — TTS gateway** *(done)* | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list (`voices`/`default_voice`/`allow_cloned`), rate/size limits, content-free audit |
 
 **Safety stance:** cloned voices are derived from a real person's voice — they
-are first-party only. **Enforced now:** creation requires an explicit `consent`
-flag, the row is flagged `sensitive`, and the reference audio (`asset_path`) is
-never returned by any voice endpoint. When the Phase-4 gateway lands, cloned
-voices stay non-exportable unless an operator explicitly opts a route in.
+are first-party only. **Enforced:** creation requires an explicit `consent` flag,
+the row is flagged `sensitive`, and the reference audio (`asset_path`) is never
+returned by any voice endpoint. The Phase-4 gateway enforces the same: a `cloned:`
+voice is refused on `/v1/audio/speech` unless the route sets `allow_cloned`.

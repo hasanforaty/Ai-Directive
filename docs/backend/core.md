@@ -129,8 +129,12 @@ validates exposed model aliases/API styles/route types, rotates tokens, and
 records redacted gateway audit events. `main.py` exposes the first
 provider-compatible gateway slice: `GET /v1/models` authenticates a gateway
 bearer token and returns only that token's exposed alias, while
-`POST /v1/chat/completions` accepts non-streaming OpenAI-compatible requests for
-`chat`, `council`, `group`, and `workflow` gateway routes, resolves the external
+`POST /v1/audio/speech` serves `route_type:"tts"` routes — synthesizes the
+`input` text with a route-gated voice (`voices` allow-list, `default_voice`,
+`allow_cloned`) and returns raw audio with a content-free audit event (see
+[tts.md](tts.md)). `POST /v1/chat/completions` accepts non-streaming
+OpenAI-compatible requests for `chat`, `council`, `group`, and `workflow`
+gateway routes, resolves the external
 model name as the connection alias, runs the configured internal route, returns
 one OpenAI-style final response, and records latency/usage/error audit events
 without prompt bodies or tokens. It also accepts `stream:true`, returning
