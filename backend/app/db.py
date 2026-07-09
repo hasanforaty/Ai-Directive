@@ -368,6 +368,17 @@ def _apply_schema(cur: sqlite3.Cursor) -> None:
             started_at  REAL NOT NULL,
             finished_at REAL
         );
+        CREATE TABLE IF NOT EXISTS tts_voices (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL,
+            kind        TEXT NOT NULL,    -- 'designed' | 'cloned'
+            instruct    TEXT,             -- designed: the voice description
+            model       TEXT,             -- Qwen3-TTS size hint used
+            seed        INTEGER,          -- optional fixed seed for reproducibility
+            asset_path  TEXT,             -- cloned (Phase 2): saved speaker embedding
+            sensitive   INTEGER NOT NULL DEFAULT 0,  -- cloned voices: never exported
+            created_at  REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS library (
             name        TEXT PRIMARY KEY,
             label       TEXT,
@@ -1880,6 +1891,44 @@ def create_schema(name: str, schema: dict) -> dict:
 def delete_schema(sid: int) -> None:
     with _cursor() as cur:
         cur.execute("DELETE FROM schemas WHERE id = ?", (sid,))
+
+
+# --- voice bank (TTS designed/cloned voices) --------------------------------
+
+def _voice_row(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["sensitive"] = bool(d.get("sensitive"))
+    return d
+
+
+def list_tts_voices() -> list[dict]:
+    with _cursor() as cur:
+        rows = cur.execute("SELECT * FROM tts_voices ORDER BY created_at DESC").fetchall()
+    return [_voice_row(r) for r in rows]
+
+
+def get_tts_voice(vid: int) -> dict | None:
+    with _cursor() as cur:
+        row = cur.execute("SELECT * FROM tts_voices WHERE id = ?", (vid,)).fetchone()
+    return _voice_row(row) if row else None
+
+
+def create_tts_voice(name: str, kind: str, *, instruct: str | None = None,
+                     model: str | None = None, seed: int | None = None,
+                     asset_path: str | None = None, sensitive: bool = False) -> dict:
+    with _cursor() as cur:
+        cur.execute(
+            "INSERT INTO tts_voices(name, kind, instruct, model, seed, asset_path, sensitive, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, kind, instruct, model, seed, asset_path, int(sensitive), time.time()),
+        )
+        vid = cur.lastrowid
+    return get_tts_voice(vid)
+
+
+def delete_tts_voice(vid: int) -> None:
+    with _cursor() as cur:
+        cur.execute("DELETE FROM tts_voices WHERE id = ?", (vid,))
 
 
 # --- RAG documents + chunks -------------------------------------------------

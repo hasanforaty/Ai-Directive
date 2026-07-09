@@ -49,7 +49,8 @@ the reminder is a backstop, the directive above is the rule.
 | [docs/backend/patterns.md](docs/backend/patterns.md) | the `Pattern` interface + single/council/group/agent |
 | [docs/backend/workflow.md](docs/backend/workflow.md) | the workflow engine + scheduler |
 | [docs/backend/agent.md](docs/backend/agent.md) | the agent loop, tool registry, Docker sandbox, workspace |
-| [docs/backend/providers.md](docs/backend/providers.md) | Ollama API + library scraping |
+| [docs/backend/providers.md](docs/backend/providers.md) | Ollama API + library scraping + ComfyUI voice runtime |
+| [docs/backend/tts.md](docs/backend/tts.md) | voice (text-to-speech): the `/api/tts` seam, ComfyUI sidecar, workflow templates |
 | [docs/backend/evals.md](docs/backend/evals.md) | the eval harness (`backend/evals/`) — prove-the-moat |
 | [docs/frontend.md](docs/frontend.md) | the React app, API client, components |
 | [docs/cli.md](docs/cli.md) | the `aidir` CLI |

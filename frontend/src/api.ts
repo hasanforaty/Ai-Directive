@@ -1,4 +1,4 @@
-import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep, WorkflowTemplate } from './types'
+import type { AgentImportInstallResult, AgentImportKind, AgentImportPreview, AgentRoleCatalogEntry, AgentRolesResponse, AgentSession, AgentSkillCatalogEntry, AgentSkillsResponse, ChatAttachment, CloudModel, CoStormScaffoldResult, Conversation, ConversationSearchHit, DevStatus, Diagnostics, EmbedChat, EmbedTranscript, FsListing, FsRoot, GatewayConnection, GatewayEvent, GatewayTestResult, HfFile, HfRepo, Library, LibraryModel, LoadedModel, McpCatalogEntry, McpServer, MemoryLinks, MemoryNote, MemoryProposal, MemoryUsageEvent, Model, NodeServingInfo, ProviderSmokeResult, PullEvent, RagDocument, RagHit, RagIngestResult, RagTag, RemoteNode, RemoteNodeEvent, SavedSchema, SearchResult, Settings, StreamEvent, ToolSpec, TtsJob, TtsStatus, TtsVoice, Workflow, WorkflowRun, WorkflowSafety, WorkflowStep, WorkflowTemplate } from './types'
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -452,6 +452,41 @@ export const api = {
   },
   async deleteAgent(id: number): Promise<void> {
     await fetch(`/api/agent/${id}`, { method: 'DELETE' })
+  },
+
+  // --- voice (text-to-speech) ---
+  async ttsStatus(): Promise<TtsStatus> {
+    return json<TtsStatus>(await fetch('/api/tts/status'))
+  },
+  async ttsVoices(): Promise<TtsVoice[]> {
+    return (await json<{ voices: TtsVoice[] }>(await fetch('/api/tts/voices'))).voices
+  },
+  async ttsStart(text: string, voice?: string, seed?: number): Promise<TtsJob> {
+    return json<TtsJob>(await fetch('/api/tts', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, voice, seed }),
+    }))
+  },
+  async ttsJob(id: string): Promise<TtsJob> {
+    return json<TtsJob>(await fetch(`/api/tts/jobs/${id}`))
+  },
+  async ttsCreateVoice(name: string, instruct: string, seed?: number): Promise<TtsVoice> {
+    return json<TtsVoice>(await fetch('/api/tts/voices', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, instruct, seed }),
+    }))
+  },
+  async ttsCloneVoice(file: File, name: string, refText: string, consent: boolean, seed?: number): Promise<TtsVoice> {
+    const form = new FormData()
+    form.append('audio', file)
+    form.append('name', name)
+    form.append('ref_text', refText)
+    form.append('consent', String(consent))
+    if (seed !== undefined) form.append('seed', String(seed))
+    return json<TtsVoice>(await fetch('/api/tts/voices/clone', { method: 'POST', body: form }))
+  },
+  async ttsDeleteVoice(voiceId: string): Promise<void> {
+    await fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' })
   },
 
   // --- reusable schemas ---

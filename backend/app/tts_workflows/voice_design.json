@@ -1,0 +1,22 @@
+{
+  "_comment": "ComfyUI api-format graph for Qwen3-TTS voice DESIGN — synthesize `text` in a voice described by `instruct`. class_type is the registered FB_Qwen3TTS* key (verified via /object_info). Sentinels (__TEXT__/__INSTRUCT__/__SAVE_NODE__) are replaced by app/tts.py. VoiceDesign only has 1.7B weights, so model_choice is fixed to 1.7B. All required inputs must be present.",
+  "voice_design": {
+    "class_type": "FB_Qwen3TTSVoiceDesign",
+    "inputs": {
+      "text": "__TEXT__",
+      "instruct": "__INSTRUCT__",
+      "model_choice": "1.7B",
+      "device": "auto",
+      "precision": "bf16",
+      "language": "Auto",
+      "unload_model_after_generate": true
+    }
+  },
+  "save_audio": {
+    "class_type": "__SAVE_NODE__",
+    "inputs": {
+      "audio": ["voice_design", 0],
+      "filename_prefix": "aidir_tts"
+    }
+  }
+}

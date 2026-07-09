@@ -1,0 +1,22 @@
+{
+  "_comment": "ComfyUI api-format graph for Qwen3-TTS preset (custom-voice) read-aloud. class_type is the ComfyUI-Qwen-TTS registered key (FB_Qwen3TTS* — verified via /object_info, NOT the Python class name). Sentinels (__TEXT__/__SPEAKER__/__MODEL__/__SAVE_NODE__) are replaced by app/tts.py before queueing. device=auto lets the node pick cuda/mps/cpu. All required inputs must be present or ComfyUI rejects the prompt.",
+  "custom_voice": {
+    "class_type": "FB_Qwen3TTSCustomVoice",
+    "inputs": {
+      "text": "__TEXT__",
+      "speaker": "__SPEAKER__",
+      "model_choice": "__MODEL__",
+      "device": "auto",
+      "precision": "bf16",
+      "language": "Auto",
+      "unload_model_after_generate": true
+    }
+  },
+  "save_audio": {
+    "class_type": "__SAVE_NODE__",
+    "inputs": {
+      "audio": ["custom_voice", 0],
+      "filename_prefix": "aidir_tts"
+    }
+  }
+}

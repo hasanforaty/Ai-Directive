@@ -1,8 +1,8 @@
-import { Activity, BookOpen, Bot, Boxes, Brain, Columns2, MessageSquare, Search, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
+import { Activity, AudioLines, BookOpen, Bot, Boxes, Brain, Columns2, MessageSquare, Search, Scale, Settings, Sparkles, Users, Workflow } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type View = 'chat' | 'council' | 'group' | 'compare' | 'research' | 'agent' | 'workflows' | 'knowledge' | 'memory' | 'models' | 'dev' | 'settings'
+export type View = 'chat' | 'council' | 'group' | 'compare' | 'research' | 'agent' | 'workflows' | 'knowledge' | 'memory' | 'models' | 'voices' | 'dev' | 'settings'
 
 const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'chat', label: 'Chat', hint: 'Talk to one model', icon: MessageSquare },
@@ -15,6 +15,7 @@ const PAGES: { id: View; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'knowledge', label: 'Knowledge', hint: 'Documents + retrieval', icon: BookOpen },
   { id: 'memory', label: 'Memory', hint: 'Long-lived notes', icon: Brain },
   { id: 'models', label: 'Models', hint: 'Install & manage models', icon: Boxes },
+  { id: 'voices', label: 'Voices', hint: 'Text-to-speech voices', icon: AudioLines },
   { id: 'dev', label: 'Dev', hint: 'Status + smoke tests', icon: Activity },
 ]
 

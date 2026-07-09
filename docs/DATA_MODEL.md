@@ -2,7 +2,7 @@
 covers: backend/app/db.py
 directive: If you add/alter a table or a db.py helper, update this file in the
            same change — keep the table list, columns, and notes accurate.
-last-verified: 2026-07-02
+last-verified: 2026-07-09
 -->
 
 # Data model
@@ -183,6 +183,20 @@ timestamps. **Design note:** steps are one JSON column (mirroring
 `workflow_runs.log`), not a separate `agent_steps` table — simpler and the UI
 treats it the same way. If multi-agent needs parent/child links, add a
 `parent_id` column here.
+
+### tts_voices
+The voice bank for the TTS modality (Phases 1–2). One row per **saved** voice:
+`name`, `kind` (`designed` | `cloned`), `instruct` (designed: the voice
+description; cloned: the reference transcript), `model` (Qwen3-TTS size hint),
+`seed` (optional, for reproducible renders), `asset_path` (cloned only: the
+stored reference-audio clip under `VOICE_ASSETS_DIR` — never exported),
+`sensitive` (1 for cloned voices — never exported over the API), `created_at`.
+Presets are **not** stored here — they come live from the ComfyUI node. Voices
+are addressed by id elsewhere as `designed:<id>` / `cloned:<id>` (`preset:<name>`
+for node presets). Helpers: `list_tts_voices`, `get_tts_voice`,
+`create_tts_voice`, `delete_tts_voice`. Additive table — created idempotently by
+`init_db()` with no `SCHEMA_VERSION` bump; the produced audio is never persisted
+(see [backend/tts.md](backend/tts.md)).
 
 ### library
 The persistent, user-editable model list for the "Add AI" page. Seeded once from
