@@ -767,9 +767,12 @@ export interface AgentStep {
 
 // --- voice (text-to-speech) ---
 export interface TtsVoice {
-  id: string
+  id: string          // 'preset:<speaker>' | 'designed:<id>' | 'cloned:<id>'
   label: string
-  kind: string        // 'preset' now; 'designed' | 'cloned' arrive in later phases
+  kind: string        // 'preset' | 'designed' | 'cloned'
+  instruct?: string | null   // designed: the voice description
+  seed?: number | null       // optional fixed seed
+  sensitive?: boolean        // cloned voices — never exported over the API
 }
 
 export interface TtsStatus {

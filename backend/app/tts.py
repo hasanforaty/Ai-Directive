@@ -13,8 +13,14 @@ change without touching the HTTP API or the UI:
 Synthesis takes seconds (and, on the very first call, a model download), so a
 request starts a background job and the UI polls. Audio is ephemeral: the job
 registry is bounded and in-memory, produced files live under a scratch dir, and
-nothing here is persisted. (Saved *voices* — design/cloning — arrive in a later
-phase with their own table.)
+the audio itself is never persisted. Saved *voices* (designed now, cloned later)
+persist in the ``tts_voices`` table — only the reusable voice definition, never
+the produced audio.
+
+A ``voice`` is addressed by id: ``preset:<speaker>`` (a node speaker, or a bare
+name for back-compat), ``designed:<db id>`` (a saved described voice), or
+``cloned:<db id>`` (Phase 2). Cloned voices are first-party only and their
+embedding is never exported over the API.
 
 Covered by docs/backend/tts.md — update it in the same change as any edit here.
 """
@@ -24,7 +30,7 @@ import json
 import uuid
 from pathlib import Path
 
-from . import config
+from . import config, db
 from .providers import comfyui
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "tts_workflows"
@@ -79,6 +85,29 @@ def _custom_voice_graph(text: str, voice: str) -> dict:
     })
 
 
+def _voice_design_graph(text: str, instruct: str) -> dict:
+    return _graph("voice_design", {"__TEXT__": text, "__INSTRUCT__": instruct})
+
+
+def _resolve_voice(voice: str) -> dict:
+    """Parse a voice id into a synthesis spec.
+
+    ``preset:<speaker>`` (or a bare speaker name), ``designed:<db id>`` (a saved
+    described voice → its instruct + optional seed), or ``cloned:<db id>``
+    (Phase 2 — not synthesizable yet).
+    """
+    voice = (voice or "").strip()
+    kind, sep, rest = voice.partition(":")
+    if sep and kind == "designed":
+        row = db.get_tts_voice(int(rest)) if rest.isdigit() else None
+        if not row or row["kind"] != "designed":
+            raise TtsError(f"designed voice '{voice}' not found")
+        return {"kind": "designed", "instruct": row.get("instruct") or "", "seed": row.get("seed")}
+    if sep and kind == "cloned":
+        raise TtsError("cloned voices aren't synthesizable yet (Phase 2)")
+    return {"kind": "preset", "speaker": rest if (sep and kind == "preset") else voice}
+
+
 # --- backends ---------------------------------------------------------------
 
 async def synthesize(text: str, voice: str, seed: int | None = None) -> tuple[bytes, str, int | None]:
@@ -94,14 +123,19 @@ async def synthesize(text: str, voice: str, seed: int | None = None) -> tuple[by
 
 
 async def _comfyui_synthesize(text: str, voice: str, seed: int | None) -> tuple[bytes, str, int | None]:
-    graph = _custom_voice_graph(text, voice)
+    spec = _resolve_voice(voice)
+    if spec["kind"] == "designed":
+        graph, node_key, node_class = _voice_design_graph(text, spec["instruct"]), "voice_design", "VoiceDesignNode"
+        # A saved designed voice can carry its own seed; an explicit request wins.
+        seed = seed if seed is not None else spec.get("seed")
+    else:
+        graph, node_key, node_class = _custom_voice_graph(text, spec["speaker"]), "custom_voice", "CustomVoiceNode"
     effective_seed: int | None = None
     # Seed handling is feature-detected: only send it if this node build accepts
-    # one, so we never break setups whose CustomVoiceNode has no seed input.
+    # one, so we never break setups whose node has no seed input.
     if seed is not None:
-        info = await comfyui.object_info("CustomVoiceNode")
-        if "seed" in comfyui.input_fields(info, "CustomVoiceNode"):
-            graph["custom_voice"]["inputs"]["seed"] = seed
+        if "seed" in comfyui.input_fields(await comfyui.object_info(node_class), node_class):
+            graph[node_key]["inputs"]["seed"] = seed
             effective_seed = seed
     prompt_id = await comfyui.queue_prompt(graph, uuid.uuid4().hex)
     refs = await _await_audio(prompt_id)
@@ -245,7 +279,41 @@ async def available_voices() -> list[dict]:
 
 
 def default_voice() -> str:
-    return config.VOICE_PRESETS[0] if config.VOICE_PRESETS else ""
+    return f"preset:{config.VOICE_PRESETS[0]}" if config.VOICE_PRESETS else ""
+
+
+def _public_voice(row: dict) -> dict:
+    """A saved (designed/cloned) voice as a picker entry with a prefixed id."""
+    return {"id": f"{row['kind']}:{row['id']}", "label": row["name"], "kind": row["kind"],
+            "instruct": row.get("instruct"), "seed": row.get("seed"),
+            "sensitive": bool(row.get("sensitive"))}
+
+
+async def list_voices() -> list[dict]:
+    """Every selectable voice: node presets (``preset:<speaker>``) first, then
+    saved designed/cloned voices from the bank."""
+    voices = [{"id": f"preset:{v['id']}", "label": v["label"], "kind": "preset"}
+              for v in await available_voices()]
+    voices.extend(_public_voice(r) for r in db.list_tts_voices())
+    return voices
+
+
+def create_designed_voice(name: str, instruct: str, seed: int | None = None) -> dict:
+    """Persist a described ("designed") voice so it can be reused by id."""
+    if not enabled():
+        raise TtsError("voice is disabled (set AIDIR_VOICE_ENABLED=1)")
+    name, instruct = (name or "").strip(), (instruct or "").strip()
+    if not name or not instruct:
+        raise TtsError("a designed voice needs both a name and a description")
+    row = db.create_tts_voice(name, "designed", instruct=instruct, model=config.VOICE_MODEL, seed=seed)
+    return _public_voice(row)
+
+
+def delete_voice(voice_id: str) -> None:
+    """Delete a saved voice by its prefixed id. Presets aren't deletable."""
+    kind, sep, rest = (voice_id or "").partition(":")
+    if sep and kind in {"designed", "cloned"} and rest.isdigit():
+        db.delete_tts_voice(int(rest))
 
 
 async def status() -> dict:
@@ -255,6 +323,11 @@ async def status() -> dict:
                 "base": comfyui.comfyui_base(), "node_installed": False, "voices": []}
     reachable = await comfyui.is_reachable()
     node_installed = await comfyui.has_node("CustomVoiceNode") if reachable else False
-    voices = await available_voices()
+    # Skip the node call when unreachable (its object_info would just time out);
+    # presets fall back to config, and saved voices always come from the bank.
+    presets = await available_voices() if reachable else [
+        {"id": n, "label": n, "kind": "preset"} for n in config.VOICE_PRESETS]
+    voices = [{"id": f"preset:{p['id']}", "label": p["label"], "kind": "preset"} for p in presets]
+    voices.extend(_public_voice(r) for r in db.list_tts_voices())
     return {"enabled": True, "reachable": reachable, "backend": config.VOICE_BACKEND,
             "base": comfyui.comfyui_base(), "node_installed": node_installed, "voices": voices}

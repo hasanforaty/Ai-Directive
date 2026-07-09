@@ -470,6 +470,15 @@ export const api = {
   async ttsJob(id: string): Promise<TtsJob> {
     return json<TtsJob>(await fetch(`/api/tts/jobs/${id}`))
   },
+  async ttsCreateVoice(name: string, instruct: string, seed?: number): Promise<TtsVoice> {
+    return json<TtsVoice>(await fetch('/api/tts/voices', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, instruct, seed }),
+    }))
+  },
+  async ttsDeleteVoice(voiceId: string): Promise<void> {
+    await fetch(`/api/tts/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' })
+  },
 
   // --- reusable schemas ---
   async schemas(): Promise<SavedSchema[]> {

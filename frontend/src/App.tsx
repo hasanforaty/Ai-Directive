@@ -28,6 +28,7 @@ const ComparePage = lazy(() => import('./components/ComparePage').then((m) => ({
 const ResearchPage = lazy(() => import('./components/ResearchPage').then((m) => ({ default: m.ResearchPage })))
 const DevPage = lazy(() => import('./components/DevPage').then((m) => ({ default: m.DevPage })))
 const MemoryPage = lazy(() => import('./components/MemoryPage').then((m) => ({ default: m.MemoryPage })))
+const VoicesPage = lazy(() => import('./components/VoicesPage').then((m) => ({ default: m.VoicesPage })))
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -1181,6 +1182,8 @@ export default function App() {
         <RagPage onChanged={() => { void refreshRagTags() }} />
       ) : view === 'memory' ? (
         <MemoryPage />
+      ) : view === 'voices' ? (
+        <VoicesPage />
       ) : view === 'dev' ? (
         <DevPage />
       ) : view === 'settings' ? (

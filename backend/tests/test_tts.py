@@ -5,20 +5,23 @@ import asyncio
 
 import pytest
 
-from app import tts
+from app import db, tts
 from app.providers import comfyui
 
 
 @pytest.fixture
 def voice_on(monkeypatch, tmp_path):
-    """Enable voice and isolate produced-audio to a temp dir."""
+    """Enable voice, isolate produced-audio, and give the voice bank a fresh DB."""
     monkeypatch.setattr(tts.config, "VOICE_ENABLED", True)
     monkeypatch.setattr(tts.config, "VOICE_BACKEND", "comfyui")
-    monkeypatch.setattr(tts.config, "VOICE_OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(tts.config, "VOICE_OUTPUT_DIR", tmp_path / "audio")
     monkeypatch.setattr(tts.config, "VOICE_PRESETS", ["Cherry", "Ethan"])
-    # comfyui_base() reads a UI setting from SQLite; tests don't init the DB, so
-    # pin it (mirrors how the ollama tests monkeypatch ollama_host()).
+    # comfyui_base() reads a UI setting from SQLite; pin it so status() never
+    # depends on DB state (mirrors how the ollama tests monkeypatch ollama_host()).
     monkeypatch.setattr(comfyui, "comfyui_base", lambda: "http://localhost:8188")
+    # The voice bank (designed/cloned) persists in tts_voices — point DB at a temp file.
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "voice.db")
+    db.init_db()
     tts._JOBS.clear()
     yield
     tts._JOBS.clear()
@@ -71,7 +74,7 @@ async def test_status_prefers_live_node_voices(monkeypatch, voice_on):
     monkeypatch.setattr(comfyui, "object_info", lambda *_a, **_k: _async(_object_info_with_speakers("Nova", "Sol")))
     st = await tts.status()
     assert st["enabled"] and st["reachable"] and st["node_installed"]
-    assert [v["id"] for v in st["voices"]] == ["Nova", "Sol"]
+    assert [v["id"] for v in st["voices"]] == ["preset:Nova", "preset:Sol"]
 
 
 async def test_available_voices_falls_back_to_presets(monkeypatch, voice_on):
@@ -159,6 +162,54 @@ def test_start_job_requires_enabled(monkeypatch):
     monkeypatch.setattr(tts.config, "VOICE_ENABLED", False)
     with pytest.raises(tts.TtsError):
         tts.start_job("hi", "Ethan")
+
+
+# --- voice bank (designed voices, Phase 1) ----------------------------------
+
+async def test_designed_voice_create_list_delete(monkeypatch, voice_on):
+    monkeypatch.setattr(comfyui, "object_info", lambda *_a, **_k: _async(_object_info_with_speakers("Cherry")))
+    v = tts.create_designed_voice("Narrator", "a calm deep documentary narrator", 7)
+    assert v == {**v, "id": "designed:1", "kind": "designed", "seed": 7}
+    ids = [x["id"] for x in await tts.list_voices()]
+    assert "preset:Cherry" in ids and "designed:1" in ids
+    tts.delete_voice("designed:1")
+    assert "designed:1" not in [x["id"] for x in await tts.list_voices()]
+
+
+def test_create_designed_voice_needs_name_and_description(voice_on):
+    with pytest.raises(tts.TtsError):
+        tts.create_designed_voice("", "desc")
+    with pytest.raises(tts.TtsError):
+        tts.create_designed_voice("name", "   ")
+
+
+async def test_synthesize_designed_voice_uses_design_template(monkeypatch, voice_on):
+    tts.create_designed_voice("Narrator", "warm storyteller", None)
+    captured = {}
+
+    def _queue(graph, _cid):
+        captured["graph"] = graph
+        return _async("pid-d")
+
+    monkeypatch.setattr(comfyui, "queue_prompt", _queue)
+    monkeypatch.setattr(comfyui, "get_history", lambda _pid: _async(
+        {"pid-d": {"outputs": {"save_audio": {"audio": [{"filename": "x.wav"}]}},
+                   "status": {"completed": True}}}))
+    monkeypatch.setattr(comfyui, "fetch_output", lambda _ref: _async(b"D"))
+
+    job = await _wait_for(tts.start_job("hello", "designed:1")["id"])
+    assert job["status"] == "done"
+    node = captured["graph"]["voice_design"]["inputs"]
+    assert node["instruct"] == "warm storyteller" and node["text"] == "hello"
+
+
+def test_resolve_voice_variants(voice_on):
+    assert tts._resolve_voice("Ethan") == {"kind": "preset", "speaker": "Ethan"}
+    assert tts._resolve_voice("preset:Cherry") == {"kind": "preset", "speaker": "Cherry"}
+    with pytest.raises(tts.TtsError):
+        tts._resolve_voice("designed:999")     # unknown id
+    with pytest.raises(tts.TtsError):
+        tts._resolve_voice("cloned:1")         # Phase 2, not yet synthesizable
 
 
 def _async(value):

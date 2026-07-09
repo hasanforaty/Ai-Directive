@@ -284,8 +284,10 @@ agent with the `data_analyst` role (pandas analysis + charts). `team` or
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/tts/status` | is voice usable: `{enabled, reachable, backend, base, node_installed, voices:[{id,label,kind}]}` (voices read live from ComfyUI's `/object_info`, else config presets) |
-| GET | `/api/tts/voices` | preset speakers `{voices:[{id,label,kind}]}` (`[]` when voice is disabled) |
-| POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` → the pending job record. 404 when voice is disabled |
+| GET | `/api/tts/voices` | selectable voices `{voices:[{id,label,kind,...}]}` — node presets (`preset:<speaker>`) + saved designed/cloned voices; `[]` when voice is disabled |
+| POST | `/api/tts/voices` | save a designed voice `{name, instruct, seed?}` → the voice `{id:"designed:<n>",label,kind,instruct,seed,sensitive}`. 404 when disabled, 400 on missing name/description |
+| DELETE | `/api/tts/voices/{voice_id}` | delete a saved `designed:`/`cloned:` voice (presets are not deletable) → `{ok}` |
+| POST | `/api/tts` | start a background synthesis; body `{text, voice?, seed?}` where `voice` is a voice id (`preset:<speaker>` \| `designed:<id>`, defaults to first preset) → the pending job record. 404 when voice is disabled |
 | GET | `/api/tts/jobs/{jid}` | poll one job: `{id, status:pending\|running\|done\|error, voice, seed, error, audio_url}` |
 | GET | `/api/tts/audio/{jid}` | stream a finished job's audio file (MIME follows the produced extension) |
 

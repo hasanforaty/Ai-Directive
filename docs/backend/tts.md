@@ -4,7 +4,7 @@ directive: If you change the TTS seam, a backend, the job lifecycle, the voice
            model, or a workflow template, update THIS doc in the same change and
            bump last-verified. The ComfyUI HTTP client lives in providers.md;
            the endpoints live in API.md.
-last-verified: 2026-07-08
+last-verified: 2026-07-09
 -->
 
 # Voice (text-to-speech)
@@ -39,27 +39,41 @@ download), so a request does not block:
 3. `GET /api/tts/audio/{id}` streams the file; MIME follows the extension.
 
 Audio is **ephemeral**: the job registry is bounded in-memory (`_JOB_LIMIT`,
-oldest finished pruned, files unlinked) and nothing is persisted. Saved *voices*
-(design/cloning) are a later phase with their own table.
+oldest finished pruned, files unlinked) and the audio is never persisted. Saved
+*voices* (designed now, cloned in Phase 2) persist in the `tts_voices` table —
+only the reusable voice definition, never the produced audio.
 
 ## ComfyUI workflow templates
 `tts_workflows/*.json` are ComfyUI **api-format** graphs with sentinel strings
 (`__TEXT__`, `__SPEAKER__`, `__MODEL__`). `_graph()` loads a template,
 substitutes by **value** (not string interpolation, so quotes/newlines in the
 text can't corrupt the JSON), and drops `_`-prefixed comment keys before
-queueing. Phase 0 ships `custom_voice.json` (preset "read-aloud"). If an
-installed node exposes different input names, adjust the template to match
-`/object_info`; the code substitutes by value, not position.
+queueing. Templates: `custom_voice.json` (preset "read-aloud", `CustomVoiceNode`)
+and `voice_design.json` (described voice, `VoiceDesignNode`, 1.7B). `_resolve_voice`
+picks the template + node from the voice id. If an installed node exposes
+different input names, adjust the template to match `/object_info`; the code
+substitutes by value, not position.
 
-## Voices and seed
-- **Voices** (`available_voices`) are read **live** from the node's `speaker`
-  combo via ComfyUI `/object_info`, falling back to `config.VOICE_PRESETS` only
-  when the sidecar is unreachable — so we never hard-code speaker names that
-  might not match the installed model.
-- **`seed`** is feature-detected: applied only when the node exposes a `seed`
-  input, and the *effective* seed is echoed in the job for reproducibility
-  (best-effort — neural TTS on GPU is not guaranteed bit-exact). `voice` is a
-  stable id; together `voice`+`seed` are the reproducible handle.
+## Voice ids and the voice bank
+A `voice` is addressed by a prefixed **id**, resolved by `_resolve_voice`:
+- `preset:<speaker>` — a node speaker (a bare name is also accepted for
+  back-compat). Preset speakers (`available_voices`) are read **live** from the
+  node's `speaker` combo via `/object_info`, falling back to
+  `config.VOICE_PRESETS` only when the sidecar is unreachable — so we never
+  hard-code speaker names that might not match the installed model.
+- `designed:<id>` — a saved described voice from the `tts_voices` bank; synthesis
+  uses `voice_design.json` with the stored `instruct` (+ optional saved seed).
+- `cloned:<id>` — Phase 2; raises "not synthesizable yet" today.
+
+`list_voices` returns presets then saved voices; `create_designed_voice` /
+`delete_voice` manage the bank (presets aren't deletable). Cloned voices are
+flagged `sensitive` and never exported over the API.
+
+**`seed`** is feature-detected: applied only when the node exposes a `seed`
+input, and the *effective* seed is echoed in the job for reproducibility
+(best-effort — neural TTS on GPU is not guaranteed bit-exact). A designed voice
+can carry its own saved seed; an explicit request seed overrides it. Together
+`voice`+`seed` are the reproducible handle.
 
 ## Running the sidecar (setup)
 Voice needs a ComfyUI process with the Qwen-TTS node. This is a heavy, GPU,
@@ -78,11 +92,11 @@ backend's `uv` env. Point the app at it with `AIDIR_COMFYUI_BASE`
 A bundled, opt-in Docker image for the sidecar is a follow-up; today the app
 talks to a ComfyUI you run.
 
-## Roadmap (this is Phase 0)
+## Roadmap (Phases 0–1 done)
 | Phase | Adds |
 |---|---|
-| **0 — read-aloud** *(here)* | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
-| 1 — voice bank + seed | `tts_voices` table → addressable `voice_id`s; **voice design** |
+| 0 — read-aloud | preset voices, ComfyUI backend, swappable seam, forward-compatible `voice`+`seed` contract |
+| **1 — voice bank** *(here)* | `tts_voices` table → addressable ids (`preset:`/`designed:`); **voice design** (seed shipped in Phase 0) |
 | 2 — cloning | reference-audio upload, consent-gated; cloned voices flagged **sensitive**, never exported |
 | 3 — model management | curated download/remove catalog for the Qwen3-TTS variants |
 | 4 — TTS gateway | `tts` gateway route + OpenAI-style `/v1/audio/speech`; per-route voice allow-list, rate limits, content-free audit |

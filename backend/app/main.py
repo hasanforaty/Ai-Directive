@@ -592,8 +592,14 @@ class AgentRunBody(BaseModel):
 
 class TtsRequestBody(BaseModel):
     text: str
-    voice: str | None = None                 # preset speaker; defaults to config.VOICE_PRESETS[0]
+    voice: str | None = None                 # voice id: preset:<speaker> | designed:<id>; defaults to first preset
     seed: int | None = None                  # optional; applied + echoed when the node supports it
+
+
+class DesignedVoiceBody(BaseModel):
+    name: str
+    instruct: str                            # the voice description (VoiceDesignNode)
+    seed: int | None = None                  # optional fixed seed for reproducible renders
 
 
 class MemoryNoteBody(BaseModel):
@@ -3586,9 +3592,28 @@ async def tts_status() -> dict:
 
 @app.get("/api/tts/voices")
 async def tts_voices() -> dict:
+    """Selectable voices: node presets + saved designed/cloned voices."""
     if not tts.enabled():
         return {"voices": []}
-    return {"voices": await tts.available_voices()}
+    return {"voices": await tts.list_voices()}
+
+
+@app.post("/api/tts/voices")
+async def tts_create_voice(body: DesignedVoiceBody) -> dict:
+    """Save a described ("designed") voice, reusable by its returned id."""
+    if not tts.enabled():
+        raise HTTPException(404, "voice is not enabled")
+    try:
+        return tts.create_designed_voice(body.name, body.instruct, body.seed)
+    except tts.TtsError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/tts/voices/{voice_id}")
+def tts_delete_voice(voice_id: str) -> dict:
+    """Delete a saved designed/cloned voice (presets are not deletable)."""
+    tts.delete_voice(voice_id)
+    return {"ok": True}
 
 
 @app.post("/api/tts")
