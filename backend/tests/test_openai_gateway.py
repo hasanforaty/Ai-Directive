@@ -880,3 +880,50 @@ def test_openai_gateway_image_only_message(tmp_path, monkeypatch):
     assert resp.status_code == 200
     content = captured["messages"][-1]["content"]
     assert isinstance(content, list) and any(p.get("type") == "image_url" for p in content)
+
+
+def _file_body(doc="Secret code is 4242.", filename="notes.txt", media="text/plain",
+               user_text="Summarize the document."):
+    import base64
+    b64 = base64.b64encode(doc.encode()).decode()
+    parts = [{"type": "text", "text": user_text}] if user_text else []
+    parts.append({"type": "file", "file": {"filename": filename, "file_data": f"data:{media};base64,{b64}"}})
+    return {"model": "aidir-chat", "messages": [{"role": "user", "content": parts}]}
+
+
+def test_openai_gateway_extracts_file_text_when_allowed(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_files": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _file_body())
+    assert resp.status_code == 200
+    content = captured["messages"][-1]["content"]
+    assert isinstance(content, str)
+    assert "Secret code is 4242." in content            # extracted doc text injected
+    assert "Summarize the document." in content         # original user text kept
+    assert "base64" not in str(db.list_api_connection_events())   # audit stays content-free
+
+
+def test_openai_gateway_drops_file_when_not_opted_in(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen"})   # no allow_files
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _file_body())
+    assert resp.status_code == 200
+    assert captured["messages"][-1]["content"] == "Summarize the document."   # doc dropped
+
+
+def test_openai_gateway_file_only_message(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_files": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _file_body(user_text=None))
+    assert resp.status_code == 200
+    assert "Secret code is 4242." in captured["messages"][-1]["content"]
+
+
+def test_openai_gateway_pdf_file_uses_extractor(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_files": True})
+    monkeypatch.setattr(main, "_extract_rich_attachment", lambda p: "EXTRACTED PDF BODY")
+    body = _file_body(doc="%PDF-1.4 not-a-real-pdf", filename="report.pdf", media="application/pdf")
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], body)
+    assert resp.status_code == 200
+    assert "EXTRACTED PDF BODY" in captured["messages"][-1]["content"]

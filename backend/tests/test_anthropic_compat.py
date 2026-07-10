@@ -201,6 +201,53 @@ def test_anthropic_gateway_forwards_base64_image_when_allowed(tmp_path, monkeypa
     assert any(p.get("type") == "image_url" and p["image_url"]["url"] == f"data:image/png;base64,{b64}" for p in content)
 
 
+def _document_capture(monkeypatch, route_config):
+    created = gateway.create_connection(
+        name="Anthropic route", api_style="anthropic", model_alias="aidir-anthropic",
+        route_type="chat", route_config=route_config,
+    )
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _DoneEv()
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+    import base64
+    b64 = base64.b64encode(b"The launch code is ZULU-9.").decode()
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers={"Authorization": f"Bearer {created['token']}"},
+            json={"model": "aidir-anthropic", "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "What is the code?"},
+                {"type": "document", "source": {"type": "base64", "media_type": "text/plain", "data": b64}},
+            ]}]},
+        )
+    return resp, captured
+
+
+def test_anthropic_gateway_extracts_document_when_allowed(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    resp, captured = _document_capture(monkeypatch, {"model_id": "ollama/qwen", "allow_files": True})
+    assert resp.status_code == 200
+    content = captured["messages"][-1]["content"]
+    assert isinstance(content, str)
+    assert "The launch code is ZULU-9." in content   # extracted doc text injected
+    assert "What is the code?" in content             # original user text kept
+
+
+def test_anthropic_gateway_drops_document_when_not_opted_in(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    resp, captured = _document_capture(monkeypatch, {"model_id": "ollama/qwen"})   # no allow_files
+    assert resp.status_code == 200
+    assert captured["messages"][-1]["content"] == "What is the code?"   # document dropped
+
+
 def test_anthropic_messages_gateway_streams_sse(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
