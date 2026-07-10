@@ -1321,7 +1321,9 @@ def _openai_messages(body: OpenAIChatCompletionBody) -> list[dict]:
         text = _openai_text(message.content)
         # An image-only user turn has no text; keep it (with a minimal placeholder
         # so grounding has a question) — the images are attached later, if allowed.
-        if not text and message.role == "user" and _content_has_images(message.content):
+        if not text and message.role == "user" and (
+            _content_has_images(message.content) or _content_has_files(message.content)
+        ):
             text = " "
         if text:
             out.append({"role": message.role, "content": text})
@@ -1412,6 +1414,128 @@ def _attach_images_to_last_user(messages: list[dict], images: list[dict]) -> lis
     return out
 
 
+# --- gateway documents (file input) ----------------------------------------
+# The gateway extracts TEXT from base64 document parts and injects it into the
+# final user turn, so files work for ANY model (not just PDF-native ones) when a
+# route opts in (route_config.allow_files). base64 only (no remote fetch → no
+# SSRF surface); chat route only; extracted text is capped so a large document
+# can't blow the model's context.
+_GATEWAY_MAX_FILES = 5
+_GATEWAY_MAX_FILE_BYTES = 15_000_000
+_GATEWAY_MAX_FILE_CHARS = 20_000
+_FILE_MEDIA_EXT = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+}
+
+
+def _content_has_files(content) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") in {"file", "document"} for b in content
+    )
+
+
+def _normalize_file_block(block: dict) -> dict | None:
+    """One content block → {filename, media_type, data(base64)} for a base64 file,
+    else None. Accepts OpenAI `file` (`file.file_data` data URL) and Anthropic
+    `document` (`source.type == "base64"`). Remote/URL/id sources are dropped."""
+    kind = block.get("type")
+    if kind == "file":
+        f = block.get("file") or {}
+        raw = f.get("file_data")
+        if isinstance(raw, str) and raw.startswith("data:"):
+            header, _, b64 = raw.partition(",")
+            media = header[len("data:"):].split(";")[0]
+            return {"filename": f.get("filename") or "", "media_type": media, "data": b64}
+    elif kind == "document":
+        src = block.get("source") or {}
+        if src.get("type") == "base64" and src.get("data"):
+            return {"filename": block.get("title") or "", "media_type": src.get("media_type") or "", "data": src["data"]}
+    return None
+
+
+def _collect_file_blocks(content) -> list[dict]:
+    if not isinstance(content, list):
+        return []
+    out: list[dict] = []
+    for block in content:
+        if isinstance(block, dict):
+            norm = _normalize_file_block(block)
+            if norm:
+                out.append(norm)
+                if len(out) >= _GATEWAY_MAX_FILES:
+                    break
+    return out
+
+
+def _file_ext(fileblock: dict) -> str:
+    media = (fileblock.get("media_type") or "").lower()
+    return _FILE_MEDIA_EXT.get(media) or Path(fileblock.get("filename") or "").suffix.lower()
+
+
+def _extract_file_text(fileblock: dict) -> str | None:
+    """Decode a base64 file block → its text: native for text/*, else pypdf /
+    python-docx / openpyxl (via _extract_rich_attachment). None if unusable."""
+    import base64
+    try:
+        data = base64.b64decode(fileblock.get("data") or "", validate=False)
+    except Exception:
+        return None
+    if not data or len(data) > _GATEWAY_MAX_FILE_BYTES:
+        return None
+    media = (fileblock.get("media_type") or "").lower()
+    ext = _file_ext(fileblock)
+    if media.startswith("text/") or ext in {".txt", ".md", ".csv", ".json"}:
+        return data.decode("utf-8", "replace")
+    if ext in EXTRACTABLE_EXTS:
+        tmp = Path(tempfile.mkdtemp()) / f"doc{ext}"
+        try:
+            tmp.write_bytes(data)
+            return _extract_rich_attachment(tmp)
+        finally:
+            shutil.rmtree(tmp.parent, ignore_errors=True)
+    return None
+
+
+async def _gateway_request_files(body: OpenAIChatCompletionBody) -> list[tuple[str, str]]:
+    """(filename, extracted-text) for base64 document parts on the LAST user turn,
+    total text capped at _GATEWAY_MAX_FILE_CHARS. Extraction runs off the loop."""
+    blocks: list[dict] = []
+    for message in reversed(body.messages):
+        if message.role == "user":
+            blocks = _collect_file_blocks(message.content)
+            break
+    docs: list[tuple[str, str]] = []
+    budget = _GATEWAY_MAX_FILE_CHARS
+    for b in blocks:
+        if budget <= 0:
+            break
+        text = await asyncio.to_thread(_extract_file_text, b)
+        if text and text.strip():
+            clipped = text[:budget]
+            budget -= len(clipped)
+            docs.append((b.get("filename") or "document", clipped))
+    return docs
+
+
+def _attach_files_to_last_user(messages: list[dict], docs: list[tuple[str, str]]) -> list[dict]:
+    """Prepend extracted document text to the last user turn (as plain text, so it
+    works for any model). Runs before image attachment, which then wraps the text."""
+    if not docs:
+        return messages
+    block = "\n\n".join(f"[Attached document: {name or 'document'}]\n{text}" for name, text in docs)
+    out = [dict(m) for m in messages]
+    for i in range(len(out) - 1, -1, -1):
+        if out[i].get("role") != "user":
+            continue
+        existing = out[i].get("content")
+        existing_text = existing if isinstance(existing, str) else ""
+        out[i]["content"] = f"{block}\n\n{existing_text}".strip()
+        break
+    return out
+
+
 def _openai_usage(usage_obj: dict) -> dict:
     prompt_tokens = usage_obj.get("input_tokens") or usage_obj.get("input_tokens_est") or 0
     completion_tokens = usage_obj.get("output_tokens") or usage_obj.get("output_tokens_est") or 0
@@ -1474,18 +1598,23 @@ def _anthropic_gateway_connection(request: Request, model_alias: str) -> dict | 
 
 def _anthropic_gateway_body(body: AnthropicMessageBody) -> OpenAIChatCompletionBody:
     messages = [OpenAIChatMessage(role=m["role"], content=m["content"]) for m in _anthropic_messages(body)]
-    # Preserve images: carry the last user turn's Anthropic image blocks onto the
-    # bridged body as OpenAI `image_url` parts, so `_gateway_request_images` finds them.
-    images: list[dict] = []
+    # Preserve multimodal input: carry the last user turn's Anthropic image blocks
+    # (as OpenAI `image_url` parts) and `document` blocks (raw) onto the bridged
+    # body, so `_gateway_request_images` / `_gateway_request_files` find them.
+    last_content = None
     for message in reversed(body.messages):
         if message.get("role") == "user":
-            images = _collect_images(message.get("content"))
+            last_content = message.get("content")
             break
-    if images:
+    images = _collect_images(last_content)
+    docs = [b for b in last_content if isinstance(b, dict) and b.get("type") == "document"] \
+        if isinstance(last_content, list) else []
+    extras = images + docs
+    if extras:
         for i in range(len(messages) - 1, -1, -1):
             if messages[i].role == "user":
                 text = messages[i].content if isinstance(messages[i].content, str) else ""
-                parts = ([{"type": "text", "text": text}] if text.strip() else []) + images
+                parts = ([{"type": "text", "text": text}] if text.strip() else []) + extras
                 messages[i] = OpenAIChatMessage(role="user", content=parts)
                 break
     return OpenAIChatCompletionBody(model=body.model, messages=messages)
@@ -1841,6 +1970,10 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
         model_id = str(route_config.get("model_id") or "").strip()
         if not model_id:
             raise ValueError("gateway route is missing route_config.model_id")
+        if _gateway_route_bool(route_config, "allow_files"):
+            docs = await _gateway_request_files(body)
+            if docs:
+                messages = _attach_files_to_last_user(messages, docs)
         if images and await _model_is_vision(model_id):
             messages = _attach_images_to_last_user(messages, images)
         req = ChatRequest(messages=messages, model_id=model_id, options={})

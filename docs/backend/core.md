@@ -144,7 +144,11 @@ same audit behavior. Chat routes use `route_config.model_id` and
 vision-capable — forward base64 `data:` image parts on the last user turn as
 multimodal content (`_gateway_request_images`/`_attach_images_to_last_user`,
 chat route only; grounding/budget stay text-only; remote-URL images dropped).
-Council routes use configured `members` plus `judge` and return
+With `route_config.allow_files`, base64 `file`/`document` parts (pdf/docx/xlsx/
+text) are **text-extracted server-side** (`_gateway_request_files` →
+`_extract_rich_attachment`, off the loop) and injected into the last user turn
+(`_attach_files_to_last_user`), so documents work for any model — capped, chat
+route only, base64 only. Council routes use configured `members` plus `judge` and return
 the judge text; Group routes use configured `participants` and return joined
 participant replies by default; Workflow routes run an existing workflow
 synchronously with the latest prompt mapped to `input_key` (default `prompt`)
