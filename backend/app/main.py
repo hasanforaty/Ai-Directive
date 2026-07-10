@@ -1021,6 +1021,8 @@ def _anthropic_messages(body: AnthropicMessageBody) -> list[dict]:
         if role not in {"user", "assistant"}:
             raise HTTPException(400, "messages role must be 'user' or 'assistant'")
         text = _anthropic_text(message.get("content"))
+        if not text and role == "user" and _content_has_images(message.get("content")):
+            text = " "   # image-only turn: keep it; images are attached later, if allowed
         if text:
             out.append({"role": role, "content": text})
     if not any(m["role"] == "user" for m in out):
@@ -1317,10 +1319,96 @@ def _openai_messages(body: OpenAIChatCompletionBody) -> list[dict]:
         if message.role not in {"system", "user", "assistant"}:
             raise ValueError("messages role must be 'system', 'user', or 'assistant'")
         text = _openai_text(message.content)
+        # An image-only user turn has no text; keep it (with a minimal placeholder
+        # so grounding has a question) — the images are attached later, if allowed.
+        if not text and message.role == "user" and _content_has_images(message.content):
+            text = " "
         if text:
             out.append({"role": message.role, "content": text})
     if not any(m["role"] == "user" for m in out):
         raise ValueError("at least one user message is required")
+    return out
+
+
+# --- gateway multimodal (image input) --------------------------------------
+# The gateway forwards image parts to vision models when a route opts in
+# (route_config.allow_images) AND the resolved model is vision-capable. Only
+# base64 `data:` images are accepted (no remote-URL fetch → no SSRF surface).
+# Grounding/budgeting stay text-only; images are attached to the final user turn
+# just before the model call. Chat route only (council/group/workflow ignore them).
+_GATEWAY_MAX_IMAGES = 10
+
+
+def _content_has_images(content) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") in {"image_url", "image"} for b in content
+    )
+
+
+def _normalize_image_block(block: dict) -> dict | None:
+    """One content block → a normalized OpenAI `image_url` part with a base64
+    `data:` URL, or None if it isn't a usable base64 image.
+
+    Accepts OpenAI `image_url` (dict `{url}`) and Anthropic `image`
+    (`source.type == "base64"`). Remote-URL images are dropped in v1 (no SSRF surface)."""
+    kind = block.get("type")
+    if kind == "image_url":
+        src = block.get("image_url")
+        url = (src.get("url") if isinstance(src, dict) else src) or ""
+        if isinstance(url, str) and url.startswith("data:image/"):
+            return {"type": "image_url", "image_url": {"url": url}}
+    elif kind == "image":
+        source = block.get("source") or {}
+        if source.get("type") == "base64" and source.get("data"):
+            media = source.get("media_type") or "image/png"
+            return {"type": "image_url", "image_url": {"url": f"data:{media};base64,{source['data']}"}}
+    return None
+
+
+def _collect_images(content) -> list[dict]:
+    if not isinstance(content, list):
+        return []
+    out: list[dict] = []
+    for block in content:
+        if isinstance(block, dict):
+            norm = _normalize_image_block(block)
+            if norm:
+                out.append(norm)
+                if len(out) >= _GATEWAY_MAX_IMAGES:
+                    break
+    return out
+
+
+def _gateway_request_images(body: OpenAIChatCompletionBody) -> list[dict]:
+    """Normalized image parts from the LAST user message of the (OpenAI-form) body."""
+    for message in reversed(body.messages):
+        if message.role == "user":
+            return _collect_images(message.content)
+    return []
+
+
+async def _model_is_vision(model_id: str) -> bool:
+    for m in await registry.list_models():
+        if m.get("id") == model_id:
+            return bool(m.get("vision")) or "vision" in (m.get("route_tags") or [])
+    return False
+
+
+def _attach_images_to_last_user(messages: list[dict], images: list[dict]) -> list[dict]:
+    """Rewrite the last user message's text content as a multimodal [text, ...images] list."""
+    if not images:
+        return messages
+    out = [dict(m) for m in messages]
+    for i in range(len(out) - 1, -1, -1):
+        if out[i].get("role") != "user":
+            continue
+        text = out[i].get("content")
+        parts: list[dict] = []
+        if isinstance(text, str) and text.strip():
+            parts.append({"type": "text", "text": text})
+        parts.extend(images)
+        out[i]["content"] = parts
+        break
     return out
 
 
@@ -1385,10 +1473,22 @@ def _anthropic_gateway_connection(request: Request, model_alias: str) -> dict | 
 
 
 def _anthropic_gateway_body(body: AnthropicMessageBody) -> OpenAIChatCompletionBody:
-    return OpenAIChatCompletionBody(
-        model=body.model,
-        messages=[OpenAIChatMessage(role=m["role"], content=m["content"]) for m in _anthropic_messages(body)],
-    )
+    messages = [OpenAIChatMessage(role=m["role"], content=m["content"]) for m in _anthropic_messages(body)]
+    # Preserve images: carry the last user turn's Anthropic image blocks onto the
+    # bridged body as OpenAI `image_url` parts, so `_gateway_request_images` finds them.
+    images: list[dict] = []
+    for message in reversed(body.messages):
+        if message.get("role") == "user":
+            images = _collect_images(message.get("content"))
+            break
+    if images:
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i].role == "user":
+                text = messages[i].content if isinstance(messages[i].content, str) else ""
+                parts = ([{"type": "text", "text": text}] if text.strip() else []) + images
+                messages[i] = OpenAIChatMessage(role="user", content=parts)
+                break
+    return OpenAIChatCompletionBody(model=body.model, messages=messages)
 
 
 def _anthropic_message_body_for_count(body: AnthropicCountTokensBody) -> AnthropicMessageBody:
@@ -1724,6 +1824,9 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
     route_config = connection.get("route_config") or {}
     route_type = connection.get("route_type")
     messages = _openai_messages(body)
+    # Images are attached to the final chat turn below, only when the route opts in
+    # AND the model can see. Grounding/budgeting stay on the text messages above.
+    images = _gateway_request_images(body) if _gateway_route_bool(route_config, "allow_images") else []
     budget_model = (
         route_config.get("model_id")
         or route_config.get("judge")
@@ -1738,6 +1841,8 @@ async def _run_gateway_connection_route_unlimited(connection: dict, body: OpenAI
         model_id = str(route_config.get("model_id") or "").strip()
         if not model_id:
             raise ValueError("gateway route is missing route_config.model_id")
+        if images and await _model_is_vision(model_id):
+            messages = _attach_images_to_last_user(messages, images)
         req = ChatRequest(messages=messages, model_id=model_id, options={})
         text, usage_obj = await _run_gateway_pattern("single_chat", req)
         text, verifier = await _verify_gateway_answer(route_config, model_id, text, sources, grounding_meta)

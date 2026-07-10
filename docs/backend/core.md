@@ -3,7 +3,7 @@ covers: backend/app/main.py, config.py, registry.py, model_runtime.py, remote_no
 directive: If you change any of these modules' responsibilities, public
            functions, or config knobs, update the matching section here.
            (Endpoint list lives in docs/API.md; schema in docs/DATA_MODEL.md.)
-last-verified: 2026-07-09
+last-verified: 2026-07-10
 -->
 
 # Backend core modules
@@ -140,7 +140,11 @@ one OpenAI-style final response, and records latency/usage/error audit events
 without prompt bodies or tokens. It also accepts `stream:true`, returning
 OpenAI-compatible SSE chunks with final text plus `[DONE]` while preserving the
 same audit behavior. Chat routes use `route_config.model_id` and
-`single_chat`; Council routes use configured `members` plus `judge` and return
+`single_chat`, and — when `route_config.allow_images` is set and the model is
+vision-capable — forward base64 `data:` image parts on the last user turn as
+multimodal content (`_gateway_request_images`/`_attach_images_to_last_user`,
+chat route only; grounding/budget stay text-only; remote-URL images dropped).
+Council routes use configured `members` plus `judge` and return
 the judge text; Group routes use configured `participants` and return joined
 participant replies by default; Workflow routes run an existing workflow
 synchronously with the latest prompt mapped to `input_key` (default `prompt`)
