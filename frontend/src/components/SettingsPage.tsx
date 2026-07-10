@@ -202,6 +202,8 @@ export function SettingsPage({ onSaved }: Props) {
     memory_mode: 'auto',
     memory_turns: '',
     use_web: false,
+    allow_images: false,
+    allow_files: false,
     fetch_urls: '',
     system_instruction: '',
     grounding_verifier_mode: 'off' as GatewayVerifierMode,
@@ -663,6 +665,8 @@ export function SettingsPage({ onSaved }: Props) {
     if (gatewayRouteForm.memory_mode !== 'auto') config.memory_mode = gatewayRouteForm.memory_mode
     setNumberField(config, 'memory_turns', gatewayRouteForm.memory_turns)
     if (gatewayRouteForm.use_web) config.use_web = true
+    if (gatewayRouteForm.allow_images) config.allow_images = true
+    if (gatewayRouteForm.allow_files) config.allow_files = true
     const fetchUrls = splitCsvLines(gatewayRouteForm.fetch_urls)
     if (fetchUrls.length > 0) config.fetch_urls = fetchUrls
     if (gatewayRouteForm.system_instruction.trim()) config.system_instruction = gatewayRouteForm.system_instruction.trim()
@@ -1652,6 +1656,14 @@ export function SettingsPage({ onSaved }: Props) {
                   <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
                     <Switch checked={gatewayRouteForm.use_web} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, use_web: checked }))} />
                     Web search
+                  </label>
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayRouteForm.allow_images} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, allow_images: checked }))} />
+                    Image input <span className="text-xs text-muted-foreground">(vision models)</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded-md border border-border bg-secondary/20 p-2 text-sm">
+                    <Switch checked={gatewayRouteForm.allow_files} onCheckedChange={(checked) => setGatewayRouteForm((form) => ({ ...form, allow_files: checked }))} />
+                    Document input <span className="text-xs text-muted-foreground">(pdf/docx/text)</span>
                   </label>
                 </div>
                 {gatewayRouteForm.use_docs && (
