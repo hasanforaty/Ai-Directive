@@ -162,6 +162,45 @@ def test_anthropic_messages_accepts_gateway_token(tmp_path, monkeypatch):
     assert events[0]["model_alias"] == "aidir-anthropic"
 
 
+def test_anthropic_gateway_forwards_base64_image_when_allowed(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")
+    created = gateway.create_connection(
+        name="Anthropic route", api_style="anthropic", model_alias="aidir-anthropic",
+        route_type="chat", route_config={"model_id": "ollama/qwen", "allow_images": True},
+    )
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _TokenEv()
+            yield _DoneEv()
+
+    async def _vision(_model_id):
+        return True
+
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+    monkeypatch.setattr(main, "_model_is_vision", _vision)
+    b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+    with TestClient(main.app) as client:
+        resp = client.post(
+            "/v1/messages",
+            headers={"Authorization": f"Bearer {created['token']}"},
+            json={"model": "aidir-anthropic", "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "describe"},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
+            ]}]},
+        )
+
+    assert resp.status_code == 200
+    content = captured["messages"][-1]["content"]
+    assert isinstance(content, list)
+    assert {"type": "text", "text": "describe"} in content
+    assert any(p.get("type") == "image_url" and p["image_url"]["url"] == f"data:image/png;base64,{b64}" for p in content)
+
+
 def test_anthropic_messages_gateway_streams_sse(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "ANTHROPIC_COMPAT_TOKEN", "")

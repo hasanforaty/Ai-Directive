@@ -804,3 +804,79 @@ def test_gateway_paid_model_limit_blocks_explicit_paid_route(tmp_path, monkeypat
 
     assert resp.status_code == 400
     assert "paid model route is disabled" in resp.json()["error"]["message"]
+
+
+# --- multimodal (image input) ----------------------------------------------
+
+_DATA_IMG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1H"
+             "AwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def _run_chat_capture(monkeypatch, token, body, *, vision=True):
+    captured: dict = {}
+
+    class _FakePattern:
+        async def stream(self, req):
+            captured["messages"] = req.messages
+            yield _UsageEv()
+            yield _TokenEv()
+            yield _DoneEv()
+
+    async def _vision_flag(_model_id):
+        return vision
+
+    monkeypatch.setattr(main, "_response_profile", lambda: "balanced")
+    monkeypatch.setattr(main, "get_pattern", lambda pid: _FakePattern() if pid == "single_chat" else None)
+    monkeypatch.setattr(main, "_model_is_vision", _vision_flag)
+    with TestClient(main.app) as client:
+        resp = client.post("/v1/chat/completions", headers=_headers(token), json=body)
+    return resp, captured
+
+
+def _image_body(url=_DATA_IMG, text="What is this?"):
+    parts = [{"type": "text", "text": text}] if text else []
+    parts.append({"type": "image_url", "image_url": {"url": url}})
+    return {"model": "aidir-chat", "messages": [{"role": "user", "content": parts}]}
+
+
+def test_openai_gateway_forwards_image_when_allowed_and_vision(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_images": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _image_body())
+    assert resp.status_code == 200
+    content = captured["messages"][-1]["content"]
+    assert isinstance(content, list)
+    assert {"type": "text", "text": "What is this?"} in content
+    assert any(p.get("type") == "image_url" and p["image_url"]["url"] == _DATA_IMG for p in content)
+    assert "base64" not in str(db.list_api_connection_events())   # audit stays content-free
+
+
+def test_openai_gateway_drops_image_when_route_not_opted_in(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen"})   # no allow_images
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _image_body())
+    assert resp.status_code == 200
+    assert captured["messages"][-1]["content"] == "What is this?"     # text only
+
+
+def test_openai_gateway_drops_image_when_model_not_vision(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_images": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _image_body(), vision=False)
+    assert captured["messages"][-1]["content"] == "What is this?"     # downgraded to text
+
+
+def test_openai_gateway_drops_remote_url_image(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_images": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _image_body(url="https://x.example/a.png"))
+    assert captured["messages"][-1]["content"] == "What is this?"     # non-data: url not forwarded
+
+
+def test_openai_gateway_image_only_message(tmp_path, monkeypatch):
+    _fresh_db(tmp_path, monkeypatch)
+    created = _connection(route_config={"model_id": "ollama/qwen", "allow_images": True})
+    resp, captured = _run_chat_capture(monkeypatch, created["token"], _image_body(text=None))
+    assert resp.status_code == 200
+    content = captured["messages"][-1]["content"]
+    assert isinstance(content, list) and any(p.get("type") == "image_url" for p in content)
